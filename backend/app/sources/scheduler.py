@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import get_settings
@@ -45,6 +45,11 @@ async def claim_due_site(
                     (SourceSite.terms_approval_scope == "production")
                     if get_settings().env != "dev"
                     else True,
+                    or_(
+                        SourceSite.run_requested.is_(True),
+                        func.coalesce(SourceSite.config["manual_check_mode"].astext, "false")
+                        != "true",
+                    ),
                     SourceSite.next_run_at.is_not(None),
                     SourceSite.next_run_at <= now,
                 )
@@ -97,6 +102,14 @@ async def run_due_once(
                 await run_due_digest_if_needed(sf, now_fn())
             except Exception:  # noqa: BLE001
                 log.exception("周报调度检查异常")
+            try:
+                from app.knowledge.auto_translate import (
+                    run_due_translation_compensator_if_needed,
+                )
+
+                await run_due_translation_compensator_if_needed(sf, now=now_fn())
+            except Exception:  # noqa: BLE001
+                log.exception("自动补译守护检查异常")
             return runs
         site_id, trigger = claimed
         try:

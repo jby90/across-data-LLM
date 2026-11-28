@@ -10,7 +10,7 @@ interface Change { id: string; document_title: string; country_code: string; sou
 interface Sla { pending_updates: number; overdue_72h: number; resolved_updates: number; late_notification_records: number; intake: { pending: number; completed: number; overdue_30d: number; history_unknown: number; untracked_documents: number; definition: string }; countries: string[] }
 interface SlaReport {
   response_72h: { total_impacts: number; pending_updates: number; resolved_updates: number; overdue_72h: number; on_time_rate_pct: number; has_triggers?: boolean }
-  patrol_timeliness: { active_sites: number; healthy_sites: number; failed_sites: number; on_schedule_rate_pct: number }
+  patrol_timeliness: { active_sites: number; direct_sites?: number; manual_check_sites?: number; manual_due_sites?: number; healthy_sites: number; failed_sites: number; on_schedule_rate_pct: number }
   intake_30d: { tracked: number; completed: number; pending: number; overdue_30d: number; on_time_rate_pct: number; in_library_documents_total?: number; has_triggers?: boolean }
   linkage: { countries_covered: number; whitepapers_published: number; admission_entries_total: number; enterprise_notices_pushed: number }
 }
@@ -90,7 +90,7 @@ onMounted(load)
         <strong>{{ (report?.response_72h.total_impacts ?? 0) > 0 ? `${report!.response_72h.on_time_rate_pct}%` : (sla?.pending_updates ?? 0) > 0 ? `${sla!.pending_updates} 项待确认` : '全部已确认' }}</strong>
       </article>
       <article>
-        <span>采集站点按期检查率（在用 {{ report?.patrol_timeliness.active_sites ?? '—' }} 个官方站点）</span>
+        <span>{{ (report?.patrol_timeliness.manual_check_sites ?? 0) > 0 ? `采集站点按期受控率（自动直连 ${report!.patrol_timeliness.direct_sites ?? 0} · 防爬人工核查 ${report!.patrol_timeliness.manual_check_sites}）` : `采集站点按期检查率（在用 ${report?.patrol_timeliness.active_sites ?? '—'} 个官方站点）` }}</span>
         <strong>{{ report ? ((report.patrol_timeliness.active_sites ?? 0) > 0 ? `${report.patrol_timeliness.on_schedule_rate_pct}%` : '暂无在用站点') : '—' }}</strong>
       </article>
       <article>

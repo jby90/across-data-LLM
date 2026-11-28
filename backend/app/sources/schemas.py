@@ -6,7 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 from app.ingestion.fetcher import validate_public_http_url
-from app.sources.attention import attention_of
+from app.sources.attention import MANUAL_CHECK_INTERVAL_DAYS, attention_of, manual_check_state
 from app.sources.models import Strategy
 
 DocumentType = Literal["LAW", "REGULATION", "GUIDANCE", "STANDARD", "FORM", "OTHER"]
@@ -24,6 +24,10 @@ class SiteConfig(BaseModel):
     next_selector: str | None = Field(default=None, max_length=200)
     max_pages: int = Field(default=1, ge=1, le=20)
     max_candidates: int = Field(default=200, ge=1, le=500)
+    manual_check_mode: bool = False
+    manual_check_interval_days: int = Field(default=MANUAL_CHECK_INTERVAL_DAYS, ge=1, le=365)
+    manual_checked_at: str | None = Field(default=None, max_length=64)
+    manual_check_reason: str | None = Field(default=None, max_length=500)
 
     @field_validator("extensions")
     @classmethod
@@ -94,6 +98,14 @@ class TermsDecision(BaseModel):
     note: str = Field(min_length=1, max_length=2000)  # 必须写明依据,留痕
 
 
+class ManualCheckConfirm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled_manual_mode: bool = True
+    interval_days: int = Field(default=MANUAL_CHECK_INTERVAL_DAYS, ge=1, le=365)
+    note: str | None = Field(default=None, max_length=500)
+
+
 class SiteOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -125,6 +137,7 @@ class SiteOut(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def attention(self) -> str | None:
+        cfg = self.config or {}
         return attention_of(
             enabled=self.enabled,
             terms_status=self.terms_status,
@@ -132,7 +145,34 @@ class SiteOut(BaseModel):
             last_run_at=self.last_run_at,
             interval_hours=self.interval_hours,
             now=datetime.now(UTC),
+            manual_check_mode=bool(cfg.get("manual_check_mode", False)),
+            manual_checked_at=cfg.get("manual_checked_at"),
+            manual_check_interval_days=int(
+                cfg.get("manual_check_interval_days") or MANUAL_CHECK_INTERVAL_DAYS
+            ),
         )
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def manual_check_mode(self) -> bool:
+        return bool((self.config or {}).get("manual_check_mode", False))
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def manual_checked_at(self) -> datetime | None:
+        return manual_check_state(self.config, datetime.now(UTC))[2]
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def manual_next_due_at(self) -> datetime | None:
+        return manual_check_state(self.config, datetime.now(UTC))[3]
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def manual_due(self) -> bool:
+        if not self.enabled or self.terms_status != "approved":
+            return False
+        return manual_check_state(self.config, datetime.now(UTC))[4]
 
 
 class RunOut(BaseModel):

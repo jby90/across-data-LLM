@@ -1345,38 +1345,100 @@ async def get_admin_knowledge_countries(_: AdminSideDep, session: SessionDep) ->
         if c["country_code"] not in ("ZZ", "INTL")
         and doc_stats.get(c["country_code"], (0, None))[0] > 0
     ]
-    latest = (
-        select(DocumentVersion.document_id, func.max(DocumentVersion.version_no).label("v"))
-        .where(DocumentVersion.state == "parsed")
-        .group_by(DocumentVersion.document_id)
-        .subquery()
-    )
+    from sqlalchemy import text as _sa_text
+
     pending_tr = dict(
         (
             await session.execute(
-                select(Document.country_code, func.count(ClauseTranslation.id))
-                .select_from(ClauseTranslation)
-                .join(Clause, Clause.id == ClauseTranslation.clause_id)
-                .join(DocumentVersion, DocumentVersion.id == Clause.version_id)
-                .join(Document, Document.id == DocumentVersion.document_id)
-                .join(
-                    latest,
-                    (latest.c.document_id == Document.id)
-                    & (latest.c.v == DocumentVersion.version_no),
-                )
-                .where(
-                    _in_scope(),
-                    Document.country_code != "CN",
-                    func.coalesce(Document.language, "") != "zh",
-                    ClauseTranslation.is_current.is_(True),
-                    ClauseTranslation.review_status.notin_(("superseded", "approved")),
-                    ~(
-                        ClauseTranslation.quality_check_passed.is_(True)
-                        & (ClauseTranslation.review_status == "machine_translated")
+                _sa_text(
+                    """
+                    WITH held_docs AS MATERIALIZED (
+                        SELECT DISTINCT target_id AS doc_id
+                        FROM knowledge_change_proposals
+                        WHERE target_type = 'documents'
+                          AND status IN ('pending_review', 'approved')
+                          AND coalesce((payload->>'safety_hold')::boolean, false) = true
+                          AND target_id IS NOT NULL
                     ),
-                    func.length(Clause.original_text) >= 24,
+                    held_page_rules AS MATERIALIZED (
+                        SELECT target_id,
+                               payload->'source_parse_revision'->>'version_id' AS ver_id_txt,
+                               CASE
+                                 WHEN (payload->'source_parse_revision'->>'page_number') ~ '^-?[0-9]+$'
+                                 THEN (payload->'source_parse_revision'->>'page_number')::int
+                                 ELSE NULL
+                               END AS page_no
+                        FROM knowledge_change_proposals
+                        WHERE target_type = 'clauses'
+                          AND status IN ('pending_review', 'approved')
+                          AND payload->'source_parse_revision'->>'scope' = 'whole_source_page'
+                    ),
+                    latest_dv AS MATERIALIZED (
+                        SELECT DISTINCT ON (document_id)
+                               id, document_id, legal_status
+                        FROM document_versions
+                        WHERE state = 'parsed'
+                          AND review_status <> 'rejected'
+                          AND coalesce(legal_status, 'in_force') <> 'draft'
+                        ORDER BY document_id, version_no DESC, parse_revision DESC
+                    ),
+                    valid_tr AS MATERIALIZED (
+                        SELECT clause_id
+                        FROM clause_translations
+                        WHERE is_current = true
+                          AND quality_check_passed = true
+                          AND review_status IN ('approved', 'machine_translated', 'pending_review')
+                        GROUP BY clause_id
+                        HAVING count(*) = 1
+                        UNION
+                        SELECT DISTINCT target_id AS clause_id
+                        FROM knowledge_audit_records
+                        WHERE action = 'translation_context_revision'
+                          AND coalesce((payload->>'quality_check_passed')::boolean, false) = true
+                          AND target_id IS NOT NULL
+                    ),
+                    non_translatable_tr AS MATERIALIZED (
+                        SELECT DISTINCT clause_id
+                        FROM clause_translations
+                        WHERE is_current = true
+                          AND engine = 'none'
+                          AND model_name = 'not_called'
+                    )
+                    SELECT d.country_code, count(DISTINCT cl.id)
+                    FROM clauses cl
+                    JOIN latest_dv dv ON dv.id = cl.version_id
+                    JOIN documents d ON d.id = dv.document_id
+                    LEFT JOIN held_docs hd ON hd.doc_id = d.id
+                    LEFT JOIN valid_tr vt ON vt.clause_id = cl.id
+                    LEFT JOIN non_translatable_tr ntr ON ntr.clause_id = cl.id
+                    WHERE d.relevance IN ('relevant', 'related')
+                      AND d.country_code <> 'CN'
+                      AND coalesce(d.language, '') NOT LIKE 'zh%'
+                      AND coalesce(dv.legal_status, 'in_force') NOT IN ('repealed', 'draft')
+                      AND hd.doc_id IS NULL
+                      AND vt.clause_id IS NULL
+                      AND ntr.clause_id IS NULL
+                      AND NOT (
+                          coalesce(d.intake_scope->>'mode', '') = 'business_sections'
+                          AND d.intake_scope->>'version_id' = cl.version_id::text
+                          AND NOT (
+                              coalesce(d.intake_scope->'in_scope_ordinals', '[]'::jsonb)
+                              @> to_jsonb(cl.ordinal)
+                          )
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1 FROM held_page_rules hp
+                          WHERE hp.target_id = cl.id
+                             OR (
+                               hp.ver_id_txt = cl.version_id::text
+                               AND hp.page_no IS NOT NULL
+                               AND hp.page_no >= cl.page_start
+                               AND hp.page_no <= cl.page_end
+                             )
+                      )
+                    GROUP BY d.country_code
+                    """
                 )
-                .group_by(Document.country_code)
             )
         ).all()
     )
@@ -3572,8 +3634,6 @@ async def admin_knowledge_posture(
     from app.forms import service as forms_service
     from app.iam.cockpit_router import _kb_posture, _safe_pct
     from app.opinion.models import OpinionItem
-    from app.sources.attention import attention_of
-    from app.updates.router import discovery_query
 
     now = datetime.now(UTC)
     kb = await _kb_posture(session)
@@ -3597,38 +3657,32 @@ async def admin_knowledge_posture(
         if cc:
             forms_by_cc[cc] = forms_by_cc.get(cc, 0) + 1
 
+    from app.sources.attention import manual_check_state, site_attention_of
+    from app.updates.router import sla as updates_sla
+
     site_rows = await session.execute(select(SourceSite).where(SourceSite.enabled.is_(True)))
     monitor_sites = list(site_rows.scalars().all())
     sites_total_by_cc: dict[str, int] = {}
     sites_attention_by_cc: dict[str, int] = {}
     attention_sites_total = 0
+    manual_check_sites_total = 0
+    manual_due_sites_total = 0
     for s in monitor_sites:
         cc = s.country_code
         sites_total_by_cc[cc] = sites_total_by_cc.get(cc, 0) + 1
-        att = attention_of(
-            enabled=s.enabled,
-            terms_status=s.terms_status,
-            consecutive_failures=s.consecutive_failures,
-            last_run_at=s.last_run_at,
-            interval_hours=s.interval_hours,
-            now=now,
-        )
+        is_m, _iv, _chk, _due_at, is_due = manual_check_state(s.config, now)
+        if is_m:
+            manual_check_sites_total += 1
+            if is_due and s.terms_status == "approved":
+                manual_due_sites_total += 1
+        att = site_attention_of(s, now)
         if s.enabled and att:
             sites_attention_by_cc[cc] = sites_attention_by_cc.get(cc, 0) + 1
             attention_sites_total += 1
+    direct_sites_total = max(0, len(monitor_sites) - manual_check_sites_total)
 
-    tracked_disc = discovery_query().subquery()
-    pending_updates = int(
-        await session.scalar(
-            select(func.count())
-            .select_from(tracked_disc)
-            .where(
-                tracked_disc.c.history_unknown.is_(False),
-                tracked_disc.c.first_parsed_at.is_(None),
-            )
-        )
-        or 0
-    )
+    sla_summary = await updates_sla(None, session)  # type: ignore[arg-type]
+    pending_updates = int(sla_summary.get("pending_updates") or 0)
     opinion_total = int(await session.scalar(select(func.count(OpinionItem.id))) or 0)
 
     non_sovereign = {"ZZ", "INTL", "--", ""}
@@ -3709,6 +3763,7 @@ async def admin_knowledge_posture(
             "standards_international": intl_standards_count,
             "kg_nodes_total": sum(kg_nodes_by_cc.values()),
             "kg_edges_total": sum(kg_edges_by_cc.values()),
+            "kg_pending_confirm_total": sum((kb.get("kg_pending_confirm_by_cc") or {}).values()),
             "briefings_ready": sum(
                 1 for k, v in wp_by_cc.items() if k not in ("CN", "ZZ", "INTL") and v["ready"]
             ),
@@ -3740,6 +3795,9 @@ async def admin_knowledge_posture(
         },
         "operations": {
             "monitor_sites_total": len(monitor_sites),
+            "direct_sites_total": direct_sites_total,
+            "manual_check_sites_total": manual_check_sites_total,
+            "manual_due_sites_total": manual_due_sites_total,
             "attention_sites_total": attention_sites_total,
             "pending_updates": pending_updates,
             "quality_unpassed": quality_unpassed,

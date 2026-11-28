@@ -223,6 +223,10 @@ export interface SiteOut {
   sample_titles: string[]
   doc_types?: string[]
   latest_discovered_at?: string | null
+  manual_check_mode?: boolean
+  manual_checked_at?: string | null
+  manual_next_due_at?: string | null
+  manual_due?: boolean
 }
 
 export interface RunOut {

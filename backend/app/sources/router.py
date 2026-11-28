@@ -4,17 +4,25 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import and_, not_, or_, select
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy import and_, not_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.audit.service import set_detail
 from app.core.db import get_session
 from app.iam.deps import Principal, require_platform_admin
-from app.ingestion.models import Document
+from app.ingestion.models import Document, DocumentVersion
 from app.sources.models import CrawlRun, SourceSite, TermsStatus
 from app.sources.permissions import terms_permit_crawl
-from app.sources.schemas import RunOut, SiteCreate, SiteOut, SitePatch, TermsDecision
+from app.sources.schemas import (
+    ManualCheckConfirm,
+    RunOut,
+    SiteCreate,
+    SiteOut,
+    SitePatch,
+    TermsDecision,
+)
 
 router = APIRouter(prefix="/api/admin/sites", tags=["sources"])
 
@@ -25,6 +33,12 @@ _SITES_CACHE_TTL_SEC = 20.0
 
 def invalidate_sites_cache() -> None:
     _SITES_CACHE.clear()
+    try:
+        from app.iam.cockpit_router import _KB_POSTURE_CACHE
+
+        _KB_POSTURE_CACHE.clear()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def staggered_next_run(site_id: uuid.UUID, interval_hours: int = 168) -> datetime:
@@ -307,6 +321,81 @@ async def decide_terms(
     snapshot(session, site, "after_source_terms_decision", p.user_id)
     if body.status != TermsStatus.APPROVED.value:
         site.enabled = False  # 条款被否决:立即停用
+    await session.commit()
+    invalidate_sites_cache()
+    return (await _attach_doc_summaries(session, [site]))[0]
+
+
+@router.post(
+    "/{site_id}/manual-check",
+    response_model=SiteOut,
+    summary="确认完成防爬官网人工定期核查或切换自动/人工核查模式",
+)
+async def confirm_manual_check(
+    site_id: uuid.UUID,
+    body: ManualCheckConfirm,
+    request: Request,
+    p: Principal = Depends(require_platform_admin),
+    session: AsyncSession = Depends(get_session),
+) -> SiteOut:
+    site = await _get_site(session, site_id)
+    if body.enabled_manual_mode and site.terms_status != TermsStatus.APPROVED.value:
+        raise HTTPException(status.HTTP_409_CONFLICT, "来源使用条款未确认，不能启用人工定期核查")
+    from app.knowledge.history import snapshot
+
+    now = datetime.now(UTC)
+    before_cfg = dict(site.config or {})
+    snapshot(session, site, "before_source_manual_check", p.user_id)
+    next_cfg = dict(site.config or {})
+    if body.enabled_manual_mode:
+        next_cfg["manual_check_mode"] = True
+        next_cfg["manual_check_interval_days"] = body.interval_days
+        next_cfg["manual_checked_at"] = now.isoformat()
+        reason_txt = (
+            (body.note or "").strip()
+            or str(next_cfg.get("manual_check_reason") or "").strip()
+            or "官方网站设置自动访问限制，实行每 30 天人工定期核查"
+        )
+        next_cfg["manual_check_reason"] = reason_txt[:500]
+        site.config = next_cfg
+        site.enabled = True
+        site.run_requested = False
+        site.consecutive_failures = 0
+        site.last_status = "success"
+        # Clear stale revisit block notes on already-parsed documents under this site
+        parsed_docs_subq = (
+            select(DocumentVersion.document_id)
+            .where(DocumentVersion.state == "parsed")
+            .distinct()
+        )
+        doc_filter = await site_document_filter(session, site_id)
+        await session.execute(
+            update(Document)
+            .where(
+                doc_filter,
+                Document.id.in_(parsed_docs_subq),
+                Document.last_error.is_not(None),
+            )
+            .values(last_error=None)
+        )
+        summary = f"确认官方站点“{site.publisher}”完成人工定期核查（周期 {body.interval_days} 天）"
+    else:
+        next_cfg["manual_check_mode"] = False
+        site.config = next_cfg
+        if site.enabled:
+            site.next_run_at = staggered_next_run(site.id, site.interval_hours or 168)
+        summary = f"恢复官方站点“{site.publisher}”为后台自动巡检模式"
+    snapshot(session, site, "after_source_manual_check", p.user_id)
+    set_detail(
+        request,
+        summary=summary,
+        before={"manual_check_mode": before_cfg.get("manual_check_mode", False)},
+        after={
+            "manual_check_mode": next_cfg.get("manual_check_mode", False),
+            "manual_checked_at": next_cfg.get("manual_checked_at"),
+            "interval_days": next_cfg.get("manual_check_interval_days"),
+        },
+    )
     await session.commit()
     invalidate_sites_cache()
     return (await _attach_doc_summaries(session, [site]))[0]

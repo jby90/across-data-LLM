@@ -213,6 +213,8 @@ def is_stopword_term(source_term: str | None, target_zh: str | None = None) -> b
         return True
     if re.fullmatch(
         r"(?:the\s+|this\s+)?(?:\d{4}\s+)?(?:act|law|regulations?|rules?|order|decree|statute)"
+        r"|(?:the\s+)?(?:following|preceding|aforementioned|above|said|next)\s+"
+        r"(?:subsections?|sections?|paragraphs?|subparagraphs?|articles?|clauses?|subclauses?|schedules?|parts?|chapters?|items?)"
         r"|(?:هذا\s+|هذه\s+)?(?:القانون|اللائحة(?:\s+التنفيذية)?|النظام|المرسوم|القرار)",
         src,
         re.I,

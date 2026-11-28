@@ -881,8 +881,8 @@ def _build_translation_prompts(
     return "\n".join(sys_lines), "\n\n".join(user_parts)
 
 
-_LIST_START = re.compile(  # a list item or heading starts here: never join it to the line above
-    r"^\s*(?:\(?[0-9a-zA-Z]{1,3}[.)]\s|[-•–—*]\s|\([ivxIVX]+\)|Article\b|Section\b|المادة|第)"
+_LIST_START = re.compile(  # a list item, footnote or heading starts here: never join it to the line above
+    r"^\s*(?:\(?[0-9a-zA-Z]{1,3}[.)]\s|[-•–—*£§†‡®©]\s|\([ivxIVX]+\)|Article\b|Section\b|المادة|第)"
 )
 
 
@@ -1482,8 +1482,12 @@ async def translate_document_latest_version(
     ver = (
         await session.execute(
             select(DocumentVersion)
-            .where(DocumentVersion.document_id == doc.id, DocumentVersion.state == "parsed")
-            .order_by(DocumentVersion.version_no.desc())
+            .where(
+                DocumentVersion.document_id == doc.id,
+                DocumentVersion.state == "parsed",
+                DocumentVersion.review_status != "rejected",
+            )
+            .order_by(DocumentVersion.version_no.desc(), DocumentVersion.parse_revision.desc())
             .limit(1)
         )
     ).scalar_one_or_none()

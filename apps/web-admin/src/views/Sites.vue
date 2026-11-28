@@ -32,6 +32,9 @@ watch(
   },
 )
 const attentionCount = computed(() => sites.value.filter((s) => s.enabled && !!s.attention).length)
+const manualModeCount = computed(() => sites.value.filter((s) => s.enabled && !!s.manual_check_mode).length)
+const directModeCount = computed(() => sites.value.filter((s) => s.enabled && !s.manual_check_mode).length)
+const manualDueCount = computed(() => sites.value.filter((s) => s.enabled && !!s.manual_check_mode && !!s.manual_due).length)
 const filteredSites = computed(() =>
   onlyAttention.value ? sites.value.filter((s) => s.enabled && !!s.attention) : sites.value,
 )
@@ -80,12 +83,31 @@ function siteDocTypesLabel(row: SiteOut): string {
 
 function siteVerifyStatus(row: SiteOut): { label: string; type: 'success' | 'warning' | 'danger' | 'info' } {
   if (row.terms_status === 'rejected') return { label: '来源已停用', type: 'danger' }
+  if (row.manual_check_mode && row.manual_due) return { label: '人工核查到期', type: 'warning' }
   if (row.attention) return { label: '需人工处理', type: 'warning' }
   if (!row.enabled) return { label: '已暂停定期检查', type: 'info' }
+  if (row.manual_check_mode) return { label: '30天人工核查', type: 'info' }
   if (row.terms_status === 'approved' || row.document_count > 0) {
-    return { label: '官方来源正常', type: 'success' }
+    return { label: '自动巡检正常', type: 'success' }
   }
   return { label: '新增来源待确认', type: 'warning' }
+}
+
+async function confirmManualCheck(site: SiteOut, enableManual = true) {
+  try {
+    await api.post(`/admin/sites/${site.id}/manual-check`, {
+      enabled_manual_mode: enableManual,
+      interval_days: 30,
+    })
+    ElMessage.success(
+      enableManual
+        ? '已确认完成本次人工核查，满 30 天后系统将自动提醒复查'
+        : '已恢复该站点为后台自动巡检模式',
+    )
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  }
 }
 
 async function toggleEnabled(site: SiteOut) {
@@ -267,12 +289,14 @@ onUnmounted(() => {
       </div>
     </div>
     <el-alert
-      type="info"
+      :type="scope === 'monitor' && attentionCount > 0 ? 'warning' : 'info'"
       :closable="false"
       style="margin-bottom: 12px"
       :title="
         scope === 'monitor'
-          ? '官方法规来源站点汇总各国数据保护、交通及通信主管部门的法规公报入口，所有已收录法规均绑定对应的官方发布渠道。'
+          ? (manualModeCount > 0
+              ? `官方法规来源站点共 ${sites.length} 个：自动直连巡检 ${directModeCount} 个 · 防爬限制实行 30 天人工定期核查 ${manualModeCount} 个（到期需核查 ${manualDueCount} 个）；满 30 天系统自动亮标提醒管理员核对官方门户。`
+              : '官方法规来源站点汇总各国数据保护、交通及通信主管部门的法规公报入口，所有已收录法规均绑定对应的官方发布渠道。')
           : '针对部分需人工核验下载的境外官方网站，由运维人员从官方渠道获取正式原件后单篇导入入库，逐份留存原始官方链接。'
       "
     />
@@ -300,6 +324,9 @@ onUnmounted(() => {
             <a :href="row.entry_url" target="_blank" rel="noopener noreferrer" :title="readableUrl(row.entry_url)" class="site-link">官方门户↗</a>
           </div>
           <div v-if="row.attention" class="site-note attention-note">{{ row.attention }}</div>
+          <div v-else-if="row.manual_check_mode" class="site-note">
+            每 30 天人工定期核查 · 下次到期：{{ row.manual_next_due_at ? row.manual_next_due_at.slice(0, 10) : '待确认' }}<template v-if="row.sample_titles?.length"> · 代表法规：{{ row.sample_titles[0] }}</template>
+          </div>
           <div v-else-if="row.sample_titles?.length" class="site-note" :title="row.sample_titles.join(' / ')">
             代表法规：{{ row.sample_titles[0] }}<template v-if="row.document_count > 1"> 等共 {{ row.document_count }} 份</template>
           </div>
@@ -325,18 +352,22 @@ onUnmounted(() => {
         </template>
       </el-table-column>
       <el-table-column label="最近更新时间" width="168" class-name="cy-col-nowrap">
-        <template #default="{ row }">{{ fmt(row.latest_discovered_at || row.last_run_at || row.terms_decided_at) }}</template>
+        <template #default="{ row }">{{ fmt(row.manual_checked_at || row.latest_discovered_at || row.last_run_at || row.terms_decided_at) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="166" :fixed="isMobile ? false : 'right'" class-name="cy-col-nowrap cy-col-ops">
+      <el-table-column label="操作" width="176" :fixed="isMobile ? false : 'right'" class-name="cy-col-nowrap cy-col-ops">
         <template #default="{ row }">
           <div class="site-ops">
-            <el-button v-if="row.attention && row.enabled && row.terms_status === 'approved'" link type="primary" size="small" @click="triggerRunNow(row)">立即检查</el-button>
+            <el-button v-if="row.manual_check_mode && row.manual_due" link type="warning" size="small" data-testid="btn-confirm-manual-check" @click="confirmManualCheck(row, true)">确认已核查</el-button>
+            <el-button v-else-if="row.attention && row.enabled && row.terms_status === 'approved'" link type="primary" size="small" @click="triggerRunNow(row)">立即检查</el-button>
             <el-button v-else-if="row.document_count > 0" link type="primary" size="small" @click="goDocuments(row)">查看收录文件</el-button>
             <el-button v-else link type="primary" size="small" @click="showRuns(row)">检查记录</el-button>
             <el-dropdown trigger="click" teleported>
               <el-button link size="small">更多</el-button>
               <template #dropdown>
                 <el-dropdown-menu>
+                  <el-dropdown-item v-if="row.manual_check_mode && row.terms_status === 'approved'" @click="confirmManualCheck(row, true)">确认今日已完成人工核查（顺延 30 天）</el-dropdown-item>
+                  <el-dropdown-item v-if="row.manual_check_mode && row.terms_status === 'approved'" @click="confirmManualCheck(row, false)">恢复后台自动巡检模式</el-dropdown-item>
+                  <el-dropdown-item v-if="!row.manual_check_mode && row.terms_status === 'approved'" @click="confirmManualCheck(row, true)">切换为 30 天人工定期核查（防爬官网）</el-dropdown-item>
                   <el-dropdown-item v-if="row.enabled && row.terms_status === 'approved'" @click="triggerRunNow(row)">立即检查更新</el-dropdown-item>
                   <el-dropdown-item v-if="row.terms_status === 'approved'" @click="toggleEnabled(row)">{{ row.enabled ? '暂停定期自动检查' : '恢复定期自动检查' }}</el-dropdown-item>
                   <el-dropdown-item v-if="row.document_count > 0" @click="goDocuments(row)">查看已收录法规</el-dropdown-item>

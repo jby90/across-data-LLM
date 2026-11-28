@@ -651,7 +651,10 @@ async def _process_candidate(
             if site.strategy == Strategy.DIRECT.value and latest is None:
                 await s.rollback()
                 raise
-            doc.last_error = str(e)[:2000]
+            # Already-parsed official regulations remain intact in the archive; do not overwrite
+            # their clean state with routine anti-bot/robots revisit blocks.
+            if latest is None or latest.state != VersionState.PARSED.value:
+                doc.last_error = str(e)[:2000]
             doc.last_checked_at = _now()
             stats.errors += 1
             stats.messages.append(f"{cand.url}: {e}")

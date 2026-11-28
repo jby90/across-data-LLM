@@ -536,6 +536,12 @@ def discovery_query():
             ),
         )
         .outerjoin(versions, versions.c.document_id == Document.id)
+        .where(
+            or_(
+                Document.id.is_(None),
+                Document.relevance.notin_(("irrelevant", "out_of_scope")),
+            )
+        )
     )
 
 
@@ -853,7 +859,7 @@ async def _build_sla_linkage_report(session: AsyncSession) -> dict:
     from app.admission.router import SHOWN, _basis, amount_conflicts, legal_basis
     from app.analysis.workflow_engine import country_name_zh
     from app.knowledge.whitepaper import CountryWhitepaper
-    from app.sources.attention import attention_of
+    from app.sources.attention import manual_check_state, site_attention_of
     from app.sources.models import SourceSite
 
     def _capped_pct(numerator: int, denominator: int) -> float:
@@ -882,18 +888,17 @@ async def _build_sla_linkage_report(session: AsyncSession) -> dict:
     enabled_sites = [s for s in monitor_sites if s.enabled]
     active_sites = len(enabled_sites)
     failed_sites = sum(
-        1
-        for s in enabled_sites
-        if attention_of(
-            enabled=s.enabled,
-            terms_status=s.terms_status,
-            consecutive_failures=s.consecutive_failures,
-            last_run_at=s.last_run_at,
-            interval_hours=s.interval_hours,
-            now=now,
-        )
-        is not None
+        1 for s in enabled_sites if site_attention_of(s, now) is not None
     )
+    manual_check_sites = 0
+    manual_due_sites = 0
+    for s in enabled_sites:
+        is_m, _iv, _chk, _due_at, is_due = manual_check_state(s.config, now)
+        if is_m:
+            manual_check_sites += 1
+            if is_due and s.terms_status == "approved":
+                manual_due_sites += 1
+    direct_sites = max(0, active_sites - manual_check_sites)
     healthy_sites = max(0, active_sites - failed_sites)
     patrol_rate = _capped_pct(healthy_sites, active_sites) if active_sites > 0 else 0.0
 
@@ -1072,6 +1077,9 @@ async def _build_sla_linkage_report(session: AsyncSession) -> dict:
         },
         "patrol_timeliness": {
             "active_sites": active_sites,
+            "direct_sites": direct_sites,
+            "manual_check_sites": manual_check_sites,
+            "manual_due_sites": manual_due_sites,
             "healthy_sites": healthy_sites,
             "failed_sites": failed_sites,
             "on_schedule_rate_pct": patrol_rate,
@@ -1136,8 +1144,12 @@ async def export_updates_sla_report(_: AdminDep, session: SessionDep) -> Respons
         ],
         [
             "官方来源按期检查率",
-            "已启用官方站点按计划周期完成自动检查的比例",
-            f"启用站点 {pat['active_sites']} 个（连通正常 {pat['healthy_sites']}，待处理 {pat['failed_sites']}）",
+            "已启用官方站点按计划完成自动直连巡检或 30 天人工定期核查的比例",
+            (
+                f"在用站点 {pat['active_sites']} 个（自动直连 {pat.get('direct_sites', pat['active_sites'])} 个"
+                f" · 防爬人工核查 {pat.get('manual_check_sites', 0)} 个，"
+                f"按期受控 {pat['healthy_sites']} 个，待处理 {pat['failed_sites']} 个）"
+            ),
             f"{pat['on_schedule_rate_pct']}%" if pat["active_sites"] > 0 else "暂无启用站点",
         ],
         [

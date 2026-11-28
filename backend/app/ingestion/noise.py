@@ -22,10 +22,23 @@ from __future__ import annotations
 
 import re
 
-_NAV_TOKENS = re.compile(r"学习强国|返回顶部|打印本页|关闭窗口|Nichtamtliches\s+Inhaltsverzeichnis|非官方目录|第\s*\d+\s*页\s*[，,/]?\s*共\s*\d+\s*页|第\s*\d+\s*页\s*of\s*\d+|\bPage\s+\d+\s+of\s+\d+\b|【\s*字体[:：]?\s*大\s*中\s*小\s*】|【\s*打印\s*】|【\s*关闭\s*】", re.IGNORECASE)
+_NAV_TOKENS = re.compile(
+    r"学习强国|返回顶部|打印本页|关闭窗口|Nichtamtliches\s+Inhaltsverzeichnis|非官方目录|"
+    r"第\s*\d+\s*页\s*[，,/]?\s*共\s*\d+\s*页|第\s*\d+\s*页\s*of\s*\d+|\bPage\s+\d+\s+of\s+\d+\b|"
+    r"\bPagina\s+\d+\s+van\s+\d+(?:\s+\d{2}-\d{2}-\d{4}\s+Copyright\s+Belgisch\s+Staatsblad)?\b|"
+    r"\b0?\d-\d{2}-\d{4}\s+(?:Copyright\s+Belgisch\s+Staatsblad|比利时国家公报版权所有)|"
+    r"【\s*字体[:：]?\s*大\s*中\s*小\s*】|【\s*打印\s*】|【\s*关闭\s*】",
+    re.IGNORECASE,
+)
 _NAV_LINE = re.compile(
     r"^\s*(分享到[:：]?.*|扫一扫.{0,20}|相关链接[:：]?|附件下载[:：]?|下载附件[:：]?|上一篇[:：].*|下一篇[:：].*|责任编辑[:：].{0,20}|"
-    r"来源[:：].{0,30}|浏览次数[:：].{0,10}|字号[:：]?\s*大\s*中\s*小|back to top|print this page|share this page)\s*$",
+    r"来源[:：].{0,30}|浏览次数[:：].{0,10}|字号[:：]?\s*大\s*中\s*小|back to top|print this page|share this page|"
+    r"subir|\[bloque\s+\d+:\s*#[\w\-]+\]|"
+    r"toon\s+relaties\s+in\s+lido|maak\s+een\s+permanente\s+link|toon\s+wetstechnische\s+informatie|"
+    r"druk\s+het\s+regelingonderdeel\s+af|sla\s+het\s+regelingonderdeel\s+op|"
+    r"secretar[íi]a\s+de\s+servicios\s+parlamentarios|"
+    r"(?:[úu]ltima\s+reforma|nuevo\s+reglamento)\s+dof\s+\d{2}-\d{2}-\d{4}|"
+    r"(?:\d{1,2}/\d{1,2}/\d{4}\s+)?\d{1,4}\s+de\s+\d{1,4})\s*$",
     re.IGNORECASE,
 )
 _LINK_LINE = re.compile(r"^\s*(附件\s*\d*\s*[:：]?\s*)?(\S+\.(pdf|docx?|xlsx?|zip|rar)|https?://\S+|www\.\S+)\s*$", re.IGNORECASE)
@@ -69,14 +82,19 @@ _STATUTORY_CLAUSE_LINE_RE = re.compile(
 )
 _ADDRESS = re.compile(r"大道|大街|大楼|街\s*\d|路\s*\d|\d+\s*号楼|层\b|第\s*\d+\s*层|邮编|B\.?P\.?\s*\d|Avenue|Angle|Rue|Immeuble|Hay\s|Bd\.?|boulevard", re.IGNORECASE)
 
-_FR_ORD = r"(?:[\dIVXLC]+|1er|1[eè]re|Ier|IIe|premier|premi[eè]re|deuxi[eè]me|troisi[eè]me|quatri[eè]me|cinqui[eè]me|sixi[eè]me|septi[eè]me|huiti[eè]me|neuvi[eè]me|dixi[eè]me|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|pr[ée]liminaire|unique|primero|primera|segundo|segunda|tercero|tercera|cuarto|cuarta|quinto|quinta|primo|prima|secondo|seconda|terzo|terza|eerste|tweede|derde|vierde|birinci|ikinci|[üu][çc][üu]nc[üu]|pierwszy|drugi|trzeci)"
+_FR_ORD = r"(?:[\dIVXLC]+[a-z]?|1er|1[eè]re|Ier|IIe|premier|premi[eè]re|deuxi[eè]me|troisi[eè]me|quatri[eè]me|cinqui[eè]me|sixi[eè]me|septi[eè]me|huiti[eè]me|neuvi[eè]me|dixi[eè]me|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|pr[ée]liminaire|unique|primero|primera|segundo|segunda|tercero|tercera|cuarto|cuarta|quinto|quinta|primo|prima|secondo|seconda|terzo|terza|sexto|sexta|s[ée]ptimo|s[ée]ptima|octavo|octava|noveno|novena|d[ée]cimo|d[ée]cima|eerste|tweede|derde|vierde|birinci|ikinci|[üu][çc][üu]nc[üu]|pierwszy|drugi|trzeci)"
 _HEADING = re.compile(
-    r"^\s*[（(]?\s*(第\s*[一二三四五六七八九十百零\dIVXLC]+\s*(章|编|篇|部分|节|小节|分编|卷)|第\s*[一二三四五六七八九十]+\s*[：:]|序编(?:\s+\S.*)?$|"
-    r"(chapitre|chapter|titre|title|part|partie|livre|kapitel|teil|abschnitt|unterabschnitt|paragraphe|sous-section|subdivision|division|"
-    r"hoofdstuk|afdeling|onderafdeling|titel|boek|deel|cap[íi]tulo|t[íi]tulo|secci[óo]n|se[çc][ãa]o|sezione|capo|libro|parte|"
+    r"^[\s\u200e\u200f\ufeff]*[（(]?\s*(第\s*[一二三四五六七八九十百零\dIVXLC]+[a-zA-Z]?\s*(章|编|篇|部分|节|小节|分编|卷)|第\s*[一二三四五六七八九十]+\s*[：:]|序编(?:\s+\S.*)?$|"
+    r"제\s*\d+(?:조의\d+)?\s*(?:장|절|편|관)(?:\s+\S.*|\s*$)|"
+    r"(chapitre|chapter|titre|title|part|partie|livre|kapitel|teil|abschnitt|unterabschnitt|paragraphe|paragraaf|sous-section|subdivision|division|"
+    r"hoofdstuk|hoofstuk|afdeling|onderafdeling|titel|boek|deel|cap[íi]tulo|t[íi]tulo|secci[óo]n|se[çc][ãa]o|sezione|capo|libro|parte|"
     r"rozdzia[łl]|dzia[łl]|oddzia[łl]|b[öo]l[üu]m|k[ıi]s[ıi]m|bab|bagian|chương|chuong|mục|muc|phần|phan|rule|глава|раздел|подраздел|часть)\s+"
     + _FR_ORD
     + r"\.?(\b|(?=\s|$|[:.\-–—]))(?:\s*\([*\d]+\))?(?!\s*\()|"
+    r"a\s+f\s+d\s+e\s+l\s+i\s+n\s+g\s+\d+\s*$|"
+    r"disposici[óo]n(?:es)?\s+(?:adicional(?:es)?|transitoria(?:s)?|final(?:es)?|derogatoria(?:s)?|complementaria(?:s)?)\b.*$|"
+    r"rule\s*$|"
+    r"\d+\s*kap\.(?=\s|$)|"
     r"(\d+|[IVXLC]+)\.\s*(?:b[öo]l[üu]m|k[ıi]s[ıi]m)\b|"
     r"section\s+" + _FR_ORD + r"\.?(?:\s*\([*\d]+\))?(?:\s*[:.\-–—]\s*\D|\s*$)|"
     r"Section\s+\d+[A-Za-z]*(?:\(\d+\))?\s*$|"
@@ -127,27 +145,37 @@ def arabic_left(text: str | None) -> int:
 
 def _is_heading_line(line: str) -> bool:
     s = line.strip()
-    if not s or len(s) > 180 or _INLINE_LAW_REF_RE.search(s):
+    if not s or len(s) > 220 or _INLINE_LAW_REF_RE.search(s):
         return False
-    if re.search(r"[.;。；]\s*$", s) and (s[0].islower() or len(s) > 45):
+    if re.search(r"。\s*$", s):
+        return False
+    if re.search(r"(?<!\.)[.;；]\s*$", s) and (s[0].islower() or len(s) > 45):
         return False
     return bool(_HEADING.match(s))
 
 
 def _short_title(line: str) -> bool:
     s = line.strip()
-    return bool(s) and len(s) <= 130 and not re.search(r"[。；;.!?！？]\s*$", s) and not re.match(r"^[\d(（]", s)
+    return (
+        bool(s)
+        and len(s) <= 210
+        and not re.search(r"[。；;.!?！？]\s*$", s)
+        and not re.match(
+            r"^(?:\d{1,3}(?![/\d])|[（(]\s*(?:\d{1,3}[A-Za-z]?|[a-zA-Z]|[ivxIVX]{1,5}|[一二三四五六七八九十]+)\s*[）)])",
+            s,
+        )
+    )
 
 
 def _drop_trailing_heading(lines: list[str]) -> list[str]:
-    """The next chapter's heading (and its one- to three-line title) left at the end of a clause."""
+    """The next chapter's heading (and its one- to five-line wrapped title) left at the end of a clause."""
     out = list(lines)
-    for _ in range(6):
+    for _ in range(24):
         end = len(out)
         while end and not out[end - 1].strip():
             end -= 1
         peeled = False
-        for title_lines in (3, 2, 1, 0):  # “第八章” + 一至三行标题，或只有“第八章 …”一行
+        for title_lines in (5, 4, 3, 2, 1, 0):  # “第八章” + 一至五行折行标题，或只有“第八章 …”一行
             k = end - 1 - title_lines
             if k < 1 or not _is_heading_line(out[k]):
                 continue
@@ -215,7 +243,7 @@ def _split(text: str) -> list[str]:
 
 _HIJRI = r"(朱马达|主马达|赖比尔|舍尔邦|斋月|穆哈兰|萨法尔|拉贾布|沙瓦勒|都尔喀尔德|都尔黑哲|回历)"
 _GAZETTE_DATELINE = re.compile(r"^\s*第\s*\d{3,5}\s*号\s*[—–-]+\s*\d{1,2}\s*" + _HIJRI + r".{0,60}$")
-_PAGE_NO_LINE = re.compile(r"^\s*[/／|]\s*\d{1,3}\s*[/／|]\s*$|^\s*[.…·．]{4,}\s*$|^\s*[-–—]\s*\d{1,3}\s*[-–—]\s*$")
+_PAGE_NO_LINE = re.compile(r"^\s*[/／|]\s*\d{1,3}\s*[/／|]\s*$|^\s*[.…·．]{3,}\s*$|^\s*[-–—]\s*\d{1,3}\s*[-–—]\s*$")
 _FORM_WATERMARK_INLINE = re.compile(
     r"w(?:\s+w){2}\s*\.\s*c\s+n\s+d\s+p\s*\.\s*m\s+a|Strictement réservé à la CNDP|严格保留给\s*CNDP|CNDP-F\d{3}\s*\d+/\d+|SAMPLE\s+XYZ|第\s*\d+\s*页的第\s*\d+\s*页",
     re.IGNORECASE,
@@ -251,7 +279,11 @@ def structure(text: str) -> str:
     out = _LEAD_SECTION.sub("", out)
     m = _LEAD_NUM.match(out) or _LEAD_NUM_EMBEDDED.match(out) or _LEAD_NUM_SPACED.match(out) or _LEAD_NUM_ARTICLE.match(out)
     if m:
-        out = "第" + m.group(1) + "条 " + out[m.end():]
+        lead_prefix = out[: m.start(1)].strip(" \t\n/—–-。.")
+        if re.search(r"[（(]\s*[A-Za-z]", lead_prefix):
+            out = "第" + m.group(1) + "条 " + lead_prefix + " " + out[m.end() :]
+        else:
+            out = "第" + m.group(1) + "条 " + out[m.end() :]
     out = re.sub(r"^(第\s*\d+[A-Z]{0,2}\s*条)[ \t]+[^\n。；：（(]{2,30}。[ \t]*[—–-]{2,3}[ \t]*(?=第|\(|（)", r"\1 ", out)  # “第22条 个人数据的更正。——第1款”：小标题去掉
     out = re.sub(r"^(第\s*\d+[A-Z]{0,2}\s*条)\s*\((\d)\)\s*\(\2\)", r"\1 (\2)", out)
     out = re.sub(r"(\d{1,3}[A-Z]{0,2}[.。]\s*[—–-]{1,3}\s*\(1\))\s*\(1\)", r"\1", out)
@@ -270,7 +302,7 @@ def structure(text: str) -> str:
 _LAYOUT_JUNK = re.compile(r"(?m)^[ \t]*[-–—L-Z][ \t]*\n|\n[ \t]*[-–—L-Z][ \t]*$|[ \t]*\^[ \t]*")
 _STAMP = re.compile(r"公共机构印刷事务埃米尔副本[^。\n]{0,20}。?|埃米尔(印刷|副本)[^。\n]{0,12}")
 _STRAY_CODE = re.compile(r"(?<=[一-鿿）)])\s*\bZ[A-Z]\s?\d{1,3}\b\s*")
-_TAIL_CHAPTER = re.compile(r"(?<=[。；\n])\s*第[一二三四五六七八九十百]+\s*章[^。；\n]{0,40}。?\s*$")
+_TAIL_CHAPTER = re.compile(r"(?<=[。；\n])\s*第[一二三四五六七八九十百]+\s*章[^。；\n]{0,40}\s*$")
 _TAIL_ITEM_HEAD = re.compile(r"\n[ \t]*第[一二三四五六七八九十]+[，,][^。；\n]{2,30}。?\s*$")
 
 
@@ -300,6 +332,7 @@ def clean_text(text: str | None) -> str:
     if not text:
         return text or ""
     text = re.sub(r"[\ufffe\uE000-\uF8FF]", "", text)
+    text = re.sub(r"(?<=[:：])\s*¾", "—", text)
     text = re.sub(r"(?i)\bCNDP-F\d{3}[ \t]*\n[ \t]*\d{1,3}/\d{1,3}\b", "", text)
     text = _FORM_WATERMARK_INLINE.sub("", text)
     text = _SRC_AMEND_TAG.sub("", text)
@@ -313,6 +346,12 @@ def clean_text(text: str | None) -> str:
         )
     text = "\n".join(ln for ln in text.split("\n") if not (_GAZETTE_DATELINE.match(ln) or _AR_GAZETTE_LINE.match(ln) or _PAGE_NO_LINE.match(ln) or _FORM_RESIDUE.match(ln)))
     out = _NAV_TOKENS.sub("", text)
+    out = re.sub(r"(?m)(?<=\S)[ \t]+\.\.\.[ \t]*$", "", out)
+    out = re.sub(
+        r"(?m)^[ \t]*Chapter\s+\d+:\s+Australian\s+Privacy\s+Principle\s+\d+\s+[—–-][^\n]+\n[ \t]*Version\s+\d+\.\d+,\s+[A-Za-z]+\s+\d{4}[ \t]*$\n?",
+        "",
+        out,
+    )
     out = _TRAILING_EXPLANATORY_BILL_RE.sub("", out)
     out = re.sub(r"([；;，,])\s*\1", r"\1", out)  # 去掉页脚后留下的重复标点
     out = re.sub(r"(电话|固定电话|座机|手机|传真|电子邮件|T[ée]l\.?|Telefon|Faks|Telp\.?|Telepon|Fax|Phone|Land\s*Line|Mobile|Cell(?:ular)?)\s*[:：]\s*[+()\d][\d\s()+/\-–]{5,}[；;，,]?\s*", "", out, flags=re.IGNORECASE)

@@ -58,6 +58,7 @@ interface CockpitOverview {
     intl_standards_count?: number
     kg_nodes_total: number
     kg_edges_total: number
+    kg_pending_confirm_total?: number
     briefings_ready: number
     whitepapers_outdated?: number
     admission_entries_total: number
@@ -80,6 +81,9 @@ interface CockpitOverview {
   }
   operations: {
     monitor_sites_total: number
+    direct_sites_total?: number
+    manual_check_sites_total?: number
+    manual_due_sites_total?: number
     attention_sites_total: number
     pending_updates: number
     quality_unpassed: number
@@ -467,6 +471,20 @@ const siteHealthyPct = computed(() => {
   return Math.round(((total - att) * 1000) / total) / 10
 })
 
+const siteModeSummary = computed(() => {
+  const ops = data.value?.operations
+  if (!ops) return ''
+  const manual = ops.manual_check_sites_total || 0
+  const direct = ops.direct_sites_total ?? Math.max(0, ops.monitor_sites_total - manual)
+  if (ops.attention_sites_total > 0) {
+    return `${ops.attention_sites_total} 站待核查 · 直连 ${direct}`
+  }
+  if (manual > 0) {
+    return `直连 ${direct} · 人工核查 ${manual}`
+  }
+  return `${ops.monitor_sites_total - ops.attention_sites_total} 站正常`
+})
+
 function go(target: RouteLocationRaw) {
   isFullscreen.value = false
   if (document.fullscreenElement) {
@@ -532,7 +550,7 @@ onUnmounted(() => {
           <div v-if="data" class="crown-pulse-row">
             <span class="pulse-dot" :class="{ warn: data.operations.attention_sites_total > 0 }" />
             <span class="pulse-text">
-              全球 {{ data.operations.monitor_sites_total - data.operations.attention_sites_total }}/{{ data.operations.monitor_sites_total }} 个官方源站错峰巡检正常 ·
+              全球 {{ data.operations.monitor_sites_total - data.operations.attention_sites_total }}/{{ data.operations.monitor_sites_total }} 个官方源站受控正常<template v-if="data.operations.manual_check_sites_total">（直连 {{ data.operations.direct_sites_total }} · 30天人工核查 {{ data.operations.manual_check_sites_total }}）</template> ·
               {{ whitepapersOutdated === 0 ? `${data.headline.briefings_ready} 国简报全部最新` : `${whitepapersOutdated} 国简报待同步` }}
             </span>
             <span class="perm-scope-pill" :class="props.opsMode ? 'ops' : 'super'">
@@ -661,7 +679,7 @@ onUnmounted(() => {
             </div>
             <strong class="dk-kpi-val">{{ data.headline.kg_nodes_total.toLocaleString() }}<small> 个</small></strong>
             <div class="dk-mini-track"><div class="dk-mini-fill" style="width: 94%" /></div>
-            <span class="dk-kpi-foot">已梳理 {{ data.headline.kg_edges_total.toLocaleString() }} 条义务与罚则关系</span>
+            <span class="dk-kpi-foot">已梳理 {{ data.headline.kg_edges_total.toLocaleString() }} 条关系<template v-if="data.headline.kg_pending_confirm_total"> · 待确认 {{ data.headline.kg_pending_confirm_total }}</template></span>
           </button>
 
           <button type="button" class="dk-card dk-btn-card" @click="go('/whitepapers')">
@@ -681,7 +699,7 @@ onUnmounted(() => {
             </div>
             <strong class="dk-kpi-val">{{ data.operations.monitor_sites_total }}<small> 个源站</small></strong>
             <div class="dk-mini-track"><div class="dk-mini-fill emerald" :style="{ width: `${siteHealthyPct ?? 100}%` }" /></div>
-            <span class="dk-kpi-foot">正常 {{ data.operations.monitor_sites_total - data.operations.attention_sites_total }} 站 · 舆情动态 {{ data.headline.opinion_items_total }} 条</span>
+            <span class="dk-kpi-foot">{{ siteModeSummary }} · 舆情 {{ data.headline.opinion_items_total }} 条</span>
           </button>
         </template>
       </section>
@@ -744,7 +762,7 @@ onUnmounted(() => {
                 </svg>
                 <div class="dk-ring-meta">
                   <strong class="dk-ring-title">采集站点</strong>
-                  <span class="dk-ring-sub">{{ data.operations.monitor_sites_total - data.operations.attention_sites_total }} 站正常</span>
+                  <span class="dk-ring-sub">{{ siteModeSummary }}</span>
                 </div>
               </div>
             </div>

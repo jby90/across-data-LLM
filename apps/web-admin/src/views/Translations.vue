@@ -211,8 +211,14 @@ function plainStatus(row: ClauseTranslation): {
   if (row.quality_check_passed && (row.review_status === 'machine_translated' || hasZh)) {
     return { label: '已核验', type: 'success', hint: '' }
   }
+  if (row.source_context_revision?.quality_check_passed) {
+    return { label: '已结合上下文核验', type: 'success', hint: '' }
+  }
   if (hasZh) {
     return { label: '待人工复核', type: 'warning', hint: '' }
+  }
+  if (row.engine === 'none' && row.model_name === 'not_called') {
+    return { label: '无需翻译', type: 'info', hint: '目录引导行、纯编号或表格项' }
   }
   // 去掉数字、货币、标点后几乎没有文字的，是表格单元或解析碎片
   const tokens = (row.original_text || '').match(/[\p{L}\u4e00-\u9fff]{2,}/gu) || []

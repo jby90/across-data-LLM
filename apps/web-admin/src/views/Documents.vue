@@ -883,7 +883,7 @@ const COMPARE_STATUS_META: Record<
           ><button type="button" class="document-title" :title="row.title" @click.stop="open(row)">
             {{ row.title }}<span v-if="dupTag(row)" class="dup-tag">（{{ dupTag(row) }}）</span>
           </button>
-          <div class="document-source"><a :href="row.source_url" target="_blank" rel="noopener noreferrer" :title="readableUrl(row.source_url, 120)" @click.stop>官网↗</a><span v-if="row.latest_version"> · {{ officialTextLabel(row.latest_version) }}</span><span v-if="row.last_error" class="doc-err" :title="cleanProcessNote(row.last_error)"> · 最近访问受限</span></div></template
+          <div class="document-source"><a :href="row.source_url" target="_blank" rel="noopener noreferrer" :title="readableUrl(row.source_url, 120)" @click.stop>官网↗</a><span v-if="row.latest_version"> · {{ officialTextLabel(row.latest_version) }}</span><span v-if="row.last_error && row.latest_version?.state !== 'parsed'" class="doc-err" :title="cleanProcessNote(row.last_error)"> · 最近访问受限</span></div></template
         >
       </el-table-column>
       <el-table-column label="类型" width="88" class-name="cy-col-nowrap cy-col-full">

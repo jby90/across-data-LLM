@@ -5,11 +5,12 @@ import unicodedata
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-NUMBER = r"\d+(?:,\d{3})*(?:\.\d+)?"
+# Do not treat DD.MM.YYYY dates ('12.6.2019', '19.04.2023') as decimals ('12.6', '04.2023').
+NUMBER = r"\d+(?:,\d{3})*(?:\.(?!(?:18|19|20)\d{2}\b)\d+(?!\.(?:18|19|20)\d{2}\b))?"
 NUMERIC = re.compile(rf"(?<!\d){NUMBER}(?:\s*%)?(?!\d)")
 
 _PERCENT_WORDS_AFTER = (
-    r"percent|per\s*cent|pour\s*cent|pourcent|prozent|procent|"
+    r"percent|per\s*cent|pour\s*cent|pourcent|prozent\w*|procent|vom\s+hundert|v\.\s*h\.|"
     r"per\s*cento|percento|por\s*ciento|por\s*cento|persen|phần\s*trăm|"
     r"процент(?:а|ов|ам|ами|ах)?|بالمئة|بالمائة|في المئة|في المائة|"
     r"パーセント|퍼센트|เปอร์เซ็นต์"
@@ -86,7 +87,10 @@ def _convert_currency_comma_decimals(text: str) -> str:
 
 
 def normalize(text: str) -> str:
-    text = unicodedata.normalize("NFKC", text or "")
+    # Fullwidth Chinese/ideographic commas ('，', '、') are list/clause separators, never
+    # thousands separators; keep a space so NFKC does not fuse '2012，734' into '2012,734'.
+    text = (text or "").replace("\uff0c", ", ").replace("\u3001", ", ")
+    text = unicodedata.normalize("NFKC", text)
     # Arabic, Persian, Bengali, and Thai decimal digits map deterministically to ASCII 0-9.
     text = text.translate(
         str.maketrans(
@@ -94,16 +98,19 @@ def normalize(text: str) -> str:
             "0123456789012345678901234567890123456789.,",
         )
     )
-    # Collapse space / NBSP / narrow-NBSP thousands separators ("20 000 000 EUR", "50\u00a0000").
+    # Collapse space / NBSP / narrow-NBSP thousands separators ("20 000 000 EUR", "R50 000.").
     text = re.sub(
-        r"(?<![\d/.\-])([1-9]\d{0,2})((?:[ \u00a0\u202f]\d{3})+)(?![\d/.\-])",
+        r"(?<![\d/.\-])([1-9]\d{0,2})((?:[ \u00a0\u202f]\d{3})+)(?![\d/\-]|\.\d)",
         lambda m: m.group(1) + re.sub(r"[ \u00a0\u202f]+", "", m.group(2)),
         text,
     )
     text = _collapse_dot_thousands(text)
     text = _convert_currency_comma_decimals(text)
     # Convert comma decimals before percentage / metric units (incl. "yüzde 2,5" / "ร้อยละ 2,5").
-    unit_tail = rf"%|{_PERCENT_WORDS_AFTER}|°|[kK]\b|kg\b|g\b|mg\b|m\b|cm\b|mm\b|km\b|l\b|ml\b"
+    unit_tail = (
+        rf"%|{_PERCENT_WORDS_AFTER}|°|[kK]\b|kg\b|g\b|mg\b|t\b|m\b|cm\b|mm\b|km\b|l\b|ml\b|"
+        r"毫克|微克|千克|公斤|克|吨|毫升|升|千米|公里|厘米|毫米|米"
+    )
     text = re.sub(
         rf"(?<!\d)(\d+),(\d{{1,2}})(?=\s*(?:{unit_tail}))",
         r"\1.\2",
@@ -121,9 +128,9 @@ def normalize(text: str) -> str:
     text = re.sub(rf"百分之\s*({NUMBER})", r"\1%", text)
     text = re.sub(rf"(?<![A-Za-zÀ-ž])yüzde\s*({NUMBER})", r"\1%", text, flags=re.IGNORECASE)
     text = re.sub(rf"ร้อยละ\s*({NUMBER})", r"\1%", text)
-    # 多语种“40 percent / 40 pour cent / 40 Prozent / 40 por ciento”与“40%”是同一个数
+    # 多语种“40 percent / 40 pour cent / 99-prozentigen / 20 vom Hundert”与“40%”是同一个数
     return re.sub(
-        rf"({NUMBER})\s*(?:{_PERCENT_WORDS_AFTER})(?![A-Za-zÀ-žА-Яа-яЁё])",
+        rf"({NUMBER})[\s\-]*(?:{_PERCENT_WORDS_AFTER})(?![A-Za-zÀ-žА-Яа-яЁё])",
         r"\1%",
         text,
         flags=re.IGNORECASE,
@@ -171,8 +178,8 @@ CURRENCIES = {
     "RUB": r"₽|RUB|рубл(?:ей|я|ь)|俄罗斯卢布|卢布",
     "KZT": r"₸|KZT|哈萨克斯坦坚戈|坚戈",
     "KGS": r"KGS|吉尔吉斯斯坦索姆|索姆",
-    "TRY": r"₺|TRY|TL|t[üu]rk\s+liras\w*|liras?\s+turques?|土耳其里拉",
-    "ILS": r"₪|ILS|以色列新谢克尔|新谢克尔|谢克尔",
+    "TRY": r"₺|(?-i:TRY|TL)|t[üu]rk\s+liras\w*|liras?\s+turques?|土耳其里拉",
+    "ILS": r"₪|(?-i:ILS)|以色列新谢克尔|新谢克尔|谢克尔",
     "INR": r"₹|INR|印度卢比",
     "PKR": r"PKR|巴基斯坦卢比",
     "BDT": r"৳|BDT|孟加拉塔卡|塔卡",
@@ -202,10 +209,11 @@ def amounts(text: str) -> set[tuple[str, str]]:
         # Codes and alphabetic currency names must not match inside words (e.g. "Made" != MAD,
         # Polish "złącza" != zł), while allowing Chinese units directly next to Chinese prose.
         marker = rf"(?<!{_ALPHA_BOUND})(?:{marker})(?!{_ALPHA_BOUND})"
-        # Explicit codes/symbols before or immediately after the same numeric amount.
+        # Same-line horizontal whitespace only; a trailing symbol followed by digits
+        # belongs to that next number (e.g. 'Article 15 $50,000' -> '$50,000').
         pattern = re.compile(
-            rf"(?:{marker})\s*({NUMBER})(?!\d)|"
-            rf"(?<!\d)({NUMBER})\s*(?:{marker})",
+            rf"(?:{marker})[ \t\u00a0\u202f]*({NUMBER})(?!\d)|"
+            rf"(?<!\d)({NUMBER})[ \t\u00a0\u202f]*(?:{marker})(?![ \t\u00a0\u202f]*\d)",
             re.IGNORECASE,
         )
         for match in pattern.finditer(text):
@@ -448,10 +456,14 @@ def is_numeric_only(text: str) -> bool:
     """
     if _is_front_matter(text):
         return True
+    stripped = (text or "").strip()
+    if re.fullmatch(r"[A-Z]{2,5}-\d{1,5}[A-Z]?", stripped):
+        return True
     if text and len(_PROSE_WORD9.findall(text)) >= 2:
         return False
-    # 邮箱、网址不是要翻译的词（“43 -----@tra.gov.eg”这样的联系方式碎片）
-    rest = _STANDALONE_CURRENCY.sub(" ", _CONTACT.sub(" ", normalize(text)))
+    # 邮箱、网址与省略占位符（[xxxxx]）不是要翻译的词
+    cleaned_stubs = re.sub(r"\[x{3,}\]", " ", normalize(text), flags=re.IGNORECASE)
+    rest = _STANDALONE_CURRENCY.sub(" ", _CONTACT.sub(" ", cleaned_stubs))
     if not any(ch.isalnum() for ch in rest):
         return False  # 只有符号/标点：不是“数字片段”，保持原判断
     words = re.findall(r"[^\W\d_]+", rest)

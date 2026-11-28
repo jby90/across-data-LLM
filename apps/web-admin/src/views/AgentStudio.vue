@@ -724,8 +724,31 @@ function connectLiveEvents() {
   })
 }
 watch(autoPollEnabled, connectLiveEvents)
+interface AdminAdmissionProjectRow {
+  id: string
+  title: string
+  org_name: string
+  country_code: string
+  country_name_zh: string
+  entry_name: string
+  category: string
+  authority_zh: string
+  function_zh: string
+  applicant: string
+  vehicle_model: string
+  filing_state: string
+  filing_state_zh: string
+  approval_number: string
+  linked_task_id: string | null
+  linked_task_title: string | null
+  created_at: string | null
+  updated_at: string | null
+}
+
 const autoFollowRunning = ref(true)
 const conversationHistoryVisible = ref(false)
+const admissionProjectsVisible = ref(false)
+const admissionProjects = ref<AdminAdmissionProjectRow[]>([])
 const historyFilterStatus = ref<string>('')
 const historyFilterCountry = ref<string>('')
 const historySearchKeyword = ref<string>('')
@@ -889,8 +912,13 @@ function normalizeTaskList(raw: TaskSummary[]): TaskSummary[] {
 
 async function reloadTasksList() {
   try {
-    const list = normalizeTaskList(await api.get<TaskSummary[]>(tasksEndpoint()))
+    const [rawTasks, admList] = await Promise.all([
+      api.get<TaskSummary[]>(tasksEndpoint()),
+      api.get<AdminAdmissionProjectRow[]>('/api/admin/agent-studio/admission-projects').catch(() => [] as AdminAdmissionProjectRow[]),
+    ])
+    const list = normalizeTaskList(rawTasks)
     tasks.value = list
+    admissionProjects.value = admList
     if (selectedTaskId.value && !list.some((t) => t.id === selectedTaskId.value)) {
       selectedTaskId.value = list[0]?.id || ''
       if (selectedTaskId.value) await loadTaskTrace(selectedTaskId.value)
@@ -905,14 +933,16 @@ async function loadStudioData(versionNo?: number) {
   loading.value = true
   try {
     const query = versionNo ? `?version_no=${versionNo}` : ''
-    const [wfRaw, rawList] = await Promise.all([
+    const [wfRaw, rawList, admList] = await Promise.all([
       api.get<WorkflowConfig>(`/api/admin/agent-studio/workflow${query}`),
       api.get<TaskSummary[]>(tasksEndpoint()),
+      api.get<AdminAdmissionProjectRow[]>('/api/admin/agent-studio/admission-projects').catch(() => [] as AdminAdmissionProjectRow[]),
     ])
     const wf = sanitizeWorkflowConfig(wfRaw)
     const taskList = normalizeTaskList(rawList)
     workflow.value = wf
     tasks.value = taskList
+    admissionProjects.value = admList
     if (wf.nodes.length > 0 && !wf.nodes.some((n) => n.node_id === selectedNodeId.value)) {
       selectedNodeId.value = wf.nodes[0].node_id
     }
@@ -1191,6 +1221,12 @@ onUnmounted(() => {
             @click="conversationHistoryVisible = true"
           >
             全部评估记录（{{ tasks.length }}）
+          </el-button><el-button
+            size="small"
+            data-testid="btn-open-admission-projects"
+            @click="admissionProjectsVisible = true"
+          >
+            属地准入项目（{{ admissionProjects.length }}）
           </el-button><el-button
             size="small"
             data-testid="btn-expand-stage-outputs"
@@ -1886,6 +1922,59 @@ onUnmounted(() => {
                 </el-dropdown>
               </div>
             </template>
+          </el-table-column>
+        </el-table>
+      </div>
+    </el-drawer>
+
+    <!-- 各企业海外属地准入项目只读台账抽屉（与平台总览准入项目数同源对齐） -->
+    <el-drawer
+      v-model="admissionProjectsVisible"
+      append-to-body
+      :title="`各企业海外属地准入项目台账（共 ${admissionProjects.length} 个）`"
+      size="min(92vw, 1080px)"
+    >
+      <div data-testid="admission-projects-drawer">
+        <el-alert
+          type="info"
+          :closable="false"
+          style="margin-bottom: 12px"
+          title="汇总各入驻车企在海外属地准入模块创建的在办与已办项目进度（只读监督视图，企业内部证照原件不上传平台）。"
+        />
+        <el-table :data="admissionProjects" border size="small" empty-text="当前暂无企业海外属地准入项目">
+          <el-table-column prop="org_name" label="所属企业" min-width="140" />
+          <el-table-column label="目标国家" width="96" class-name="cy-col-nowrap">
+            <template #default="{ row }">{{ row.country_name_zh || row.country_code }}</template>
+          </el-table-column>
+          <el-table-column prop="entry_name" label="准入事项名称" min-width="200" />
+          <el-table-column prop="authority_zh" label="东道国受理机构" min-width="150" />
+          <el-table-column prop="function_zh" label="适用业务场景" min-width="128" />
+          <el-table-column label="申报进度" width="118" align="center" class-name="cy-col-nowrap">
+            <template #default="{ row }">
+              <el-tag
+                size="small"
+                :type="row.filing_state === 'approved' ? 'success' : row.filing_state === 'rejected' ? 'danger' : row.filing_state === 'preparing' ? 'info' : 'warning'"
+              >
+                {{ row.filing_state_zh }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="关联评估项目" min-width="160">
+            <template #default="{ row }">
+              <el-button
+                v-if="row.linked_task_id && tasks.some((t) => t.id === row.linked_task_id)"
+                link
+                type="primary"
+                size="small"
+                @click="admissionProjectsVisible = false; trackConversationOnCanvas(tasks.find((t) => t.id === row.linked_task_id)!)"
+              >
+                {{ cleanDiagText(row.linked_task_title || '查看关联评估') }}
+              </el-button>
+              <span v-else style="color: #606266">{{ row.linked_task_title || '独立办理' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="最后更新时间" width="148" class-name="cy-col-nowrap">
+            <template #default="{ row }">{{ formatTime(row.updated_at || row.created_at || '') }}</template>
           </el-table-column>
         </el-table>
       </div>

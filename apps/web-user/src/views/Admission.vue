@@ -87,6 +87,7 @@ const PRODUCTS: Record<string, string> = { passenger: '乘用车', commercial: '
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
+const isPortalTrial = computed(() => auth.user?.signup_source === 'portal' && auth.user?.role === 'viewer')
 const editable = computed(() => canEdit(auth.user))
 // 递交以后，信息、表格、申请材料都按递交时那一版只读显示（续期时回到准备中再改）
 const sent = computed(() => !!project.value && project.value.filing.state !== 'preparing')
@@ -106,7 +107,7 @@ const example = (q: unknown) => (q as { example?: string }).example || ''  // 7.
 const projectOfEntry = (entryId: string) => projects.value.find((p) => p.entry_id === entryId) ?? null
 interface CatalogForm { code: string; country: string; name_zh: string; authority_zh: string; version: string; language?: string; kind?: string; direction?: string; applies_when?: string }
 const downloadable = computed(() => canExport(auth.user))
-const tab = ref<'prepare' | 'library' | 'forms'>('prepare')
+const tab = ref<'prepare' | 'library' | 'forms'>(isPortalTrial.value ? 'library' : 'prepare')
 const formCatalog = ref<CatalogForm[]>([])
 const formCountry = ref('')
 const formsBusy = ref(false)
@@ -664,6 +665,10 @@ async function fromRoute() {
   const tid = route.query.task
   const qTab = route.query.tab
   const qCountry = typeof route.query.country === 'string' ? route.query.country.trim().toUpperCase() : ''
+  if (isPortalTrial.value) {
+    tab.value = qTab === 'forms' ? 'forms' : 'library'
+    return
+  }
   if (qTab === 'forms' || qTab === 'library' || qTab === 'prepare') {
     tab.value = qTab
   }
@@ -675,13 +680,25 @@ async function fromRoute() {
   if (typeof pid === 'string' && project.value?.id !== pid) await openProject(pid)
 }
 watch(() => [route.query.project, route.query.task, route.query.tab, route.query.country], fromRoute)
-onMounted(async () => { loadCountries(); loadFunctions(); loadProjects(); loadLibrary(); loadFormCatalog(); loadDocProjects(); await fromRoute() })
+onMounted(async () => {
+  loadCountries()
+  loadFunctions()
+  loadLibrary()
+  loadFormCatalog()
+  if (isPortalTrial.value) {
+    projectsLoading.value = false
+  } else {
+    loadProjects()
+    loadDocProjects()
+  }
+  await fromRoute()
+})
 </script>
 
 <template>
   <div class="management-page admission-page adm-page">
     <header v-if="!project" class="page-heading">
-      <div><h1>海外属地准入</h1><p>{{ editable ? '按目标国家与业务场景梳理准入事项，在线编制申报材料并跟踪批文进度。' : '查阅本企业各准入事项的申报材料与批文状态。' }}</p></div>
+      <div><h1>{{ isPortalTrial ? '海外属地准入事项库' : '海外属地准入' }}</h1><p>{{ isPortalTrial ? '按国家与产品类别查阅全球汽车及车联网属地准入事项、受理机构与法定申报表样表。' : (editable ? '按目标国家与业务场景梳理准入事项，在线编制申报材料并跟踪批文进度。' : '查阅本企业各准入事项的申报材料与批文状态。') }}</p></div>
     </header>
 
     <article v-if="project" class="project-detail" :style="copilotStyle" data-testid="admission-project">
@@ -912,7 +929,7 @@ onMounted(async () => { loadCountries(); loadFunctions(); loadProjects(); loadLi
 
     <template v-else>
       <el-radio-group v-model="tab" class="tabs cy-page-tabs">
-        <el-radio-button value="prepare">准备材料</el-radio-button>
+        <el-radio-button v-if="!isPortalTrial" value="prepare">准备材料</el-radio-button>
         <el-radio-button value="library">准入事项库</el-radio-button>
         <el-radio-button value="forms">法定申报表<template v-if="formCatalog.length">（{{ formCatalog.length }}）</template></el-radio-button>
       </el-radio-group>

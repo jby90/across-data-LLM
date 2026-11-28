@@ -1102,6 +1102,61 @@ async def list_admin_analysis_tasks(
     return out
 
 
+@admin_router.get("/admission-projects")
+async def list_admin_admission_projects(
+    _: PlatformAdminDep,
+    session: SessionDep,
+) -> list[dict[str, Any]]:
+    """超级管理员只读查阅各入驻车企海外属地准入项目台账（与平台总览准入项目数 1:1 对齐）。"""
+    from app.admission import filing as adm_filing
+    from app.admission.function_tags import FUNCTIONS as ADM_FUNCTIONS
+    from app.admission.models import AdmissionEntry, AdmissionProject
+    from app.iam.service import TRIAL_ORG_MARKER, strip_trial_org_suffix
+
+    func_map = dict(ADM_FUNCTIONS)
+    rows = (
+        await session.execute(
+            select(AdmissionProject, AdmissionEntry, Organization, AnalysisTask.title)
+            .join(AdmissionEntry, AdmissionEntry.id == AdmissionProject.entry_id)
+            .join(Organization, Organization.id == AdmissionProject.org_id)
+            .outerjoin(AnalysisTask, AnalysisTask.id == AdmissionProject.task_id)
+            .where(
+                Organization.is_active.is_(True),
+                ~Organization.name.like(f"%{TRIAL_ORG_MARKER}%"),
+            )
+            .order_by(AdmissionProject.updated_at.desc(), AdmissionProject.created_at.desc())
+        )
+    ).all()
+    out: list[dict[str, Any]] = []
+    for proj, entry, org, linked_title in rows:
+        f_state = adm_filing.filing_out(proj, 0)
+        ap = proj.approval or {}
+        ap_number = str(ap.get("number") or "").strip()
+        out.append(
+            {
+                "id": str(proj.id),
+                "title": proj.title or entry.name_zh,
+                "org_name": strip_trial_org_suffix(org.name) or org.name,
+                "country_code": entry.country_code,
+                "country_name_zh": country_name_zh(entry.country_code),
+                "entry_name": entry.name_zh,
+                "category": entry.category,
+                "authority_zh": entry.authority_zh or "东道国主管机关",
+                "function_zh": func_map.get(proj.function_key or "", "通用业务场景"),
+                "applicant": proj.applicant or "",
+                "vehicle_model": proj.vehicle_model or "",
+                "filing_state": f_state["state"],
+                "filing_state_zh": f_state["state_zh"],
+                "approval_number": ap_number,
+                "linked_task_id": str(proj.task_id) if proj.task_id else None,
+                "linked_task_title": linked_title or None,
+                "created_at": proj.created_at.isoformat() if proj.created_at else None,
+                "updated_at": proj.updated_at.isoformat() if proj.updated_at else None,
+            }
+        )
+    return out
+
+
 @admin_router.get("/tasks/{task_id}", response_model=AnalysisTaskDetailOut)
 async def get_admin_analysis_task_detail(
     task_id: uuid.UUID,

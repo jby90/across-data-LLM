@@ -27,7 +27,7 @@ _EN_NEGATION_ANY = re.compile(
     r"\b(?:not|no|never|neither|nor|cannot|without|unless|except|prohibit\w*|forbid\w*|ban\w*|"
     r"bar\w*|restrict\w*|prevent\w*|refus\w*|deny|denies|denied|void|invalid|illegal|unlawful|"
     r"fail\w*|refrain\w*|exclud\w*|exempt\w*|non-\w+|un\w{4,}|in(?:accura|practica|complet|valid|effect)\w*|"
-    r"offence|offense|penalt\w+|otherwise)\b|n't",
+    r"only|solely|exclusively|offence|offense|penalt\w+|otherwise)\b|n't",
     re.IGNORECASE,
 )
 _EN_PROHIBIT = re.compile(
@@ -44,7 +44,9 @@ _EN_NOT_REQUIRED = re.compile(
 # ---- 法语（ne … que 是“仅”，不是否定；只认 ne … pas/plus/jamais 和 interdit）
 _FR_NEGATION_ANY = re.compile(
     r"\bne\b|\bn['’]|\binterdi\w*\b|\bsans\b|\bà\s+moins\b|\bsauf\b|\bnon\b|\bnul\w*\b|\binvalide\b|"
-    r"\billégal\w*\b|\bdéfaut\b|\bsanction\w*\b|\bamende\b|\bpeine\b|\baucun\w*\b",
+    r"\billégal\w*\b|\billicit\w*\b|\bdéfaut\b|\bsanction\w*\b|\bamende\b|\bpeine\b|\baucun\w*\b|"
+    r"\bdéfend\w*\b|\bempêch\w*\b|\babstenir\b|\bsecret\w*\b|\bconfidentiel\w*\b|\bexclus\w*\b|"
+    r"\binfraction\w*\b|\bviolation\w*\b|\blimit\w*\b|\brefus\w*\b|\bcontraire\w*\b",
     re.IGNORECASE,
 )
 _FR_PROHIBIT = re.compile(
@@ -61,10 +63,12 @@ _AR_PROHIBIT = re.compile(
     rf"(?<![{_AR_LETTER}]){_NO}\s+(?:يجوز|تجوز|يحق|يُسمح|يسمح|يجب|يمكن)|يحظر|يُحظر|محظور|ممنوع|يمتنع"
 )
 _AR_NEGATION_ANY = re.compile(
-    # “لاو / لاأ”是 OCR 把“لا”与后一个字母粘在一起；منع / عدم 可带前缀（بعدم、ومنع），所以不加词边界
-    rf"(?<![{_AR_LETTER}])(?:لا|ال|لم|لن|غير|بدون|دون|إلا|إال|الا)(?![{_AR_LETTER}])|(?<![{_AR_LETTER}])لا[وأإ]|"
-    r"عدم|منع|يمتنع|امتنع|امتناع|حظر|محظور|ممنوع|باطل|عقوبة|غرامة|استثناء|يستثنى|مخالفة|الإخلال|الاخلال|اإلخالل|القاهرة|"
-    r"ألا|أال|إلا|إال|يحتج|الاحتجاج"
+    # “لاو / لاأ”是 OCR 粘连；وغير / بغير / ولا 等带单字母前缀；منع / عدم 可带前缀
+    rf"(?<![{_AR_LETTER}])[وفبلك]?(?:لا|ال|لم|لن|غير|بدون|دون|إلا|إال|الا)(?![{_AR_LETTER}])"
+    rf"|(?<![{_AR_LETTER}])لا[وأإ]"
+    r"|عدم|منع|يمتنع|امتنع|امتناع|حظر|محظور|ممنوع|باطل|عقوبة|غرامة|استثناء|يستثنى|مخالفة"
+    r"|الإخلال|الاخلال|اإلخالل|القاهرة|ألا|أال|إلا|إال|يحتج|الاحتجاج"
+    r"|سري|سرية|قصر|يقتصر|حصرا|فقط|تقييد|يقيد|إلغاء|سحب|رفض|انتهاك"
 )
 
 
@@ -90,14 +94,16 @@ def _lang(text: str) -> str:
             re.IGNORECASE,
         )
     )
-    # 德/西/葡/意/荷/瑞/波/土/越/印尼语高频虚词高于英语特征词时，交由第二阶段语义核验
+    # 德/西/葡/意/荷/瑞/波/土/越/印尼语高频虚词高于英语/法语特征词时，交由第二阶段语义核验
+    if re.search(r"[áíóúñ¿¡]", text, re.IGNORECASE):
+        return "other"
     other_latin = len(
         re.findall(
-            r"\b(?:der|die|das|und|nicht|oder|für|mit|von|auf|ist|sind|"
-            r"el|los|las|del|una|para|por|con|como|más|esta|este|será|"
-            r"não|dos|das|pelos|pelas|pelo|pela|aos|ou|também|poderá|deverá|"
+            r"\b(?:der|die|das|dem|den|und|nicht|kein\w*|dürfen|darf|müssen|werden|durch|oder|für|mit|von|auf|ist|sind|"
+            r"el|los|las|del|una|para|por|con|como|más|esta|este|será|no|ni|sin|al|se|su|sus|pero|cuando|"
+            r"ante|sobre|não|dos|das|pelos|pelas|pelo|pela|aos|ou|também|poderá|deverá|"
             r"della|delle|degli|nel|nella|sono|può|essere|"
-            r"het|een|van|voor|met|niet|worden|"
+            r"het|een|van|voor|met|niet|worden|vir|deur|nie|word|geen|teen|ingevolge|"
             r"och|att|det|som|för|med|inte|ska|"
             r"oraz|jest|nie|przez|tego|który|"
             r"bir|için|olan|olarak|veya|göre|"
@@ -136,11 +142,26 @@ def modality_issues(original: str, translated: str) -> list[str]:
         return []
     if lang == "en":
         prohibited = bool(_EN_PROHIBIT.search(orig)) and not _EN_NOT_REQUIRED.search(orig)
-        negated = bool(_EN_NEGATION_ANY.search(orig))
+        bilingual_fr = (
+            len(re.findall(r"\b(?:ne|pas|que|les|des|aux|peuvent|peut)\b", orig, re.I)) >= 2
+        )
+        bilingual_af = (
+            len(re.findall(r"\b(?:van|vir|deur|nie|ingevolge|wetsbepaling)\b", orig, re.I)) >= 2
+        )
+        negated = bool(
+            _EN_NEGATION_ANY.search(orig)
+            or (bilingual_fr and _FR_NEGATION_ANY.search(orig))
+            or (bilingual_af and re.search(r"\b(?:nie|geen)\b", orig, re.I))
+        )
     elif lang == "fr":
         # “ne … que”（仅可）整句都不当作禁止
         prohibited = bool(_FR_PROHIBIT.search(orig)) and not _FR_ONLY.search(orig)
-        negated = bool(_FR_NEGATION_ANY.search(orig))
+        bilingual_en = (
+            len(re.findall(r"\b(?:the|shall|must|may|not|without|only)\b", orig, re.I)) >= 2
+        )
+        negated = bool(
+            _FR_NEGATION_ANY.search(orig) or (bilingual_en and _EN_NEGATION_ANY.search(orig))
+        )
     else:
         # 官方公报的阿语常带元音符号（يحظَّر、ُ يحظّر ُ），会把“يحظر”从中间打断；匹配前先去掉
         plain = _AR_MARKS.sub("", orig)

@@ -46,7 +46,7 @@ async def translate_fragment_context(session, clause, *, density_context=False):
                 select(Clause)
                 .where(Clause.version_id == clause.version_id, Clause.ordinal <= clause.ordinal)
                 .order_by(Clause.ordinal.desc())
-                .limit(12)
+                .limit(25)
             )
         ).all()
     )
@@ -68,9 +68,42 @@ async def translate_fragment_context(session, clause, *, density_context=False):
         ),
         None,
     )
-    if index is None:
-        raise ValueError("no adjacent prose within the same version; needs parse revision review")
-    sources = list(reversed(sources[: index + 1]))
+    if index is not None:
+        sources = list(reversed(sources[: index + 1]))
+    else:
+        fwd_sources = list(
+            (
+                await session.scalars(
+                    select(Clause)
+                    .where(Clause.version_id == clause.version_id, Clause.ordinal >= clause.ordinal)
+                    .order_by(Clause.ordinal.asc())
+                    .limit(25)
+                )
+            ).all()
+        )
+        f_idx = next(
+            (
+                idx
+                for idx, row in enumerate(fwd_sources)
+                if (not density_context and sum(char.isalpha() for char in row.original_text) >= 40)
+                or (
+                    density_context
+                    and idx > 0
+                    and sum(
+                        char.isalpha()
+                        for nxt in fwd_sources[1 : idx + 1]
+                        for char in nxt.original_text
+                    )
+                    >= 200
+                )
+            ),
+            None,
+        )
+        if f_idx is None:
+            raise ValueError(
+                "no adjacent prose within the same version; needs parse revision review"
+            )
+        sources = fwd_sources[: f_idx + 1]
     spans, parts, position = [], [], 0
     for row in sources:
         if ArchiveStore.sha256(row.original_text.encode("utf-8")) != row.text_hash:

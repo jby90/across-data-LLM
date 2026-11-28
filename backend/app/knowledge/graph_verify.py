@@ -37,7 +37,7 @@ _DEBUG_TOKEN_RE = re.compile(
 
 
 def _enum_pat(token: str) -> re.Pattern:
-    return re.compile(rf"(?<![A-Za-z_]){re.escape(token)}(?![A-Za-z_])", re.I)
+    return re.compile(rf"(?<![A-Za-z_]){re.escape(token)}(?![A-Za-z_])")
 
 
 _RELATION_ZH_MAP: tuple[tuple[re.Pattern, str], ...] = (
@@ -79,6 +79,8 @@ def clean_verify_note(note: str | None) -> str:
     cleaned = _DEBUG_TOKEN_RE.sub("", str(note))
     for pat, zh_label in _RELATION_ZH_MAP:
         cleaned = pat.sub(zh_label, cleaned)
+    cleaned = re.sub(r"(?<![A-Za-z_])unsure(?![A-Za-z_])", "待人工确认", cleaned, flags=re.I)
+    cleaned = re.sub(r"(?<![A-Za-z_])unsupported(?![A-Za-z_])", "未获条文直接支持", cleaned, flags=re.I)
     cleaned = re.sub(r"「「([^」]+)」」", r"「\1」", cleaned)
     cleaned = re.sub(r"「([^」]+)」\s*关系", r"「\1」关系", cleaned)
     cleaned = re.sub(r"[；;，,\s]{2,}", "；", cleaned).strip(" ；;，,。")

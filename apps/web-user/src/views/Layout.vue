@@ -46,17 +46,27 @@ const isActive = (path: string) =>
 const breadcrumbParent = computed<{ to: string; title: string } | null>(() => {
   if (route.path.startsWith('/forms')) {
     if (fromDocuments.value) return { to: '/documents', title: '合规评估' }
-    if (fromAdmission.value) return { to: '/admission', title: '海外属地准入' }
+    if (fromAdmission.value) {
+      return isPortalTrial.value
+        ? { to: '/admission?tab=library', title: '海外属地准入事项库' }
+        : { to: '/admission', title: '海外属地准入' }
+    }
     return null
   }
   if (route.path === '/admission' && route.query.tab === 'forms') {
-    return { to: '/admission?tab=prepare', title: '海外属地准入' }
+    return isPortalTrial.value ? null : { to: '/admission?tab=prepare', title: '海外属地准入' }
   }
   return null
 })
 const breadcrumbTitle = computed(() => {
   if (route.path.startsWith('/forms')) return '法定申报表'
   if (route.path === '/admission' && route.query.tab === 'forms') return '法定申报表'
+  if (route.path === '/admission' && route.query.tab === 'library') {
+    return isPortalTrial.value ? '海外属地准入事项库' : '海外属地准入'
+  }
+  if (route.path === '/admission') return isPortalTrial.value ? '海外属地准入事项库' : '海外属地准入'
+  if (route.path === '/documents') return '合规评估'
+  if (route.path === '/analysis') return isPortalTrial.value ? '法规咨询助手' : '合规评估'
   return current.value?.title || '工作概览'
 })
 const groups = [

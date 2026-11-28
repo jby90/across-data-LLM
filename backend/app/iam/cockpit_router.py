@@ -15,7 +15,7 @@ from app.forms import service as forms_service
 from app.iam import service as iam_service
 from app.iam.deps import Principal, require_super_admin
 from app.knowledge import cache_sync
-from app.sources.attention import attention_of
+from app.sources.attention import manual_check_state, site_attention_of
 from app.sources.models import SourceSite
 
 router = APIRouter(prefix="/api/admin/cockpit", tags=["cockpit"])
@@ -119,11 +119,28 @@ async def _kb_posture(session: AsyncSession) -> dict[str, Any]:
                       AND review_status IN ('approved', 'machine_translated', 'pending_review')
                     GROUP BY clause_id
                     HAVING count(*) = 1
+                    UNION
+                    SELECT DISTINCT target_id AS clause_id,
+                           'pending_review' AS review_status
+                    FROM knowledge_audit_records
+                    WHERE action = 'translation_context_revision'
+                      AND coalesce((payload->>'quality_check_passed')::boolean, false) = true
+                      AND target_id IS NOT NULL
+                ),
+                non_translatable_tr AS MATERIALIZED (
+                    SELECT DISTINCT clause_id
+                    FROM clause_translations
+                    WHERE is_current = true
+                      AND engine = 'none'
+                      AND model_name = 'not_called'
                 )
                 SELECT d.id,
                        d.country_code,
                        d.language,
                        count(DISTINCT c.id) AS total_clauses,
+                       count(DISTINCT c.id) FILTER (
+                           WHERE ntr.clause_id IS NULL
+                       ) AS translatable_clauses,
                        count(DISTINCT c.id) FILTER (
                            WHERE ct.review_status IS NOT NULL
                        ) AS translated_clauses,
@@ -135,6 +152,7 @@ async def _kb_posture(session: AsyncSession) -> dict[str, Any]:
                 JOIN documents d ON d.id = dv.document_id
                 LEFT JOIN held_docs hd ON hd.doc_id = d.id
                 LEFT JOIN valid_tr ct ON ct.clause_id = c.id
+                LEFT JOIN non_translatable_tr ntr ON ntr.clause_id = c.id
                 WHERE d.relevance IN ('relevant', 'related')
                   AND coalesce(dv.legal_status, 'in_force') NOT IN ('repealed', 'draft')
                   AND hd.doc_id IS NULL
@@ -165,18 +183,19 @@ async def _kb_posture(session: AsyncSession) -> dict[str, Any]:
     foreign_clauses_by_cc: dict[str, int] = {}
     translated_by_cc: dict[str, int] = {}
     approved_tr_by_cc: dict[str, int] = {}
-    for _did, cc, lang, total_c, trans_c, appr_c in clause_rows:
+    for _did, cc, lang, total_c, translatable_c, trans_c, appr_c in clause_rows:
         if not cc:
             continue
         tot = int(total_c or 0)
+        tr_denom = int(translatable_c or 0)
         tr = int(trans_c or 0)
         ap = int(appr_c or 0)
         if str(lang or "").lower().startswith("zh"):
             clauses_by_cc[cc] = clauses_by_cc.get(cc, 0) + tot
         else:
-            usable_c = tr if tr > 0 else tot
+            usable_c = tr if tr > 0 else tr_denom
             clauses_by_cc[cc] = clauses_by_cc.get(cc, 0) + usable_c
-            foreign_clauses_by_cc[cc] = foreign_clauses_by_cc.get(cc, 0) + usable_c
+            foreign_clauses_by_cc[cc] = foreign_clauses_by_cc.get(cc, 0) + max(tr_denom, tr)
             translated_by_cc[cc] = translated_by_cc.get(cc, 0) + tr
             approved_tr_by_cc[cc] = approved_tr_by_cc.get(cc, 0) + ap
 
@@ -372,6 +391,17 @@ async def _kb_posture(session: AsyncSession) -> dict[str, Any]:
         quality_unpassed = 0
         translation_pending_docs = 0
 
+    kg_pending_confirm_by_cc: dict[str, int] = {}
+    if kg_edges_by_cc:
+        try:
+            from app.knowledge.router import _count_needs_confirmation_edges
+
+            kg_pending_confirm_by_cc = await _count_needs_confirmation_edges(
+                session, list(kg_edges_by_cc.keys())
+            )
+        except Exception:  # noqa: BLE001
+            kg_pending_confirm_by_cc = {}
+
     built = {
         "docs_by_cc": docs_by_cc,
         "laws_total": laws_total,
@@ -383,6 +413,7 @@ async def _kb_posture(session: AsyncSession) -> dict[str, Any]:
         "kg_nodes_by_cc": kg_nodes_by_cc,
         "kg_by_type": kg_by_type,
         "kg_edges_by_cc": kg_edges_by_cc,
+        "kg_pending_confirm_by_cc": kg_pending_confirm_by_cc,
         "standards_by_cc": standards_by_cc,
         "wp_by_cc": wp_by_cc,
         "whitepapers_outdated": whitepapers_outdated,
@@ -427,26 +458,27 @@ async def cockpit_overview(
         if cc:
             forms_by_cc[cc] = forms_by_cc.get(cc, 0) + 1
 
-    # 7. 官方采集站点与待处理状态（仅统计已启用的在用监测站点，确保分子分母同源）
+    # 7. 官方采集站点与待处理状态（仅统计已启用的在用监测站点，区分自动直连巡检与防爬30天人工核查）
     site_rows = await session.execute(select(SourceSite).where(SourceSite.enabled.is_(True)))
     monitor_sites = list(site_rows.scalars().all())
     sites_total_by_cc: dict[str, int] = {}
     sites_attention_by_cc: dict[str, int] = {}
     attention_sites_total = 0
+    manual_check_sites_total = 0
+    manual_due_sites_total = 0
     for s in monitor_sites:
         cc = s.country_code
         sites_total_by_cc[cc] = sites_total_by_cc.get(cc, 0) + 1
-        att = attention_of(
-            enabled=s.enabled,
-            terms_status=s.terms_status,
-            consecutive_failures=s.consecutive_failures,
-            last_run_at=s.last_run_at,
-            interval_hours=s.interval_hours,
-            now=now,
-        )
+        is_m, _iv, _chk, _due_at, is_due = manual_check_state(s.config, now)
+        if is_m:
+            manual_check_sites_total += 1
+            if is_due and s.terms_status == "approved":
+                manual_due_sites_total += 1
+        att = site_attention_of(s, now)
         if s.enabled and att:
             sites_attention_by_cc[cc] = sites_attention_by_cc.get(cc, 0) + 1
             attention_sites_total += 1
+    direct_sites_total = max(0, len(monitor_sites) - manual_check_sites_total)
 
     # 8. 企业与平台账号、合规评估项目、海外准入项目、72小时修订监测与审计记录
     trial_pat = f"%{iam_service.TRIAL_ORG_MARKER}%"
@@ -766,6 +798,7 @@ async def cockpit_overview(
             "standards_international": intl_standards_count,
             "kg_nodes_total": sum(kg_nodes_by_cc.values()),
             "kg_edges_total": sum(kg_edges_by_cc.values()),
+            "kg_pending_confirm_total": sum((kb.get("kg_pending_confirm_by_cc") or {}).values()),
             "briefings_ready": sum(
                 1 for k, v in wp_by_cc.items() if k not in ("CN", "ZZ", "INTL") and v["ready"]
             ),
@@ -799,6 +832,9 @@ async def cockpit_overview(
         },
         "operations": {
             "monitor_sites_total": len(monitor_sites),
+            "direct_sites_total": direct_sites_total,
+            "manual_check_sites_total": manual_check_sites_total,
+            "manual_due_sites_total": manual_due_sites_total,
             "attention_sites_total": attention_sites_total,
             "pending_updates": pending_updates,
             "quality_unpassed": quality_unpassed,
