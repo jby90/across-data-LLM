@@ -9,6 +9,7 @@ library has nothing on the point the answer says so instead of guessing."""
 from __future__ import annotations
 
 import json
+import re
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +24,7 @@ ASPECT = {
     "cross_border": "D3",
     "consent": "D4",
     "retention": "D5",
+    "security": "D8",
     "penalty": "D6",
     "admission": "D7",
     "data_category": "D2",
@@ -36,7 +38,16 @@ ASPECT_TITLE = {
     "D5": "数据存储、留存、销毁时效与规范",
     "D6": "违规行为分级、处罚标准、监管追责机制",
     "D7": "属地市场准入认证、申报材料、流程节点要求",
+    "D8": "数据安全保障、泄露通知与合规审计要求",
 }
+_TOPIC_HINTS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("D8", re.compile(r"泄露|泄漏|安全事件|应急|通知时限|加密|脱敏|访问控制|breach", re.I)),
+    ("D3", re.compile(r"跨境|出境|境外|转移|传输|充分性|标准合同")),
+    ("D6", re.compile(r"处罚|罚款|罚金|监禁|刑期|追责|违规")),
+    ("D4", re.compile(r"同意|授权|告知|撤回|隐私政策|权利")),
+    ("D5", re.compile(r"保存|留存|期限|销毁|删除|擦除")),
+    ("D7", re.compile(r"准入|认证|型式|许可|备案|测试牌照")),
+)
 SYSTEM = (
     "你是汽车数据合规研究员，回答车企合规人员提出的一个法规问题。只能依据 clauses 里编号的条文作答："
     "不得补充条文以外的法律规定、数字、日期、机构名称，也不得凭对该国的印象写。\n"
@@ -70,7 +81,9 @@ async def answer(session: AsyncSession, country: str, question: str, law_topic: 
 
     names: dict[str, tuple[str, str]] = {}
     units: dict = {}
-    for dim in dict.fromkeys([aspect, "D1"]):
+    hinted = [d for d, pat in _TOPIC_HINTS if d != aspect and pat.search(question)]
+    dims = list(dict.fromkeys([aspect, *hinted[:2], "D1"]))
+    for dim in dims:
         hits = await toolbox.search_effective_clauses(dim, query=query, top_k=8)
         missing = {c.document_id for c in hits if str(c.document_id) not in names}
         if missing:

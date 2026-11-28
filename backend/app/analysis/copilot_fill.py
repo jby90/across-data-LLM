@@ -20,7 +20,7 @@ import re
 from typing import Any
 
 from app.analysis import risk_items
-from app.analysis.chat_advisor import PRIVACY, PRIVACY_ASK
+from app.analysis.chat_advisor import PRIVACY, is_platform_privacy_question
 from app.analysis.doc_suggest import REMARK
 from app.analysis.document_narrative import _numbers
 from app.analysis.llm import call_llm_json
@@ -192,7 +192,7 @@ async def extract_doc_project_proposals(
 ) -> list[dict[str, Any]]:
     """Extract interactive fill proposals for DocProjects.vue from a user chat message."""
     text = (message or "").strip()
-    if not text or PRIVACY_ASK.search(text) or is_pure_short_question(text):
+    if not text or is_platform_privacy_question(text) or is_pure_short_question(text):
         return []
 
     route = view.get("route") or {}
@@ -451,7 +451,7 @@ async def assist_official_form(
 ) -> dict[str, Any]:
     """Conversational Q&A + foreign-language-aware proposal extraction for Forms.vue."""
     text = (message or "").strip()
-    if PRIVACY_ASK.search(text):
+    if is_platform_privacy_question(text):
         return {"reply": PRIVACY, "proposals": []}
 
     form_info = form_view.get("form") or {}
@@ -645,7 +645,7 @@ async def assist_admission_project(
     from app.admission.router import engine_check
 
     text = (message or "").strip()
-    if PRIVACY_ASK.search(text):
+    if is_platform_privacy_question(text):
         return {"reply": PRIVACY, "proposals": []}
 
     entry = project_view.get("entry") or {}

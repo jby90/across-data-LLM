@@ -89,6 +89,13 @@ async def _say(session: AsyncSession, task: AnalysisTask, text: str) -> None:
     await session.commit()
 
 
+def is_platform_privacy_question(content: str) -> bool:
+    """True only for short questions asking whether the platform keeps uploaded/typed data private;
+    business descriptions mentioning '隐私政策', '隐私中心', '保密协议' or '数据泄露' must never be intercepted."""
+    text = (content or "").strip()
+    return bool(text and len(text) <= 50 and PRIVACY_ASK.search(text) and QUESTION.search(text))
+
+
 def _fixed(content: str) -> str | None:
     """Replies that never need the model: what the platform does with data, and the entry buttons of
     conversations started before the buttons were removed."""
@@ -97,9 +104,7 @@ def _fixed(content: str) -> str | None:
         return INTRO
     if text == OPT_UPLOAD:
         return UPLOAD
-    # 只有简短的问句才直接答（“数据会给别人看吗”）；业务描述里出现“隐私政策”“保密协议”这类词，
-    # 要交给理解环节整理成业务信息，不能被当成在问平台的数据安全
-    if PRIVACY_ASK.search(text) and len(text) <= 50 and QUESTION.search(text):
+    if is_platform_privacy_question(text):
         return PRIVACY
     return None
 

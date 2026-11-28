@@ -206,3 +206,121 @@ async def test_admission_assist_and_undo_clear(client, seed, session_factory, mo
     assert r_undo.status_code == 200
     restored_keys = {q["key"] for q in r_undo.json()["questions"]}
     assert target_q["key"] in restored_keys
+
+
+async def test_official_form_preview_assist_carries_task_and_project_context(
+    client, seed, session_factory, monkeypatch
+):
+    """官方原表在 preview: 尚未落库态点击辅助填写时，须透传关联评估 task_id 与准入 project_id 的已知背景与 previous_value。"""
+    entry_id, _ = await _entry(session_factory)
+    auth = bearer(await login(client, "user", "a-member@example.com"))
+    doc_proj = await _make(
+        client,
+        auth,
+        source_country="摩洛哥",
+        recipient_country="中国",
+        function="connected_vehicle_cloud",
+    )
+    await client.put(
+        f"{BASE}/{doc_proj['id']}/answers",
+        headers=auth,
+        json={"answers": {"recipient": "Siège Shanghai"}},
+    )
+    adm_proj = (
+        await client.post(
+            "/api/admission/projects",
+            headers=auth,
+            json={
+                "entry_id": entry_id,
+                "task_id": doc_proj["id"],
+                "applicant": "Qihang Auto Maroc SARL",
+                "vehicle_model": "QH-S9",
+            },
+        )
+    ).json()
+
+    captured_shown: dict = {}
+
+    async def fake_assist(shown, message, history):
+        captured_shown["items"] = {
+            it["id"]: it["value"] for sec in shown["sections"] for it in sec["items"]
+        }
+        return {"reply": "已同步读取关联项目的已知填报项。", "proposals": []}
+
+    monkeypatch.setattr(copilot_fill, "assist_official_form", fake_assist)
+    r = await client.post(
+        f"/api/forms/instances/preview%3AMA_F118/assist?task_id={doc_proj['id']}&project_id={adm_proj['id']}",
+        headers=auth,
+        json={"message": "请检查哪些栏目已从关联项目带入", "history": []},
+    )
+    assert r.status_code == 200
+    assert captured_shown["items"]["ctrl_nom"] == "Qihang Auto Maroc SARL"
+    assert captured_shown["items"]["dest_nom"] == "Siège Shanghai"
+
+
+async def test_business_descriptions_with_privacy_or_breach_words_are_not_hijacked(
+    client, seed, monkeypatch
+):
+    """含“隐私中心”“隐私政策”“保密协议”“数据泄露”的真实合规陈述绝不可被误判为询问平台数据保密机制。"""
+    from app.analysis import doc_assist
+    from app.analysis.chat_advisor import is_platform_privacy_question
+
+    assert is_platform_privacy_question("你们会保密吗") is True
+    assert is_platform_privacy_question("我上传的数据会不会外泄？") is True
+    biz_msg = (
+        "车主可通过车载中控隐私中心行使查阅与删除权，我司与境外接收方已签署数据保密协议，"
+        "发生数据泄露后24小时内报告。"
+    )
+    assert is_platform_privacy_question(biz_msg) is False
+
+    auth = bearer(await login(client, "user", "a-member@example.com"))
+    proj = await _make(client, auth, function="connected_vehicle_cloud")
+    pid = proj["id"]
+    target_key = next(
+        q["key"] for q in proj["questions"] if not q.get("choices") and q.get("kind") != "risks"
+    )
+
+    async def fake_llm(messages, **_kw):
+        sys_txt = messages[0]["content"]
+        if "合规文件填写页上的助手" in sys_txt:
+            return _llm_res(
+                {
+                    "kind": "answer",
+                    "reply": "已识别权利行使渠道说明。",
+                    "proposal": "通过车载中控隐私中心行使查阅与删除权，24小时内响应上报。",
+                }
+            )
+        payload = json.loads(messages[-1]["content"])
+        keys = {f["key"] for f in payload["可填栏目"]}
+        out = []
+        if target_key in keys:
+            out.append(
+                {
+                    "key": target_key,
+                    "value": "车载中控隐私中心",
+                    "quote": "车主可通过车载中控隐私中心行使查阅与删除权",
+                    "risk_row": None,
+                }
+            )
+        return _llm_res({"proposals": out})
+
+    monkeypatch.setattr(copilot_fill, "call_llm_json", fake_llm)
+    monkeypatch.setattr(doc_assist, "call_llm_json", fake_llm)
+
+    r_cp = await client.post(
+        f"{BASE}/{pid}/copilot-extract",
+        headers=auth,
+        json={"message": biz_msg, "history": []},
+    )
+    assert r_cp.status_code == 200
+    assert [p["key"] for p in r_cp.json()["proposals"]] == [target_key]
+
+    r_qa = await client.post(
+        f"{BASE}/{pid}/questions/{target_key}/ask",
+        headers=auth,
+        json={"message": biz_msg},
+    )
+    assert r_qa.status_code == 200
+    assert "只保存在你所在企业的空间里" not in r_qa.json()["reply"]
+    assert "隐私中心" in r_qa.json()["proposal"]
+

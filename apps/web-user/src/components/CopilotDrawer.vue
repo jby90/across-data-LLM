@@ -80,9 +80,30 @@ function saveTurns() {
 }
 
 watch(
-  () => [props.storageKey, props.welcome],
-  () => {
+  () => [props.storageKey, props.welcome] as const,
+  ([nextKey, nextWelcome], prev) => {
     failed.value = null
+    const prevKey = prev?.[0] || ''
+    if (
+      prevKey &&
+      nextKey &&
+      prevKey !== nextKey &&
+      prevKey.startsWith('form.preview:') &&
+      nextKey.startsWith('form.') &&
+      !nextKey.startsWith('form.preview:') &&
+      turns.value.length > 0
+    ) {
+      if (turns.value[0]?.id === 'welcome') {
+        turns.value[0].text = nextWelcome
+      }
+      saveTurns()
+      try {
+        sessionStorage.removeItem(cacheKey(prevKey))
+      } catch {
+        /* 忽略配额限制 */
+      }
+      return
+    }
     loadTurns()
   },
   { immediate: true },

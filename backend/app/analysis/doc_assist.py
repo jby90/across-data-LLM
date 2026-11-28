@@ -15,7 +15,7 @@ import json
 import re
 from dataclasses import dataclass
 
-from app.analysis.chat_advisor import PRIVACY, PRIVACY_ASK
+from app.analysis.chat_advisor import PRIVACY, is_platform_privacy_question
 from app.analysis.chat_intent import _NEGATIVE_SHORT, _UNKNOWN_SHORT
 from app.analysis.document_narrative import _numbers
 from app.analysis.llm import call_llm_json
@@ -70,7 +70,7 @@ def _negative(question: dict) -> str:
 async def answer(question: dict, message: str, context: dict, previous: dict | None = None) -> Reply:
     """``question``: {key,label,question,why,choices,value}; ``context``: route and business."""
     text = message.strip()
-    if PRIVACY_ASK.search(text):
+    if is_platform_privacy_question(text):
         return Reply(PRIVACY)
     short = text.strip("。.!！?？ ").lower()
     if short in _NEGATIVE_SHORT or short in ("我们没有", "我们没有这个", "没有这个", "我们不涉及", "不涉及这个"):

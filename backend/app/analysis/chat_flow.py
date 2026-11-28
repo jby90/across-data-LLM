@@ -56,6 +56,7 @@ LAW_POINTER = {
     "cross_border": "数据跨境传输合规路径与前置条件",
     "consent": "用户授权、告知、同意的合规要求",
     "retention": "数据存储、留存、销毁时效与规范",
+    "security": "数据安全保障、泄露通知与合规审计要求",
     "penalty": "违规行为分级、处罚标准、监管追责机制",
     "admission": "属地市场准入认证、申报材料、流程节点要求",
     "data_category": "汽车核心数据定义与分类",
@@ -293,27 +294,90 @@ def _last_law_country(ctx: IntentCtx) -> str | None:
     return None
 
 
-async def _law_text(session: AsyncSession, task: AnalysisTask, u: Understanding, content: str, ctx: IntentCtx) -> str:
-    avail = await overseas_countries_map(session)
-    by_name = {name: c for c, name in {**_ALL_COUNTRY_NAMES, **avail}.items() if c not in ("CN", "ZZ", "--")}
-    code = (
-        C.match_country(content)
-        or by_name.get(u.law_country)
-        or (task.country_code if is_overseas_country(task.country_code) else None)
-    )
-    if code is None:
-        code = _last_law_country(ctx)  # 上文刚答过某国的法规：省略国家的追问（“还有吗”）沿用它
-    question = u.standalone or content  # 省略句用结合上文改写后的完整问题去检索
-    if code is None:
-        return "你想问哪个国家的规定？目前支持" + "、".join(avail.values()) + "，说一下国家我就按该国法规回答。"
-    got = await chat_law.answer(session, code, question, u.law_topic, ctx.entities)
-    if got:
-        return got
-    where = LAW_POINTER.get(u.law_topic, "属地数据法规体系")
+def _ordered_overseas_in_text(text: str, avail: dict[str, str]) -> list[str]:
+    """Return overseas country codes mentioned in ``text`` ordered by first appearance."""
+    cand = [c for c in C.countries_in(text) if is_overseas_country(c)]
+    if len(cand) <= 1:
+        return cand
+
+    def _first_pos(code: str) -> int:
+        best = len(text) + 1
+        for w in (*C.COUNTRY_ALIASES.get(code, ()), avail.get(code, ""), _ALL_COUNTRY_NAMES.get(code, "")):
+            if not w:
+                continue
+            m = re.search(
+                rf"(?<![A-Za-z]){re.escape(w)}(?![A-Za-z])" if w.isascii() else re.escape(w),
+                text,
+                re.I if w.isascii() else 0,
+            )
+            if m and m.start() < best:
+                best = m.start()
+        return best
+
+    return sorted(cand, key=_first_pos)
+
+
+def _resolve_law_countries(
+    u: Understanding,
+    content: str,
+    avail: dict[str, str],
+    by_name: dict[str, str],
+    task: AnalysisTask,
+    ctx: IntentCtx,
+) -> list[str]:
+    if u.law_country:
+        single = by_name.get(u.law_country) or C.match_country(u.law_country)
+        if single and is_overseas_country(single):
+            return [single]
+        parts_codes: list[str] = []
+        for tok in re.split(r"[、，,;；/|\\\s]+|(?:以及|和|与|及|跟|或)", u.law_country):
+            t = tok.strip()
+            if not t:
+                continue
+            c = by_name.get(t) or C.match_country(t)
+            if c and is_overseas_country(c) and c not in parts_codes:
+                parts_codes.append(c)
+        if parts_codes:
+            return parts_codes
+
+    mc = C.match_country(content)
+    if mc and is_overseas_country(mc):
+        return [mc]
+
+    multi = _ordered_overseas_in_text(u.standalone or content, avail)
+    if multi:
+        return multi
+
+    fallback = (task.country_code if is_overseas_country(task.country_code) else None) or _last_law_country(ctx)
+    return [fallback] if fallback and is_overseas_country(fallback) else []
+
+
+def _no_law_hit_pointer(code: str, law_topic: str) -> str:
+    where = LAW_POINTER.get(law_topic, "属地数据法规体系")
     return (
         f"目前收录的法规里没有找到能直接回答这个问题的条文，我不凭印象回答。{country_name_zh(code)}的相关要求可以先看「法规知识库→国家合规简报」里的“{where}”，"
         "每条都带条文出处；评估报告里也会逐项对照法条。"
     )
+
+
+async def _law_text(session: AsyncSession, task: AnalysisTask, u: Understanding, content: str, ctx: IntentCtx) -> str:
+    avail = await overseas_countries_map(session)
+    by_name = {name: c for c, name in {**_ALL_COUNTRY_NAMES, **avail}.items() if is_overseas_country(c)}
+    codes = _resolve_law_countries(u, content, avail, by_name, task, ctx)
+    question = u.standalone or content  # 省略句用结合上文改写后的完整问题去检索
+    if not codes:
+        if not avail:
+            return "你想问哪个国家的规定？请先说明目标国家（当前法规库尚未导入条文，导入后即可按该国现行法规回答）。"
+        return "你想问哪个国家的规定？目前支持" + "、".join(avail.values()) + "，说一下国家我就按该国法规回答。"
+    if len(codes) == 1:
+        code = codes[0]
+        got = await chat_law.answer(session, code, question, u.law_topic, ctx.entities)
+        return got or _no_law_hit_pointer(code, u.law_topic)
+    blocks: list[str] = []
+    for code in codes[:3]:
+        got = await chat_law.answer(session, code, question, u.law_topic, ctx.entities)
+        blocks.append(f"【{country_name_zh(code)}】\n{got or _no_law_hit_pointer(code, u.law_topic)}")
+    return "\n\n".join(blocks)
 
 
 async def _respond(session: AsyncSession, task: AnalysisTask, intent: str, u: Understanding, content: str, ctx: IntentCtx, slot: str | None, stage: str) -> str | None:

@@ -160,3 +160,51 @@ async def test_someone_only_asking_for_advice_is_offered_the_documents_once_and_
     out = await send(client, auth, tid, "车上装的是激光雷达和摄像头")
     assert "帮我生成文件" not in out["messages"][-1]["content"]  # 只提一次，不机械重复
     assert (await client.get("/api/analysis/doc-projects", headers=auth)).json() == []  # 只是咨询：不自动建项目
+
+
+async def test_multi_country_and_security_breach_law_question_answers_each_jurisdiction_separately(
+    client, seed, monkeypatch
+):
+    from app.analysis import chat_law
+
+    assert chat_law.ASPECT["security"] == "D8"
+    called_countries: list[tuple[str, str]] = []
+
+    async def fake_law_answer(session, country, question, law_topic, entities):
+        called_countries.append((country, law_topic))
+        if country == "SG":
+            return "新加坡《2012年个人数据保护法》规定评估确定可通报泄露后须在3个日历日内通报监管机构[1]。\n\n依据：[1] 《2012年个人数据保护法》第26D条。"
+        if country == "MA":
+            return "摩洛哥《个人数据保护法（第09-08号法律）》规定向境外转移个人数据须取得国家控制委员会事先授权[1]。\n\n依据：[1] 《个人数据保护法（第09-08号法律）》第43条。"
+        return None
+
+    chat_fakes.install(
+        monkeypatch,
+        rules=[
+            (
+                ("新加坡数据泄露通知时限",),
+                {
+                    "intents": ["ask_law"],
+                    "law_topic": "security",
+                    "law_country": "新加坡、摩洛哥",
+                    "standalone": "请说明新加坡数据泄露通知时限与摩洛哥跨境传输审批要求",
+                },
+            )
+        ],
+    )
+    monkeypatch.setattr(chat_law, "answer", fake_law_answer)
+    auth = bearer(await login(client, "user", "a-member@example.com"))
+    tid = (await client.post("/api/analysis/chats?advice=true", headers=auth)).json()["id"]
+    out = await send(
+        client,
+        auth,
+        tid,
+        "请依据两国现行法规说明新加坡数据泄露通知时限与摩洛哥跨境传输审批要求",
+    )
+    reply_txt = out["messages"][-1]["content"]
+    assert "你想问哪个国家的规定" not in reply_txt
+    assert [c for c, _ in called_countries] == ["SG", "MA"]
+    assert all(tp == "security" for _, tp in called_countries)
+    assert "【新加坡】" in reply_txt and "第26D条" in reply_txt
+    assert "【摩洛哥】" in reply_txt and "第43条" in reply_txt
+

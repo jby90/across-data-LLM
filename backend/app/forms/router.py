@@ -447,14 +447,21 @@ class FormAssistIn(BaseModel):
 
 @router.post("/instances/{instance_id}/assist")
 async def assist_instance(
-    instance_id: str, body: FormAssistIn, user: UserDep, session: SessionDep
+    instance_id: str,
+    body: FormAssistIn,
+    user: UserDep,
+    session: SessionDep,
+    task_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     from app.analysis import copilot_fill
     from app.core.redaction import bind_egress, llm_scope
     from app.iam.models import Organization
 
     if instance_id.startswith("preview:"):
-        shown = await preview_form(instance_id[8:], user, session)
+        shown = await preview_form(
+            instance_id[8:], user, session, task_id=task_id, project_id=project_id
+        )
         org = await session.get(Organization, user.org_id) if user.org_id else None
     else:
         try:

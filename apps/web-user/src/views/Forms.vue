@@ -60,12 +60,19 @@ const showFilled = ref(false)
 
 const instanceId = computed(() => (typeof route.params.id === 'string' ? route.params.id : ''))
 const previewCode = computed(() => (instanceId.value.startsWith('preview:') ? instanceId.value.slice(8) : ''))
+let materializingId = ''
 
 async function ensureMaterializedId(): Promise<string> {
   if (!previewCode.value) return instanceId.value
   const taskId = typeof route.query.task_id === 'string' && route.query.task_id ? route.query.task_id : null
   const made = await api.post<Instance>('/forms/instances', { form_code: previewCode.value, task_id: taskId })
-  await router.replace({ name: 'form', params: { id: made.id }, query: route.query })
+  materializingId = made.id
+  current.value = made
+  try {
+    await router.replace({ name: 'form', params: { id: made.id }, query: route.query })
+  } finally {
+    materializingId = ''
+  }
   return made.id
 }
 
@@ -419,7 +426,7 @@ async function save() {
     const beforeSnap = current.value
     const pendingPatch = { ...draft.value }
     const realId = await ensureMaterializedId()
-    current.value = await api.put<Instance>(`/forms/instances/${realId}/answers`, { answers: draft.value })
+    current.value = await api.put<Instance>(`/forms/instances/${realId}/answers`, { answers: pendingPatch })
     recordLocalSnapshot(realId, beforeSnap, pendingPatch, '手动保存填报内容')
     draft.value = {}
     ElMessage.success(current.value.ready ? '必填项已全部填完，可以导出官方表格' : `已保存，还有 ${current.value.missing.length} 项必填未填`)
@@ -493,14 +500,25 @@ const formCopilotWelcome = computed(() => {
   const lang = LANGUAGE_ZH[f.language] || f.language || '原表语种'
   return `您好，我是《${f.name_zh}》的项目助手，本表须使用${lang}填写。您可以直接用中文说明企业、联系人或数据处理情况，系统将按${lang}生成预览填报项供您核对填入；也可随时咨询任意栏目的填写口径。`
 })
+const formCopilotEndpoint = computed(() => {
+  if (!current.value) return ''
+  const base = `/api/forms/instances/${encodeURIComponent(current.value.id)}/assist`
+  if (!current.value.id.startsWith('preview:')) return base
+  const qs = new URLSearchParams()
+  if (typeof route.query.task_id === 'string' && route.query.task_id) qs.set('task_id', route.query.task_id)
+  if (typeof route.query.project === 'string' && route.query.project) qs.set('project_id', route.query.project)
+  const qstr = qs.toString()
+  return qstr ? `${base}?${qstr}` : base
+})
 function openCopilot() {
   copilotRef.value?.openPanel()
 }
 async function applyFormProposals(items: CopilotProposal[]) {
   if (!current.value || !items.length) return
   const beforeSnap = current.value
+  const pendingDraft = { ...draft.value }
   const realId = await ensureMaterializedId()
-  const patch: Record<string, unknown> = { ...draft.value }
+  const patch: Record<string, unknown> = { ...pendingDraft }
   for (const it of items) patch[it.key] = it.value
   current.value = await api.put<Instance>(`/forms/instances/${realId}/answers`, { answers: patch })
   recordLocalSnapshot(realId, beforeSnap, patch, '项目助手联动填入')
@@ -528,7 +546,10 @@ async function undoFormProposals(items: CopilotProposal[]) {
 }
 
 onMounted(() => (instanceId.value ? loadOne() : loadList()))
-watch(instanceId, () => (instanceId.value ? loadOne() : loadList()))
+watch(instanceId, (id) => {
+  if (id && id === materializingId) return
+  return id ? loadOne() : loadList()
+})
 </script>
 
 <template>
@@ -692,7 +713,7 @@ watch(instanceId, () => (instanceId.value ? loadOne() : loadList()))
       <CopilotDrawer
         ref="copilotRef"
         :storage-key="`form.${current.id}`"
-        :endpoint="`/api/forms/instances/${current.id}/assist`"
+        :endpoint="formCopilotEndpoint"
         title="项目助手"
         tab-label="项目助手"
         :welcome="formCopilotWelcome"

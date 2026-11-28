@@ -47,7 +47,7 @@ INTENTS = {
 }
 ANSWER_KINDS = ("answer", "negative", "unknown", "none")
 TOPICS = ("files", "collection", "report", "none")
-LAW_TOPICS = ("cross_border", "consent", "retention", "penalty", "admission", "data_category", "general", "none")
+LAW_TOPICS = ("cross_border", "consent", "retention", "security", "penalty", "admission", "data_category", "general", "none")
 
 SYSTEM = (
     "你是汽车数据出境合规平台的对话理解模块。读用户的这句话和对话状态，输出结构化理解；不要回答用户。"
@@ -61,9 +61,9 @@ SYSTEM = (
     "4. answer_kind：仅当用户在回答 current_question 时填 answer（给出了所问事项的具体情况）/negative（明确没有、不涉及）/"
     "unknown（说不清楚、没定、要问别人）；否则 none。\n"
     "5. topic：问进度时 collection（收集信息的进度）/files（文件对照）/report（报告）；其余 none。\n"
-    "6. law_topic：仅 ask_law 时填 cross_border/consent/retention/penalty/admission/data_category/general。\n"
+    "6. law_topic：仅 ask_law 时填 cross_border/consent/retention/security/penalty/admission/data_category/general（数据泄露通知、加密与安全防护填 security）。\n"
     "7. standalone：如果这句话是提问，而且要结合上文才完整，就改写成一句不依赖上文的完整问题；本来完整就原样写；不是提问则留空。"
-    "law_country：问法规时所指国家的中文名（这句话里说的，或从上文承接的），不确定留空。\n"
+    "law_country：问法规时所指国家的中文名（这句话里说的，或从上文承接的；同时问多个国家时用顿号分隔，如“新加坡、摩洛哥”），不确定留空。\n"
     "二、判断原则\n"
     "A. 问句不是事实。只有用户陈述了自己业务的实际情况（或更正）才有 facts。问法规、问进度、问平台功能都不产生 facts。\n"
     "B. 先看用户这句话在对话里是接着什么说的（state.recent）：承接上一轮的追问、省略主语的追问、对上一条回复里几项的指代（序号/“上面那个”），"
@@ -201,7 +201,7 @@ def validate(data: Any, content: str, ctx: IntentCtx) -> Understanding | None:
     u.title = str(data.get("title") or "").strip().strip("。.!！?？ ")[:20]
     alone = str(data.get("standalone") or "").strip()
     u.standalone = alone if 4 <= len(alone) <= 160 else ""
-    u.law_country = str(data.get("law_country") or "").strip()[:12]
+    u.law_country = str(data.get("law_country") or "").strip()[:60]
     return u
 
 
