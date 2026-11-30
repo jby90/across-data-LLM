@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from weakref import WeakKeyDictionary
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select, text
@@ -21,6 +23,16 @@ from app.sources.models import SourceSite
 router = APIRouter(prefix="/api/admin/cockpit", tags=["cockpit"])
 
 _KB_POSTURE_CACHE: dict[str, tuple[str, dict[str, Any]]] = {}
+_KB_POSTURE_LOCKS: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
+
+
+def _get_kb_posture_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    lock = _KB_POSTURE_LOCKS.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _KB_POSTURE_LOCKS[loop] = lock
+    return lock
 
 
 def _safe_pct(num: int, den: int) -> float | None:
@@ -36,6 +48,14 @@ async def _kb_posture(session: AsyncSession) -> dict[str, Any]:
     hit = _KB_POSTURE_CACHE.get("posture")
     if hit is not None and hit[0] == kb_mark and not cache_sync.rebuilding.get():
         return hit[1]
+    async with _get_kb_posture_lock():
+        hit = _KB_POSTURE_CACHE.get("posture")
+        if hit is not None and hit[0] == kb_mark and not cache_sync.rebuilding.get():
+            return hit[1]
+        return await _compute_kb_posture(session, kb_mark)
+
+
+async def _compute_kb_posture(session: AsyncSession, kb_mark: str) -> dict[str, Any]:
 
     # 1. 各国有效法规数（取每部法规最新非草案、未驳回修订版，统计相关性在范围内且现行有效的法规）
     doc_rows = (
@@ -322,7 +342,7 @@ async def _kb_posture(session: AsyncSession) -> dict[str, Any]:
     whitepapers_outdated = 0
     if wp_by_cc:
         from app.knowledge import whitepaper_router as _wpr
-        from app.knowledge.whitepaper_router import current_hash, known_hash
+        from app.knowledge.whitepaper_router import known_hash
 
         if _wpr._hash_cache_kb_mark != kb_mark:
             _wpr._hash_cache.clear()
@@ -331,9 +351,9 @@ async def _kb_posture(session: AsyncSession) -> dict[str, Any]:
         for wp_cc, wp_meta in wp_by_cc.items():
             if wp_cc in ("CN", "ZZ", "INTL") or not wp_meta["ready"]:
                 continue
+            # 严守 known_hash 非阻塞契约（cache_sync.py:144）：服务运行期绝不在请求链路
+            # 同步扫 45 国 360 次检索，避免 512MiB 轻量云超时；测试态由 known_hash 当场计算。
             cur_hash = await known_hash(session, wp_cc)
-            if cur_hash is None:
-                cur_hash = await current_hash(session, wp_cc)
             if cur_hash is not None and cur_hash != wp_meta["source_hash"]:
                 whitepapers_outdated += 1
 

@@ -115,12 +115,27 @@ def test_classify_topic_recognizes_multilingual_data_protection_and_nis2_statute
         assert topic == expect_topic, (zh, orig, topic)
 
 
-async def test_get_opinion_digest_config_cold_first_call_returns_200(client, seed):
+async def test_get_opinion_digest_config_cold_first_call_returns_200(client, seed, monkeypatch):
+    from app.iam import cockpit_router as cr
+    from app.knowledge import cache_sync
+    from app.knowledge import whitepaper_router as wpr
+
     tok = await login(client, "admin", "admin@example.com")
     r = await client.get("/api/admin/opinion/digest-config", headers=bearer(tok))
     assert r.status_code == 200, r.text
     body = r.json()
     assert "enabled" in body and "updated_at" in body
+
+    # Also verify cockpit overview never invokes blocking whitepaper_router.current_hash when keeper_active=True
+    async def _forbid_current_hash(*_a, **_kw):
+        raise AssertionError("cockpit_overview must not invoke blocking current_hash when keeper_active=True")
+
+    cr._KB_POSTURE_CACHE.clear()
+    wpr._hash_cache.clear()
+    monkeypatch.setattr(cache_sync, "keeper_active", True)
+    monkeypatch.setattr(wpr, "current_hash", _forbid_current_hash)
+    rc = await client.get("/api/admin/cockpit/overview", headers=bearer(tok))
+    assert rc.status_code == 200, rc.text
 
 
 async def test_question_basis_falls_back_cleanly_for_unnumbered_verified_clauses(monkeypatch):
