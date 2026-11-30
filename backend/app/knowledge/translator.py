@@ -62,7 +62,7 @@ DEFAULT_CONCURRENCY = 4
 
 _META_POLLUTION_RE = re.compile(
     r"\[REDACTED_[A-Z_]+\]|<Placeholder>|<占位符>"
-    r"|_*CYSH_(?:PRIVATE|LITERAL|DATE|SECRET|RESTORE)[A-Za-z0-9_]*"
+    r"|_*CYSH_[A-Za-z0-9_]*"
     r"|无法执行(?:该)?翻译|无法完成(?:该)?翻译|待翻译原文仅包含|不含任何可翻译|没有可据以(?:逐句)?忠实翻译"
     r"|原文仅含(?:分隔线|装饰性|页码|标点)|无可翻译的?(?:法律)?正文|〔此段暂无中文〕"
     r"|抱歉[，,]?\s*我?无法(?:对上述|为您)?|请提供完整的?(?:待翻译)?(?:法条)?原文|以下是(?:该|上述)?(?:法条|条款)?的?中文译文\s*[:：]"
@@ -70,7 +70,7 @@ _META_POLLUTION_RE = re.compile(
     r"|translate-v\d+|作为\s*AI\s*(?:语言)?模型",
     re.IGNORECASE,
 )
-_CYSH_LEAK_RE = re.compile(r"_*CYSH_(?:PRIVATE|LITERAL|DATE|SECRET|RESTORE)[A-Za-z0-9_]*")
+_CYSH_LEAK_RE = re.compile(r"_*CYSH_[A-Za-z0-9_]*", re.IGNORECASE)
 _BARE_PROCESSOR_RE = re.compile(r"(?<![微中央信号协图形网络流数字音频视频图像车载安全应用视觉神经网络基带多核])处理器")
 _ECU_COMPOUND_PREFIX_RE = re.compile(
     r"(?:微|域|总线|网关|座舱|驾驶|智驾|行泊|总成|动力|底盘|电池|主驱|辅驱|电机|整车|车身|制动|转向|刹车|"
@@ -559,6 +559,30 @@ def _number_appears_in_translation(
     return not num_token.strip() or canonical(num_token) in tokens(translated_norm)
 
 
+def _has_repetition_loop(text: str, min_unit: int = 24, min_repeats: int = 5) -> bool:
+    """Detect degenerate LLM repetition loops in O(N) without regex catastrophic backtracking."""
+    s = _WS_RE.sub(" ", (text or "").strip())
+    n = len(s)
+    if n < min_unit * min_repeats:
+        return False
+    step = 16
+    seen: dict[str, list[int]] = {}
+    for i in range(0, n - step + 1):
+        fp = s[i : i + step]
+        if len(set(fp)) <= 2:
+            continue
+        pos = seen.setdefault(fp, [])
+        pos.append(i)
+        if len(pos) >= min_repeats:
+            tail = pos[-min_repeats:]
+            period = tail[1] - tail[0]
+            if period >= min_unit and all(tail[k + 1] - tail[k] == period for k in range(len(tail) - 1)):
+                unit = s[tail[0] : tail[0] + period]
+                if all(s[p : p + period] == unit for p in tail[1:]):
+                    return True
+    return False
+
+
 def verify_translation(
     original_text: str,
     translated_text: str,
@@ -747,6 +771,8 @@ def verify_translation(
         )
     ):
         issues.append("译文在句末未完整收尾（停在逗号、顿号或悬空连词/介词），须补全完整句子")
+    if _has_repetition_loop(trans_clean) and not _has_repetition_loop(orig_clean):
+        issues.append("译文出现异常重复循环（模型陷入复读），须重新翻译")
 
     return len(issues) == 0, issues, updated_hits
 
@@ -1237,8 +1263,8 @@ async def translate_clause(
     chunk_failures: list[str] = []
     sem_cache: dict[str, list[str]] = {}  # 同一段译文只做一次语义核验
 
-    if is_numeric_only(source_text):
-        # Do not pay a model to invent Chinese prose for a citation-only parse fragment.
+    if is_numeric_only(source_text) or (source_text.strip() and not any(ch.isalpha() for ch in source_text)):
+        # Do not pay a model to invent Chinese prose for a citation-only or punctuation-only parse fragment.
         translated_text = ""
         model_name = "not_called"
     elif len(chunks) == 1 and _reusable(chunk_cache, chunks[0], clause, hits):

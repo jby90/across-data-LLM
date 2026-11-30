@@ -274,6 +274,7 @@ async def get_digest_config(admin: AdminDep, session: SessionDep) -> dict:
 
     cfg = await wd.get_or_create_config(session)
     await session.commit()
+    await session.refresh(cfg)
     return _cfg_out(cfg, is_super=(admin.role == Role.PLATFORM_ADMIN))
 
 

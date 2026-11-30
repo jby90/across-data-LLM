@@ -117,7 +117,7 @@ ASPECTS: dict[str, list[tuple[str, str | None]]] = {
     "pi_scale": [("approval", r"(?<!个)人数|数量|规模|门槛|万人")],
     "data_volume": [("approval", r"(?<!个)人数|数量|规模|门槛|万人")],
     "scenario_summary": [("approval", None)],
-    "purpose": [("transfer", r"目的|用途"), ("consent", r"处理目的|目的明确|目的限定|特定目的|目的相关")],
+    "purpose": [("transfer", r"目的|用途"), ("consent", r"处理目的|收集目的|使用目的|目的明确|目的限定|目的限制|特定目的|目的相关")],
     "data_types": [("approval", r"种类|类别|类型"), ("transfer", r"种类|类别|类型")],
     "sensitive_pi": [(kind, r"敏感(及[^，。；]{0,4})?个人|敏感个人信息|敏感及健康|特殊类别") for kind in ("consent", "security", "transfer")],
     "lawful_basis": [("consent", r"合法(性)?(基础|依据)|合法处理|处理[^，。；]{0,6}同意|同意[^，。；]{0,4}处理"), ("legit", None)],
@@ -129,7 +129,7 @@ ASPECTS: dict[str, list[tuple[str, str | None]]] = {
     "legal_doc_terms": [("contract", None)],
     "governing_law": [("contract", r"争议|管辖|适用法律|仲裁|责任")],
     "retention_and_blackbox": [(k, r"保存期限|保留期限|存储期限|保存[^，。；]{0,4}期|停止保留|不再需要[^，。；]{0,8}(保留|删除|销毁)|超期[^，。；]{0,4}(删除|销毁)") for k in ("security", "consent")],
-    "risk_measures": [("security", r"安全措施|保护措施|技术措施|组织措施|技术和组织|加密")],
+    "risk_measures": [("security", r"安全措施|保护措施|预防措施|保密义务|技术措施|组织措施|技术和组织|加密")],
     "security_tech": [("security", r"技术措施|技术和组织|加密|安全措施")],
     "security_mgmt": [("governance", r"制度|政策|程序|内部规则|管理体系"), ("security", r"组织措施|管理措施")],
     "effectiveness_proof": [("governance", r"审计|测评|合规评估|合规审查"), ("security", r"审计|测评")],
@@ -286,9 +286,10 @@ async def _graph_cards(session: AsyncSession, cc: str, keys: list[str]) -> dict[
     async def pools(code: str) -> dict:
         if code not in pools_by_cc:
             got, docs, _ = await W.requirement_pools(session, code) if code else ({}, {}, None)
-            # 数据题只挂个人数据保护类法规里的要求：网络安全、云服务、物联网、电信等技术文件里的不挂
-            got = {k: [n for n in v if W._doc_of(n, docs or {})[1] == "personal_data"] for k, v in (got or {}).items()}
-            got = dict(got or {})
+            # 优先只挂个人数据保护类法规里的要求；若该法域尚未单独立法或将个保编入数字法典/网安法（个人数据类池为空），
+            # 则回退至该国已核验全池（下方仍按 _ABOUT_DATA 严格限定数据相关条文）
+            pd_only = {k: [n for n in v if W._doc_of(n, docs or {})[1] == "personal_data"] for k, v in (got or {}).items()}
+            got = pd_only if any(pd_only.values()) else dict(got or {})
             got["inner"] = (got.get("governance") or []) + (got.get("consent") or [])
             pools_by_cc[code] = got
         return pools_by_cc[code]
@@ -324,15 +325,31 @@ async def _graph_cards(session: AsyncSession, cc: str, keys: list[str]) -> dict[
             # 先取说到个人数据的（数据保护法里的要求），没有再取其他说到数据的；其余各类按原排名
             if pool_name in ("security", "governance"):  # 这两类混有网络安全、云服务的要求
                 fits.sort(key=lambda n: not _PERSONAL_DATA.search(n.name_zh or ""))
+            picked_card: dict | None = None
+            fallback_card: dict | None = None
             for n in fits:
                 c = await cite_of(n)
-                if not c or not c.get("article") or not c.get("clause_id"):
+                if not c or not c.get("clause_id") or not c.get("document_id"):
                     continue
-                card = {"law": f"《{c['law']}》", "article": c["article"], "point": (n.name_zh or "").strip(), "country": code,
-                        "document_id": str(c["document_id"]), "clause_id": str(c["clause_id"])}
-                if all(x["clause_id"] != card["clause_id"] for x in cards):
-                    cards.append(card)
-                break
+                art = (c.get("article") or "").strip()
+                cand = {
+                    "law": f"《{c['law']}》",
+                    "article": art or "相关条文",
+                    "point": (n.name_zh or "").strip(),
+                    "country": code,
+                    "document_id": str(c["document_id"]),
+                    "clause_id": str(c["clause_id"]),
+                }
+                if any(x["clause_id"] == cand["clause_id"] for x in cards):
+                    continue
+                if art:
+                    picked_card = cand
+                    break
+                if fallback_card is None:
+                    fallback_card = cand
+            chosen = picked_card or fallback_card
+            if chosen is not None:
+                cards.append(chosen)
             if len(cards) >= MAX_PER_QUESTION:
                 break
         out[key] = cards

@@ -465,6 +465,13 @@ def _build_messages(
     }
     if prior_issues:
         user_payload["fix_verification_errors"] = prior_issues
+        cjk_leaks = sorted(set(_CJK_RE.findall(" ".join(prior_issues))))
+        if cjk_leaks and lang_code != "ja":
+            user_payload["mandatory_cjk_removal"] = (
+                f"CRITICAL: Your previous attempt leaked Chinese characters {''.join(cjk_leaks)!r} "
+                f"inside {lang_en} words. Rewrite EVERY affected sentence in 100% pure {lang_en} "
+                f"with ZERO Chinese characters anywhere."
+            )
     return [
         {"role": "system", "content": sys_prompt},
         {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
@@ -484,10 +491,12 @@ async def _translate_block_slice(
     last_issues: list[str] = []
     replaced_org = False
 
+    last_candidate: list[dict[str, Any]] | None = None
     for _attempt in range(3):
         messages = _build_messages(slice_blocks, lang_code, lang_en, authority_hint, prior_issues)
+        temp = 0.1 if _attempt == 0 else (0.25 if _attempt == 1 else 0.4)
         try:
-            res = await call_llm_json(messages, temperature=0.1, max_tokens=8192)
+            res = await call_llm_json(messages, temperature=temp, max_tokens=8192)
         except LlmUnavailableError as exc:
             is_trunc = "truncated" in str(exc) or "截断" in str(exc) or any(
                 f.get("reason") == "output_truncated" for f in getattr(exc, "failures", [])
@@ -536,11 +545,36 @@ async def _translate_block_slice(
                 if isinstance(blk, dict) and _replace_in_block(blk, alias, placeholder_org):
                     slice_replaced = True
 
+        last_candidate = candidate
         last_issues = verify_foreign_blocks(slice_blocks, candidate, lang_code)
         if not last_issues:
             return candidate, slice_replaced
         prior_issues = last_issues
         replaced_org = replaced_org or slice_replaced
+
+    # Surgical single-block repair when only 1-3 blocks still fail (e.g. a stubborn BPE token collision)
+    if (
+        last_candidate is not None
+        and len(last_candidate) == len(slice_blocks)
+        and len(slice_blocks) > 1
+    ):
+        repaired = list(last_candidate)
+        for idx, (src_blk, dst_blk) in enumerate(zip(slice_blocks, repaired, strict=True)):
+            blk_issues = verify_foreign_blocks([src_blk], [dst_blk], lang_code)
+            if not blk_issues:
+                continue
+            try:
+                fixed_one, rep_one = await _translate_block_slice(
+                    [src_blk], lang_code, lang_en, authority_hint, ctx_aliases, placeholder_org
+                )
+                if fixed_one:
+                    repaired[idx] = fixed_one[0]
+                    replaced_org = replaced_org or rep_one
+            except HTTPException:
+                pass
+        last_issues = verify_foreign_blocks(slice_blocks, repaired, lang_code)
+        if not last_issues:
+            return repaired, replaced_org
 
     raise HTTPException(502, "外文正式稿反向核验未通过，请重试：" + "；".join(last_issues[:3]))
 

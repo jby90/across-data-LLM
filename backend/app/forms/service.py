@@ -67,6 +67,7 @@ def _fill_limits(form: dict[str, Any], path) -> None:
             continue
         if f.cells and not f.rules:
             item.setdefault("store_chars", 4000)
+            item["max_chars"] = f.cells
             continue
         if f.rules:
             item.setdefault("store_chars", 4000)
@@ -443,7 +444,7 @@ def _build_overflow_annex_pdf(
                     ),
                 },
                 {"type": "heading", "text": "超长栏目完整申报内容对照表"},
-                {"type": "table", "head": ["附页索引", "原表栏目名称", "完整申报内容"], "widths": [10, 35, 55], "rows": annex_rows},
+                {"type": "table", "head": ["附页索引", "原表栏目名称", "完整申报内容"], "widths": [10, 30, 60], "rows": annex_rows},
             ]
         elif use_fr:
             title = f"Annexe complémentaire / 官方申报表附页续表 — {code_ver}"
@@ -458,7 +459,7 @@ def _build_overflow_annex_pdf(
                     ),
                 },
                 {"type": "heading", "text": "Contenu intégral des rubriques reportées / 超长栏目完整申报内容"},
-                {"type": "table", "head": ["Réf. / 附页索引", "Rubrique / 原表栏目", "Contenu intégral / 完整申报内容"], "widths": [12, 34, 54], "rows": annex_rows},
+                {"type": "table", "head": ["Réf. / 附页索引", "Rubrique / 原表栏目", "Contenu intégral / 完整申报内容"], "widths": [12, 28, 60], "rows": annex_rows},
             ]
         else:
             title = f"Continuation Sheet / 官方申报表附页续表 — {code_ver}"
@@ -473,9 +474,9 @@ def _build_overflow_annex_pdf(
                     ),
                 },
                 {"type": "heading", "text": "Full Declared Content of Continued Fields / 超长栏目完整申报内容"},
-                {"type": "table", "head": ["Ref. / 附页索引", "Field / 原表栏目", "Full Declared Content / 完整申报内容"], "widths": [12, 34, 54], "rows": annex_rows},
+                {"type": "table", "head": ["Ref. / 附页索引", "Field / 原表栏目", "Full Declared Content / 完整申报内容"], "widths": [12, 28, 60], "rows": annex_rows},
             ]
-        return _render_pdf(Rendered(blocks=blocks), title, foreign=False)
+        return _render_pdf(Rendered(blocks=blocks), title, foreign=False, rtl=False)
     use_fr = lang == "fr" or (lang == "ar" and country in ("TN", "MA", "LB", "DZ"))
     if use_fr:
         title = f"Annexe complémentaire — {code_ver}"
@@ -493,11 +494,11 @@ def _build_overflow_annex_pdf(
             {
                 "type": "table",
                 "head": ["Réf.", "Rubrique du formulaire", "Contenu intégral déclaré"],
-                "widths": [10, 35, 55],
+                "widths": [10, 30, 60],
                 "rows": annex_rows,
             },
         ]
-        return _render_pdf(Rendered(blocks=blocks), title, foreign=True)
+        return _render_pdf(Rendered(blocks=blocks), title, foreign=True, rtl=False)
     title = f"Continuation Sheet — {code_ver}"
     blocks = [
         {"type": "title", "text": "Official Form Continuation Sheet"},
@@ -513,11 +514,11 @@ def _build_overflow_annex_pdf(
         {
             "type": "table",
             "head": ["Ref.", "Official Form Field", "Full Declared Content"],
-            "widths": [10, 35, 55],
+            "widths": [10, 30, 60],
             "rows": annex_rows,
         },
     ]
-    return _render_pdf(Rendered(blocks=blocks), title, foreign=True)
+    return _render_pdf(Rendered(blocks=blocks), title, foreign=True, rtl=False)
 
 
 def render(

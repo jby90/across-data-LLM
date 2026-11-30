@@ -283,12 +283,17 @@ def classify_topic_and_weight(
     if re.search(r"车辆|道路交通|自动驾驶|汽车|vehicle|road traffic|autonomous", both):
         topic = "vehicle"
     elif re.search(
-        r"个人数据|个人信息|数据保护|数据隐私|隐私|信用信息|健康数据|消费者数据|personal data|data protection|privacy|gegevensbescherming|données|datos personales|proteção de dados|персональных данных|개인정보",
+        r"个人数据|个人信息|数据保护|数据隐私|隐私|信用信息|健康数据|消费者数据|位置信息保护|数据控制者"
+        r"|personal data|data\s*[—–-]\s*protection|data protection|gdpr|privacy|gegevensbescherming"
+        r"|données|informatique.{0,24}fichiers.{0,24}libert|datos personales|ley estatutaria 1581"
+        r"|ley estatutaria 1266|habeas data|003-2013-jus|proteção de dados|персональных данных|개인정보",
         both,
     ):
         topic = "personal_data"
     elif re.search(
-        r"网络安全|网络信息安全|网络犯罪|电子犯罪|计算机犯罪|滥用计算机|信息犯罪|关键信息|关键基础设施|信息安全|cyber|computer misuse|electronic crimes|network and information|кибербезопас|정보통신망",
+        r"网络安全|网络信息安全|网络与信息系统安全|网络犯罪|电子犯罪|计算机犯罪|滥用计算机|信息犯罪|信息技术犯罪"
+        r"|关键信息|关键基础设施|信息安全|cyber|nis2|computer misuse|electronic crimes|network and information"
+        r"|مكافحة جرائم تقنية المعلومات|кибербезопас|정보통신망",
         both,
     ):
         topic = "cybersecurity"

@@ -477,10 +477,10 @@ const siteModeSummary = computed(() => {
   const manual = ops.manual_check_sites_total || 0
   const direct = ops.direct_sites_total ?? Math.max(0, ops.monitor_sites_total - manual)
   if (ops.attention_sites_total > 0) {
-    return `${ops.attention_sites_total} 站待核查 · 直连 ${direct}`
+    return `${ops.attention_sites_total} 站待核查`
   }
   if (manual > 0) {
-    return `直连 ${direct} · 人工核查 ${manual}`
+    return `直连 ${direct} · 核查 ${manual}`
   }
   return `${ops.monitor_sites_total - ops.attention_sites_total} 站正常`
 })
@@ -1631,9 +1631,11 @@ onUnmounted(() => {
 }
 .dk-ring-sub {
   font-size: 13px;
+  line-height: 1.3;
   color: var(--ck-tx-muted);
   display: block;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .dk-row {

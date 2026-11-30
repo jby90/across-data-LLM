@@ -847,6 +847,24 @@ async def build_english_doc_blocks(
         for idx_c, txt_c in zip(non_latin_cite_indices, cite_tr, strict=False):
             tr_cite_map[idx_c] = txt_c
         en_core = _apply_translated_slots(core_zh_blocks, core_tr)
+        # Keep the top executive summary banner 100% SSOT-consistent with LLM-translated body cells (Redline 4.2)
+        slot_lookup = {
+            src_s.strip(): tr_s.strip()
+            for src_s, tr_s in zip(core_slots, core_tr, strict=False)
+            if src_s.strip() and tr_s.strip()
+        }
+        if comp_raw and slot_lookup.get(comp_raw):
+            cand_comp = strip_and_translate_cjk(slot_lookup[comp_raw], fallback="").strip()
+            if len(cand_comp) >= 5:
+                comp_en = cand_comp
+        if scn_raw and slot_lookup.get(scn_raw):
+            cand_scn = strip_and_translate_cjk(slot_lookup[scn_raw], fallback="").strip()
+            if len(cand_scn) >= 5:
+                scn_en = cand_scn
+        if veh_raw and slot_lookup.get(veh_raw):
+            cand_veh = strip_and_translate_cjk(slot_lookup[veh_raw], fallback="").strip()
+            if cand_veh:
+                veh_en = cand_veh
     else:
         # High-precision deterministic English compliance document assembly
         det_slots: list[str] = []

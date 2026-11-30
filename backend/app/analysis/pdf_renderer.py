@@ -46,7 +46,7 @@ _LTR_ATOM_IN_RTL = (
     r"|(?:[A-Za-z\u00C0-\u024F]|\d+[A-Za-z\u00C0-\u024F])[A-Za-z0-9\u00C0-\u024F._/\-+]*)"
 )
 _LTR_TOKEN_IN_RTL = re.compile(
-    rf"{_LTR_ATOM_IN_RTL}(?:[ \t]+(?:{_LTR_ATOM_IN_RTL}|\d+(?:[.,/-]\d+)*))*"
+    rf"{_LTR_ATOM_IN_RTL}(?:(?:,[ \t]+|[ \t]+)(?:{_LTR_ATOM_IN_RTL}|\d+(?:[.,/-]\d+)*))*"
 )
 
 

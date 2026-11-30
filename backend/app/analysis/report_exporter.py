@@ -276,8 +276,9 @@ _PUA_CHAR_MAP = str.maketrans(
 _PUA_RE = re.compile(r"[\ue000-\uf8ff]")
 _CITE_CHAIN = re.compile(r"((?:\[\d+\])+)")
 _ARABIC_RE = re.compile(r"[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufeff]")
+_RTL_SCRIPT_RE = re.compile(r"[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]")
 _RTL_TOKEN_SPLIT = re.compile(
-    r"(\([A-Za-z0-9\u00C0-\u024F@._:/+\-\s,&']+\)|\+\d[\d\s\-()]{4,}\d|[A-Za-z0-9\u00C0-\u024F@._:/+-]+(?:\s+[A-Za-z0-9\u00C0-\u024F@._:/+-]+)*)"
+    r"(\([A-Za-z0-9\u00C0-\u024F@._:/+\-\s,&']+\)|\+\d[\d\s\-()]{4,}\d|[A-Za-z0-9\u00C0-\u024F@._:/+-]+(?:(?:,\s+|\s+)[A-Za-z0-9\u00C0-\u024F@._:/+-]+)*)"
 )
 
 
@@ -426,7 +427,17 @@ def _w_p(
     )
     keep += "<w:keepLines/>" if keep_lines else ""
     pstyle = f"<w:pStyle w:val='{style}'/>" if style else ""
-    bidi = "<w:bidi/>" if rtl else ""
+    plain_text = strip_bold(text or "")
+    # RTL 表格或正文中若整段为纯拉丁/数字（无阿语/希伯来语字符，如拉丁地址、联系人名、型号与电话），
+    # 保持右对齐贴合 RTL 表格视觉，但取消段级 <w:bidi/> 以避免 Word/LibreOffice 倒排逗号与括号顺序。
+    pure_ltr_in_rtl = (
+        rtl
+        and not label
+        and not _RTL_SCRIPT_RE.search(plain_text)
+        and bool(re.search(r"[A-Za-z\u00C0-\u024F0-9]", plain_text))
+    )
+    eff_rtl = rtl and not pure_ltr_in_rtl
+    bidi = "<w:bidi/>" if eff_rtl else ""
     # 左侧色条用来把“一条发现”的几行文字连成一组（取代原来的缩进+重复标题）
     border = (
         f"<w:pBdr><w:{'right' if rtl else 'left'} w:val='single' w:sz='18' w:space='8' w:color='{bar}'/></w:pBdr>"
@@ -441,20 +452,22 @@ def _w_p(
     )
     if align:
         jc = f"<w:jc w:val='{align}'/>"
+    elif pure_ltr_in_rtl:
+        jc = "<w:jc w:val='right'/>"
     elif use_prose:
         jc = "<w:jc w:val='both'/>"
     else:
         jc = ""
     # rich：文字里的 **重点** 变成加粗片段，句中/句末引用号 [1][3] 排成上标；其他情况原样输出
     runs = (
-        _rich_runs(text, bold, size, color, has_prefix=bool(label), rtl=rtl)
+        _rich_runs(text, bold, size, color, has_prefix=bool(label), rtl=eff_rtl)
         if rich
-        else _w_run(text, bold, size, color, rtl=rtl)
+        else _w_run(text, bold, size, color, rtl=eff_rtl)
     )
     if label:
-        runs = _w_run(label, True, size, color, rtl=rtl) + runs
+        runs = _w_run(label, True, size, color, rtl=eff_rtl) + runs
     if not runs:
-        runs = _w_run("", bold, size, color, rtl=rtl)
+        runs = _w_run("", bold, size, color, rtl=eff_rtl)
     return (
         f"<w:p><w:pPr>{pstyle}{keep}{border}{bidi}"
         f"<w:spacing w:after='{after}' w:line='300' w:lineRule='auto'/>{ind}{jc}</w:pPr>"

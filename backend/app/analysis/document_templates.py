@@ -659,22 +659,26 @@ def _infer_widths(head: list[str], rows: list[list[str]]) -> list[int]:
 
 
 def _blocks_have_arabic(blocks: list[dict], context: str) -> bool:
-    arabic_re = re.compile(r"[\u0590-\u05ff\u0600-\u06ff]")
-    if arabic_re.search(context or ""):
-        return True
+    """True only when the document's own structural text (title/headings/paragraphs/table headers/context)
+    is predominantly RTL (Arabic/Hebrew), so an LTR report or form annex that merely quotes an Arabic
+    field label or statute name in a table cell never flips the whole page RTL."""
+    rtl_re = re.compile(r"[\u0590-\u05ff\u0600-\u06ff]")
+    latin_re = re.compile(r"[A-Za-z\u00C0-\u024F]")
+    parts: list[str] = [context or ""]
     for blk in blocks:
-        if arabic_re.search(str(blk.get("text") or "")):
-            return True
-        for it in blk.get("items") or []:
-            if arabic_re.search(str(it)):
-                return True
-        for h in blk.get("head") or []:
-            if arabic_re.search(str(h)):
-                return True
-        for row in blk.get("rows") or []:
-            if any(arabic_re.search(str(c)) for c in row):
-                return True
-    return False
+        kind = blk.get("type")
+        if kind in ("title", "heading", "subheading", "paragraph"):
+            parts.append(str(blk.get("text") or ""))
+        elif kind == "list":
+            parts.extend(str(it) for it in (blk.get("items") or []))
+        elif kind == "table":
+            parts.extend(str(h) for h in (blk.get("head") or []))
+    joined = " ".join(parts)
+    rtl_n = len(rtl_re.findall(joined))
+    if rtl_n == 0:
+        return False
+    latin_n = len(latin_re.findall(joined))
+    return rtl_n > latin_n
 
 
 def build_docx(

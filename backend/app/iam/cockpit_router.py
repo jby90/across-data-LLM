@@ -195,7 +195,7 @@ async def _kb_posture(session: AsyncSession) -> dict[str, Any]:
         else:
             usable_c = tr if tr > 0 else tr_denom
             clauses_by_cc[cc] = clauses_by_cc.get(cc, 0) + usable_c
-            foreign_clauses_by_cc[cc] = foreign_clauses_by_cc.get(cc, 0) + max(tr_denom, tr)
+            foreign_clauses_by_cc[cc] = foreign_clauses_by_cc.get(cc, 0) + usable_c
             translated_by_cc[cc] = translated_by_cc.get(cc, 0) + tr
             approved_tr_by_cc[cc] = approved_tr_by_cc.get(cc, 0) + ap
 

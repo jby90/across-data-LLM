@@ -180,7 +180,7 @@ _LTR_ATOM_AR = (
     r"|[A-Za-z\u00C0-\u024F][A-Za-z0-9\u00C0-\u024F._/\-+]*|\d+[A-Za-z\u00C0-\u024F][A-Za-z0-9\u00C0-\u024F._/\-+]*)"
 )
 _LTR_IN_AR_RE = re.compile(
-    rf"{_LTR_ATOM_AR}(?:[ \t]+(?:{_LTR_ATOM_AR}|\d+(?:[.,/-]\d+)*))*"
+    rf"{_LTR_ATOM_AR}(?:(?:,[ \t]+|[ \t]+)(?:{_LTR_ATOM_AR}|\d+(?:[.,/-]\d+)*))*"
 )
 
 def _is_cp932(ch: str) -> bool:
@@ -222,6 +222,12 @@ _JA_WORD_FIXES: tuple[tuple[str, str], ...] = (
     ("履行告知义务", "通知義務を履行する"),
     ("告知义务", "通知義務"),
     ("标准合同条款", "標準契約条項"),
+    ("本合同", "本契約"),
+    ("智能网联", "コネクテッド"),
+    ("智能網聯", "コネクテッド"),
+    ("智能網連", "コネクテッド"),
+    ("回传", "送信"),
+    ("回伝", "送信"),
     ("端到端加密", "エンドツーエンド暗号化"),
     ("加密措施", "暗号化措置"),
     ("重要信息", "重要情報"),
@@ -460,7 +466,7 @@ def _sanitize_japanese_text(s: str, fallback: str) -> str:
         bad_span: tuple[int, int] | None = None
         for m in _PURE_HAN_CLAUSE_RE.finditer(s):
             tok = m.group(0)
-            if tok.endswith(_JA_EXEMPT_KANJI_SUFFIXES) and len(tok) <= 20:
+            if (tok.endswith(_JA_EXEMPT_KANJI_SUFFIXES) or (tok.endswith("第") and tok[:-1].endswith(_JA_EXEMPT_KANJI_SUFFIXES))) and len(tok) <= 21:
                 continue
             win = _ja_clause_window(s, m.start(), m.end())
             if not _JA_KANA_RE.search(win) or len(tok) >= 10:
@@ -493,7 +499,7 @@ def has_untranslated_chinese_leak(text: str, lang: str) -> list[str]:
                     leaks.append(ch)
         for m in _PURE_HAN_CLAUSE_RE.finditer(text):
             tok = m.group(0)
-            if tok.endswith(_JA_EXEMPT_KANJI_SUFFIXES) and len(tok) <= 20:
+            if (tok.endswith(_JA_EXEMPT_KANJI_SUFFIXES) or (tok.endswith("第") and tok[:-1].endswith(_JA_EXEMPT_KANJI_SUFFIXES))) and len(tok) <= 21:
                 continue
             win = _ja_clause_window(text, m.start(), m.end())
             if not _JA_KANA_RE.search(win) or len(tok) >= 10:
@@ -1025,13 +1031,21 @@ async def build_multilingual_doc_blocks(
         meta_tr = translated_slots[n_core + n_cite :]
         for idx_c, txt_c in zip(foreign_cite_indices, cite_tr, strict=False):
             tr_cite_map[idx_c] = txt_c
-        if len(meta_tr) == 2:
-            if comp_raw and meta_tr[0].strip():
-                cand_comp = clean_and_gate_target_text(meta_tr[0], lang, fallback=comp_tr)
+        core_lookup = {
+            src_s.strip(): tr_s.strip()
+            for src_s, tr_s in zip(core_slots, core_tr, strict=False)
+            if src_s.strip() and tr_s.strip()
+        }
+        if comp_raw:
+            preferred_comp = core_lookup.get(comp_raw) or (meta_tr[0] if len(meta_tr) == 2 else "")
+            if preferred_comp.strip():
+                cand_comp = clean_and_gate_target_text(preferred_comp, lang, fallback=comp_tr)
                 if cand_comp.strip().lower() not in _bare_corps:
                     comp_tr = cand_comp
-            if scn_raw and meta_tr[1].strip():
-                scn_tr = clean_and_gate_target_text(meta_tr[1], lang, fallback=scn_tr)
+        if scn_raw:
+            preferred_scn = core_lookup.get(scn_raw) or (meta_tr[1] if len(meta_tr) == 2 else "")
+            if preferred_scn.strip():
+                scn_tr = clean_and_gate_target_text(preferred_scn, lang, fallback=scn_tr)
         out_core = _apply_multilingual_slots(core_zh_blocks, core_tr, lang)
     else:
         det_slots: list[str] = []
