@@ -79,3 +79,138 @@ test('French lowercase numbered items stay separate while inline French number-u
   const frUnit = 'Véhicule articulé à trois\n(3) essieux : 11 tonnes.'
   assert.equal(reflow(frUnit), 'Véhicule articulé à trois (3) essieux : 11 tonnes.')
 })
+
+test('right-paren letter items a)/b)/c) align with （a）/（b）/（c） across EU/SG/VN/TR statutes', () => {
+  const orig = [
+    'The data subject has the right to obtain confirmation of:',
+    'a) the purposes of processing;',
+    'b) the categories of personal data concerned;',
+    'c) the recipients to whom personal data have been disclosed.',
+  ].join('\n')
+  const zh = [
+    '导语说明',
+    '数据主体有权获知以下确认信息：',
+    '（a）处理目的；',
+    '（b）相关个人数据的类别；',
+    '（c）已向其披露个人数据的接收方。',
+  ].join('\n')
+  const pairs = alignBilingualParagraphs(orig, zh)
+  const rowA = pairs.find(([l]) => l.startsWith('a)'))
+  const rowB = pairs.find(([l]) => l.startsWith('b)'))
+  const rowC = pairs.find(([l]) => l.startsWith('c)'))
+  assert.ok(rowA && rowA[1].startsWith('（a）'))
+  assert.ok(rowB && rowB[1].startsWith('（b）'))
+  assert.ok(rowC && rowC[1].startsWith('（c）'))
+})
+
+test('monotone DP preserves (a)-(f) alignment even when cover lines create >20% index offset', () => {
+  const orig = [
+    'Authorised Version No. 032',
+    'Privacy and Data Protection Act 2014',
+    'No. 60 of 2014',
+    'Authorised Version incorporating amendments',
+    '10 February 2025',
+    'The Parliament of Victoria enacts:',
+    'Part 1—Preliminary',
+    '1 Purposes',
+    'The purposes of this Act are—',
+    '(a) responsible collection of personal information;',
+    '(b) remedies for interferences with privacy;',
+    '(c) protective data security regime;',
+    '(d) monitoring public sector data security;',
+  ].join('\n')
+  const zh = [
+    '授权版本第032号 《个人数据保护法》2014 维多利亚州议会制定：第1编——初步 1 目的 本法之目的为——',
+    '(a) 规定负责任地收集个人数据；',
+    '(b) 对干扰隐私的行为规定救济；',
+    '(c) 建立保护性数据安全制度；',
+    '(d) 建立监测公共部门数据安全的制度；',
+  ].join('\n')
+  const pairs = alignBilingualParagraphs(orig, zh)
+  for (const ch of ['a', 'b', 'c', 'd']) {
+    const row = pairs.find(([l]) => l.startsWith(`(${ch})`))
+    assert.ok(row && row[1].startsWith(`(${ch})`), `expected (${ch}) to stay aligned, got ${JSON.stringify(row)}`)
+  }
+})
+
+test('Korean circled subsections ①②③, numbered items 1./2., and date tags <修订2009。7。26。> stay aligned', () => {
+  const orig = [
+    '제48조의2(침해사고의 대응 등) ① 과학기술정보통신부장관은 업무를 수행한다.',
+    '1. 정보의 수집ㆍ전파',
+    '2. 예보ㆍ경보',
+    '② 다음 각 호의 자는 조치를 하여야 한다.<개정 2009. 7. 26., 2013. 3. 23.>',
+    '③ 장관은 지원을 요청할 수 있다.',
+  ].join('\n')
+  const zh = [
+    '第48条之2（侵害事故应对等）① 科学技术信息通信部长官执行业务。',
+    '1. 信息的收集与传播',
+    '2. 预报与警报',
+    '② 下列人员应采取措施。<修订2009。\n7。\n26。，2013。\n3。\n23。> ③ 长官可请求支援。',
+  ].join('\n')
+  const pairs = alignBilingualParagraphs(orig, zh)
+  const r1 = pairs.find(([l]) => l.startsWith('1.'))
+  const r2 = pairs.find(([l]) => l.startsWith('2.'))
+  const sub2 = pairs.find(([l]) => l.startsWith('②'))
+  const sub3 = pairs.find(([l]) => l.startsWith('③'))
+  assert.ok(r1 && r1[1].startsWith('1.'))
+  assert.ok(r2 && r2[1].startsWith('2.'))
+  assert.ok(sub2 && sub2[1].startsWith('②'))
+  assert.ok(sub3 && sub3[1].startsWith('③'))
+})
+
+test('German bare item stubs (1./a)/§), trailing Chinese numbers, and cross-ref guard align 1-to-1', () => {
+  const orig = [
+    '(5) Alle Einrichtungen gelten nicht für',
+    '1.',
+    'Parkleuchten,',
+    '2.',
+    'Fahrtrichtungsanzeiger,',
+    '3.',
+    'Leuchtzeichen nach',
+    '§ 16 Absatz 1 der StVO.',
+  ].join('\n')
+  const zh = [
+    '（5）所有装置不适用于1。',
+    '驻车灯，2。',
+    '转向指示器，3。',
+    '依《道路交通条例》第16条第1款的灯光信号。',
+  ].join('\n')
+  const pairs = alignBilingualParagraphs(orig, zh)
+  const n1 = pairs.find(([l]) => l.startsWith('1.'))
+  const n2 = pairs.find(([l]) => l.startsWith('2.'))
+  const n3 = pairs.find(([l]) => l.startsWith('3.'))
+  assert.ok(n1 && n1[1].startsWith('1.'))
+  assert.ok(n2 && n2[1].startsWith('2.'))
+  assert.ok(n3 && n3[1].startsWith('3.'))
+  assert.ok(!pairs.some(([l]) => l.trim() === '1.' || l.trim().startsWith('§ 16')))
+})
+
+test('Polish 1)/2) align with Chinese 1）/（1）, Bengali (ক)/(খ) with （a）/（b）, and SG amending verb guard prevents heading shift', () => {
+  const plOrig = 'Art. 25c. Rozstrzygnięcie:\n1) wydaje się po opinii;\n2) podlega ogłoszeniu.'
+  const plZh = '第25条 决定：\n1）征求意见后作出；\n2）予以公布。'
+  const plPairs = alignBilingualParagraphs(plOrig, plZh)
+  assert.ok(plPairs.find(([l]) => l.startsWith('1)'))?.[1].startsWith('1）'))
+  assert.ok(plPairs.find(([l]) => l.startsWith('2)'))?.[1].startsWith('2）'))
+
+  const bnOrig = '(১) মূল ধারা। (২) যদি উহা- (ক) প্রেরকের পক্ষে পাঠানো হয়; (খ) স্বয়ংক্রিয়ভাবে প্রেরিত হয়।'
+  const bnZh = '（১）主款。（২）如该记录——\n（a）由经授权代表发件人发送；\n（b）由自动方式发送。'
+  const bnPairs = alignBilingualParagraphs(bnOrig, bnZh)
+  assert.ok(bnPairs.find(([l]) => l.startsWith('(ক)'))?.[1].startsWith('（a）'))
+  assert.ok(bnPairs.find(([l]) => l.startsWith('(খ)'))?.[1].startsWith('（b）'))
+
+  const sgOrig = [
+    '38. Section 135 of the principal Act is amended by deleting subsection (1) and substituting the following:',
+    '“(1) A relevant authorised officer may compound any offence.',
+    '(2) On payment of the sum, no further proceedings shall be taken.',
+  ].join('\n')
+  const sgZh = [
+    '第135条的修订',
+    '38. 主体法第135条经删除第1款并代以下列内容，予以修订：',
+    '“（1）相关授权人员可对任何犯罪进行和解。',
+    '（2）缴纳款项后，不再采取进一步程序。',
+  ].join('\n')
+  const sgPairs = alignBilingualParagraphs(sgOrig, sgZh, 'Amendment of section 135')
+  assert.ok(sgPairs[0][0].startsWith('38.') && sgPairs[0][1].includes('38.'))
+  assert.ok(sgPairs.find(([l]) => l.startsWith('“(1)'))?.[1].startsWith('“（1）'))
+  assert.ok(sgPairs.find(([l]) => l.startsWith('(2)'))?.[1].startsWith('（2）'))
+})

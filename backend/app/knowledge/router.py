@@ -3308,7 +3308,7 @@ async def get_user_regulation_detail(
     )
     clauses_out, total = [], 0
     if latest:
-        from app.ingestion.display_text import for_reading
+        from app.ingestion.display_text import for_reading, for_reading_pair
         from app.ingestion.intake_scope import note_for as scope_note_for
         from app.ingestion.safety import held_citation_ids
         from app.knowledge.library_view import qualified_translation_ids, usable_unit_list
@@ -3423,7 +3423,9 @@ async def get_user_regulation_detail(
             done = [tr for _, tr in parts if tr]
             has_ambiguous = any(len(by_clause.get(c.id, [])) > 1 for c in unit.rows)
             is_zh_unit = str(head.language or doc.language or "").lower().startswith("zh")
+            raw_orig = joined([c.original_text for c in unit.rows])
             if is_zh_unit and not done:
+                orig_display = for_reading(raw_orig)
                 zh = None
                 state = (
                     "approved"
@@ -3432,25 +3434,26 @@ async def get_user_regulation_detail(
                     else "native_zh"
                 )
             elif not done and has_ambiguous:
+                orig_display = for_reading(raw_orig, is_translation=False)
                 zh, state = None, "ambiguous_current"
             elif not done:
+                orig_display = for_reading(raw_orig, is_translation=False)
                 zh, state = None, "not_translated"
             else:
-                # 一条由几段组成：每段用自己的中文；纯编号段保留原编号
-                zh = for_reading(
-                    joined(
-                        [
-                            tr.translated_text
-                            if tr
-                            else (
-                                c.original_text.strip()
-                                if is_numeric_only(c.original_text)
-                                else "〔此段暂无中文〕"
-                            )
-                            for c, tr in parts
-                        ]
-                    )
+                # 一条由几段组成：每段用自己的中文；纯编号段保留原编号；双边对称清洗避免单侧误截
+                raw_zh = joined(
+                    [
+                        tr.translated_text
+                        if tr
+                        else (
+                            c.original_text.strip()
+                            if is_numeric_only(c.original_text)
+                            else "〔此段暂无中文〕"
+                        )
+                        for c, tr in parts
+                    ]
                 )
+                orig_display, zh = for_reading_pair(raw_orig, raw_zh)
                 states = {tr.review_status for tr in done}
                 state = (
                     "approved"
@@ -3473,7 +3476,7 @@ async def get_user_regulation_detail(
                     clause_number=head.clause_number,
                     heading=head.heading,
                     section_path=head.section_path,
-                    original_text=for_reading(joined([c.original_text for c in unit.rows])),
+                    original_text=orig_display,
                     translated_text=zh,
                     translation_status=state,
                     status_badge=_status_badge(state)[1],

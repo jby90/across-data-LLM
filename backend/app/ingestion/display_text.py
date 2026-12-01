@@ -15,7 +15,16 @@ from __future__ import annotations
 import re
 
 _CONTENTS = re.compile(
-    r"^\s*(?:(الفهرس|فهرس|المحتويات|المحتوى|محتويات|sommaire|table des mati[eè]res|contents|table of contents|目\s*录)\s*$|目\s*录\s+\d{1,2}\s+\S+)",
+    r"^\s*(?:(الفهرس|فهرس|المحتويات|المحتوى|محتويات|sommaire|table des mati[eè]res|table des dispositions|"
+    r"contents|table of contents|table of provisions|inhaltsverzeichnis|inhoudsopgave|[íi]ndice|spis tre[śs]ci|содержание|"
+    r"目\s*录|目\s*次)\s*$|目\s*录\s+\d{1,2}\s+\S+)",
+    re.IGNORECASE,
+)
+# 正文小节标题“Contents”（如加拿大《电信法》“Contents / (2) An undertaking (a) must...”）：后紧跟法条编号或正文句子，绝非公报目录
+_STATUTORY_AFTER_CONTENTS = re.compile(
+    r"^\s*(?:[（(](?:\d{1,2}[A-Za-z]?|[a-zA-Z])[)）](?:\s|$)|"
+    r"(?:Section|Article|Art\.|Sec\.|Sub-?section)\s+\d|"
+    r".*\b(?:shall|must|may\s+not|is\s+guilty|undertaking|contravenes?|applies\s+to)\b.*[.。;；]\s*$)",
     re.IGNORECASE,
 )
 # 页眉：短、带数字（期号、页码）、不像一句话
@@ -60,6 +69,10 @@ def cut_at_contents(text: str) -> str:
     lines = text.split("\n")
     for i, line in enumerate(lines):
         if i and _CONTENTS.match(line):
+            # 防止把法规正文中题为“Contents”（如“承诺书的内容”）的小节标题误判为目录而截断后续法条
+            after_nonempty = [x.strip() for x in lines[i + 1 : i + 10] if x.strip()]
+            if after_nonempty and any(_STATUTORY_AFTER_CONTENTS.match(x) for x in after_nonempty[:3]):
+                continue
             kept = lines[:i]
             while kept and (len(kept[-1].strip()) <= 3 or _PAGE_HEADER.match(kept[-1].strip())):
                 kept.pop()
@@ -76,15 +89,24 @@ def cut_at_contents(text: str) -> str:
 
 
 _CTRL_PUA = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ue000-\uf8ff]")
+_CJK = re.compile(r"[一-鿿]")
+_KANA = re.compile(r"[\u3040-\u30ff]")
+_COMPACT_SCRIPT = re.compile(r"[\u3040-\u30ff\uac00-\ud7af]")
 
 
-def for_reading(text: str | None) -> str:
+def for_reading(
+    text: str | None,
+    *,
+    is_translation: bool | None = None,
+    strip_contents: bool = True,
+) -> str:
     if not text:
         return text or ""
     from app.ingestion.noise import clean_text, clean_translation
 
     text = _CTRL_PUA.sub("", text.replace("\ufffd", ""))
-    text = cut_at_contents(text)
+    if strip_contents:
+        text = cut_at_contents(text)
     raw_lines = text.split("\n")
     lines: list[str] = []
     for line in raw_lines:
@@ -94,8 +116,52 @@ def for_reading(text: str | None) -> str:
         lines.append(line)
     text = "\n".join(lines).strip("\n") or text
     # 网页导航、下载链接、地址电话、下一章标题；中文译文另去句中的公报页眉和阿拉伯文残片（见 noise）
-    cleaned = clean_translation(text) if _CJK.search(text[:200]) else clean_text(text)
+    # 日文原文含汉字和假名，绝不可误判为中文译文！
+    if is_translation is None:
+        use_tr = bool(_CJK.search(text[:400])) and not bool(_KANA.search(text[:400]))
+    else:
+        use_tr = is_translation
+    cleaned = clean_translation(text) if use_tr else clean_text(text)
     return _CTRL_PUA.sub("", cleaned)
 
 
-_CJK = re.compile(r"[一-鿿]")
+def _ratio_band_distance(ratio: float, low: float, high: float) -> float:
+    if low <= ratio <= high:
+        return 0.0
+    if ratio < low:
+        return (low - ratio) / max(low, 1e-6)
+    return (ratio - high) / max(high, 1e-6)
+
+
+def for_reading_pair(original: str | None, translated: str | None) -> tuple[str, str]:
+    """Symmetric bilingual reader cleaning: guarantees one-sided TOC truncation can never
+    amputate only one side of a balanced bilingual pair while keeping genuine one-sided
+    gazette TOC stripping intact."""
+    orig_raw = original or ""
+    zh_raw = translated or ""
+    if not orig_raw or not zh_raw:
+        return (
+            for_reading(orig_raw, is_translation=False),
+            for_reading(zh_raw, is_translation=True) if zh_raw else "",
+        )
+    o_nocut = for_reading(orig_raw, is_translation=False, strip_contents=False)
+    z_nocut = for_reading(zh_raw, is_translation=True, strip_contents=False)
+    o_cut = for_reading(orig_raw, is_translation=False, strip_contents=True)
+    z_cut = for_reading(zh_raw, is_translation=True, strip_contents=True)
+
+    drop_o = (len(o_nocut) - len(o_cut)) / max(1, len(o_nocut))
+    drop_z = (len(z_nocut) - len(z_cut)) / max(1, len(z_nocut))
+
+    # 两侧均触发裁切或均未触发裁切：直接采纳
+    if (drop_o > 0.03 and drop_z > 0.03) or (drop_o <= 0.03 and drop_z <= 0.03):
+        return o_cut, z_cut
+
+    # 仅单侧大幅裁切（>= 15%）：仅当裁切使译文/原文长度比严格更接近健康区间时保留，否则双边同保留防失衡
+    if abs(drop_o - drop_z) >= 0.15:
+        is_compact = bool(_COMPACT_SCRIPT.search(o_nocut[:600]))
+        low, high = (0.45, 1.35) if is_compact else (0.18, 1.15)
+        r_nocut = len(z_nocut) / max(1, len(o_nocut))
+        r_cut = len(z_cut) / max(1, len(o_cut))
+        if _ratio_band_distance(r_cut, low, high) >= _ratio_band_distance(r_nocut, low, high):
+            return o_nocut, z_nocut
+    return o_cut, z_cut

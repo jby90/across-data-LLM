@@ -27,6 +27,10 @@ _NAV_TOKENS = re.compile(
     r"第\s*\d+\s*页\s*[，,/]?\s*共\s*\d+\s*页|第\s*\d+\s*页\s*of\s*\d+|\bPage\s+\d+\s+of\s+\d+\b|"
     r"\bPagina\s+\d+\s+van\s+\d+(?:\s+\d{2}-\d{2}-\d{4}\s+Copyright\s+Belgisch\s+Staatsblad)?\b|"
     r"\b0?\d-\d{2}-\d{4}\s+(?:Copyright\s+Belgisch\s+Staatsblad|比利时国家公报版权所有)|"
+    r"议会服务秘书处\s*(?:最近一次修订载于《联邦官方公报》\s*\d{2}-\d{2}-\d{4}\s*)?(?:\d{1,4}\s+de\s+\d{1,4})?|"
+    r"(?:最近一次修订|新条例)载于《联邦官方公报》\s*\d{2}-\d{2}-\d{4}(?:\s*\d{1,4}\s+de\s+\d{1,4})?|"
+    r"(?:在\s*LiDO\s*中显示关系|创建永久链接|显示(?:立法|法规)?技术信息[….\s]*|打印该(?:规章|法规)(?:组成)?部分|保存该(?:规章|法规)(?:组成)?部分)\s*|"
+    r"(?:^|\s)(?:Go\s+){4,}Go\b|"
     r"【\s*字体[:：]?\s*大\s*中\s*小\s*】|【\s*打印\s*】|【\s*关闭\s*】",
     re.IGNORECASE,
 )
@@ -84,13 +88,14 @@ _ADDRESS = re.compile(r"大道|大街|大楼|街\s*\d|路\s*\d|\d+\s*号楼|层\
 
 _FR_ORD = r"(?:[\dIVXLC]+[a-z]?|1er|1[eè]re|Ier|IIe|premier|premi[eè]re|deuxi[eè]me|troisi[eè]me|quatri[eè]me|cinqui[eè]me|sixi[eè]me|septi[eè]me|huiti[eè]me|neuvi[eè]me|dixi[eè]me|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|pr[ée]liminaire|unique|primero|primera|segundo|segunda|tercero|tercera|cuarto|cuarta|quinto|quinta|primo|prima|secondo|seconda|terzo|terza|sexto|sexta|s[ée]ptimo|s[ée]ptima|octavo|octava|noveno|novena|d[ée]cimo|d[ée]cima|eerste|tweede|derde|vierde|birinci|ikinci|[üu][çc][üu]nc[üu]|pierwszy|drugi|trzeci)"
 _HEADING = re.compile(
-    r"^[\s\u200e\u200f\ufeff]*[（(]?\s*(第\s*[一二三四五六七八九十百零\dIVXLC]+[a-zA-Z]?\s*(章|编|篇|部分|节|小节|分编|卷)|第\s*[一二三四五六七八九十]+\s*[：:]|序编(?:\s+\S.*)?$|"
+    r"^[\s\u200e\u200f\ufeff]*[（(]?\s*(第\s*[一二三四五六七八九十百零\dIVXLC]+(?:\.\d+)?[a-zA-Z]?\s*(章|编|編|篇|部分|节|節|小节|分编|卷)|第\s*[一二三四五六七八九十]+\s*[：:]|序编(?:\s+\S.*)?$|"
+    r"\d{1,2}\s*章(?:\s+[^。；！？\n]{1,40})?$|"
     r"제\s*\d+(?:조의\d+)?\s*(?:장|절|편|관)(?:\s+\S.*|\s*$)|"
     r"(chapitre|chapter|titre|title|part|partie|livre|kapitel|teil|abschnitt|unterabschnitt|paragraphe|paragraaf|sous-section|subdivision|division|"
     r"hoofdstuk|hoofstuk|afdeling|onderafdeling|titel|boek|deel|cap[íi]tulo|t[íi]tulo|secci[óo]n|se[çc][ãa]o|sezione|capo|libro|parte|"
     r"rozdzia[łl]|dzia[łl]|oddzia[łl]|b[öo]l[üu]m|k[ıi]s[ıi]m|bab|bagian|chương|chuong|mục|muc|phần|phan|rule|глава|раздел|подраздел|часть)\s+"
     + _FR_ORD
-    + r"\.?(\b|(?=\s|$|[:.\-–—]))(?:\s*\([*\d]+\))?(?!\s*\()|"
+    + r"(?:\.\d+)?\.?(\b|(?=\s|$|[:.\-–—]))(?:\s*\([*\d]+\))?(?!\s*\()|"
     r"a\s+f\s+d\s+e\s+l\s+i\s+n\s+g\s+\d+\s*$|"
     r"disposici[óo]n(?:es)?\s+(?:adicional(?:es)?|transitoria(?:s)?|final(?:es)?|derogatoria(?:s)?|complementaria(?:s)?)\b.*$|"
     r"rule\s*$|"
@@ -291,7 +296,9 @@ def structure(text: str) -> str:
     out = _LAYOUT_JUNK.sub("", out)
     out = _STAMP.sub("", out)
     out = _STRAY_CODE.sub(" ", out)
-    out = _TAIL_CHAPTER.sub("", out)
+    m_tc = _TAIL_CHAPTER.search(out)
+    if m_tc and not _TAIL_CHAPTER_CLAUSE_VERB.search(m_tc.group(0)):
+        out = out[: m_tc.start()]
     out = _TAIL_ITEM_HEAD.sub("", out)
     out = re.sub(r"[ \t]+\n", "\n", out).strip()
     return out if len(out) >= 10 else text
@@ -302,8 +309,13 @@ def structure(text: str) -> str:
 _LAYOUT_JUNK = re.compile(r"(?m)^[ \t]*[-–—L-Z][ \t]*\n|\n[ \t]*[-–—L-Z][ \t]*$|[ \t]*\^[ \t]*")
 _STAMP = re.compile(r"公共机构印刷事务埃米尔副本[^。\n]{0,20}。?|埃米尔(印刷|副本)[^。\n]{0,12}")
 _STRAY_CODE = re.compile(r"(?<=[一-鿿）)])\s*\bZ[A-Z]\s?\d{1,3}\b\s*")
-_TAIL_CHAPTER = re.compile(r"(?<=[。；\n])\s*第[一二三四五六七八九十百]+\s*章[^。；\n]{0,40}\s*$")
+_TAIL_CHAPTER = re.compile(
+    r"(?<=[。；\n\]>〉])\s*(?:(?:第\s*[一二三四五六七八九十百\dIVXLC]+(?:\.\d+)?\s*(?:部分|编|章|节|小节)|\d{1,2}\s*章)"
+    r"(?:\s+[^。；！？\n]{1,60})?)+$"
+)
+_TAIL_CHAPTER_CLAUSE_VERB = re.compile(r"应当|不得|可以|必须|违反|依照|依据|适用于|予以处罚")
 _TAIL_ITEM_HEAD = re.compile(r"\n[ \t]*第[一二三四五六七八九十]+[，,][^。；\n]{2,30}。?\s*$")
+_GO_SPAM_LINES = re.compile(r"(?m)(?:^[ \t]*Go[ \t]*\n){3,}", re.IGNORECASE)
 
 
 _MARGIN_UNIT_GUARD = (
@@ -345,6 +357,7 @@ def clean_text(text: str | None) -> str:
             text,
         )
     text = "\n".join(ln for ln in text.split("\n") if not (_GAZETTE_DATELINE.match(ln) or _AR_GAZETTE_LINE.match(ln) or _PAGE_NO_LINE.match(ln) or _FORM_RESIDUE.match(ln)))
+    text = _GO_SPAM_LINES.sub("", text)
     out = _NAV_TOKENS.sub("", text)
     out = re.sub(r"(?m)(?<=\S)[ \t]+\.\.\.[ \t]*$", "", out)
     out = re.sub(

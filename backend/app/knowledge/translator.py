@@ -65,7 +65,9 @@ _META_POLLUTION_RE = re.compile(
     r"|_*CYSH_[A-Za-z0-9_]*"
     r"|无法执行(?:该)?翻译|无法完成(?:该)?翻译|待翻译原文仅包含|不含任何可翻译|没有可据以(?:逐句)?忠实翻译"
     r"|原文仅含(?:分隔线|装饰性|页码|标点)|无可翻译的?(?:法律)?正文|〔此段暂无中文〕"
-    r"|抱歉[，,]?\s*我?无法(?:对上述|为您)?|请提供完整的?(?:待翻译)?(?:法条)?原文|以下是(?:该|上述)?(?:法条|条款)?的?中文译文\s*[:：]"
+    r"|抱歉[，,]?\s*(?:我|您提供的)?(?:无法|待翻译原文仅为)|请提供完整的?(?:待翻译|阿拉伯语|外文)?(?:法律)?(?:法条|条款)?(?:原文|上下文)"
+    r"|无法进行逐句翻译|无法构成可翻译的?(?:法律)?条款|该词[“\"][^”\"]{1,30}[”\"]在.{0,15}法律文本中通常表示"
+    r"|以下是(?:该|上述)?(?:法条|条款)?的?中文译文\s*[:：]"
     r"|原文此处疑似缺失|版面行号|此处版面行|原文所引用的相关法规编号标记为|受保护的数字或金额|（受保护内容）|\(受保护内容\)"
     r"|translate-v\d+|作为\s*AI\s*(?:语言)?模型",
     re.IGNORECASE,
@@ -580,6 +582,22 @@ def _has_repetition_loop(text: str, min_unit: int = 24, min_repeats: int = 5) ->
                 unit = s[tail[0] : tail[0] + period]
                 if all(s[p : p + period] == unit for p in tail[1:]):
                     return True
+    # 同时拦截模型单调递增计数死循环（如“第（12）款，第（13）款……第（812）款”连续 25 项以上无正文递增；
+    # 阈值设为 25 避免误杀宪法过渡条款对连续十余条的合法列举）
+    seq_matches = list(re.finditer(r"第\s*[（(]?(\d{1,4})[)）]?\s*[条款项目段]", s))
+    if len(seq_matches) >= 25:
+        run = 1
+        for k in range(1, len(seq_matches)):
+            prev_m, cur_m = seq_matches[k - 1], seq_matches[k]
+            if (
+                int(cur_m.group(1)) == int(prev_m.group(1)) + 1
+                and cur_m.start() - prev_m.end() <= 8
+            ):
+                run += 1
+                if run >= 25:
+                    return True
+            else:
+                run = 1
     return False
 
 
