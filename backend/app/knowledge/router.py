@@ -3440,7 +3440,9 @@ async def get_user_regulation_detail(
                 orig_display = for_reading(raw_orig, is_translation=False)
                 zh, state = None, "not_translated"
             else:
-                # 一条由几段组成：每段用自己的中文；纯编号段保留原编号；双边对称清洗避免单侧误截
+                # 一条由几段组成：每段用自己的中文；原文空白的子行不拼接占位译文，避免向正文尾端注入幽灵行；双边对称清洗避免单侧误截
+                nonempty_parts = [(c, tr) for c, tr in parts if (c.original_text or "").strip()]
+                zh_parts = nonempty_parts or parts
                 raw_zh = joined(
                     [
                         tr.translated_text
@@ -3450,7 +3452,7 @@ async def get_user_regulation_detail(
                             if is_numeric_only(c.original_text)
                             else "〔此段暂无中文〕"
                         )
-                        for c, tr in parts
+                        for c, tr in zh_parts
                     ]
                 )
                 orig_display, zh = for_reading_pair(raw_orig, raw_zh)

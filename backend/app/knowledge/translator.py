@@ -65,7 +65,7 @@ _META_POLLUTION_RE = re.compile(
     r"|_*CYSH_[A-Za-z0-9_]*"
     r"|无法执行(?:该)?翻译|无法完成(?:该)?翻译|待翻译原文仅包含|不含任何可翻译|没有可据以(?:逐句)?忠实翻译"
     r"|原文仅含(?:分隔线|装饰性|页码|标点)|无可翻译的?(?:法律)?正文|〔此段暂无中文〕"
-    r"|抱歉[，,]?\s*(?:我|您提供的)?(?:无法|待翻译原文仅为)|请提供完整的?(?:待翻译|阿拉伯语|外文)?(?:法律)?(?:法条|条款)?(?:原文|上下文)"
+    r"|抱歉[，,]?\s*(?:我|您提供的)?(?:无法|待翻译原文仅为)|请提供(?:完整的?|需要翻译的?|待翻译的?)(?:待翻译|阿拉伯语|孟加拉语|外文|[^。\n]{0,12})?(?:法律)?(?:法条|条款)?(?:原文|上下文)"
     r"|无法进行逐句翻译|无法构成可翻译的?(?:法律)?条款|该词[“\"][^”\"]{1,30}[”\"]在.{0,15}法律文本中通常表示"
     r"|以下是(?:该|上述)?(?:法条|条款)?的?中文译文\s*[:：]"
     r"|原文此处疑似缺失|版面行号|此处版面行|原文所引用的相关法规编号标记为|受保护的数字或金额|（受保护内容）|\(受保护内容\)"
@@ -236,7 +236,9 @@ def _protect_numeric_literals(text: str) -> tuple[str, dict[str, str]]:
         r"(?<![\d/.\-])(?:"
         r"[1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?|"
         r"[1-9]\d{0,2}(?:\.\d{3}){2,}(?:,\d+)?|"
-        r"\d+,\d{1,2}(?=\s*(?:%|percent|per\s*cent|pour\s*cent|pourcent|prozent|procent|per\s*cento|percento|por\s*ciento|por\s*cento|persen|°|[kK]\b|kg\b|g\b|mg\b|m\b|cm\b|mm\b|km\b|l\b|ml\b))|"
+        r"(?:19|20)\d{2}/\d{1,5}(?:/[A-Z]{2,4})?|\d{1,5}/(?:19|20)\d{2}(?:/[A-Z]{2,4})?|"
+        r"(?:19|20)\d{2}-(?:1[3-9]|[2-9]\d)-\d{1,3}|"
+        r"\d{1,4},\d{1,2}(?!\d|,\d)|"
         r"(?<=(?:yüzde|Yüzde|YÜZDE)\s)\d+,\d{1,2}"
         r")(?![\d/.\-])",
         re.IGNORECASE,
@@ -265,13 +267,18 @@ def restore_markers(content: str, tokens: dict[str, str]) -> str:
 def _protect_explicit_dates(text: str) -> tuple[str, dict[str, str]]:
     """Format only fully explicit, valid day/month/year dates, without model guessing."""
     mapping = {}
-    month_words = "|".join(sorted(MONTHS, key=len, reverse=True))
+    extra_months = {
+        "jan": 1, "feb": 2, "mar": 3, "apr": 4, "ebrill": 4, "jun": 6,
+        "jul": 7, "aug": 8, "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12,
+    }
+    all_months = {**MONTHS, **extra_months}
+    month_words = "|".join(sorted(all_months, key=len, reverse=True))
 
     def replace(match):
         day, month, year = match.group("day", "month", "year")
         m_key = month.casefold().replace("i\u0307", "i").replace("ı", "i")
         try:
-            value = date(int(year), int(month) if m_key.isdigit() else MONTHS[m_key], int(day))
+            value = date(int(year), int(month) if m_key.isdigit() else all_months[m_key], int(day))
         except (KeyError, ValueError):
             return match.group()
         number, letters = len(mapping), ""
@@ -286,9 +293,11 @@ def _protect_explicit_dates(text: str) -> tuple[str, dict[str, str]]:
 
     for pattern in (
         rf"(?<![\d.])(?P<day>\d{{1,2}})(?:st|nd|rd|th|er|º|°|\.)?(?:\s+(?:day\s+of|de|del))?\s+(?P<month>{month_words})(?:\s+(?:de|del|tahun|سنة|لسنة|عام))?\s*[,،]?\s*(?P<year>\d{{4}})(?!\d)",
-        rf"(?P<month>{month_words})\s+(?P<day>\d{{1,2}}),?\s+(?P<year>\d{{4}})(?!\d)",
+        rf"\b(?P<month>{month_words})\s+(?P<day>\d{{1,2}})(?:,|\s+de)?\s+(?P<year>\d{{4}})(?!\d)",
         r"(?<!\d)(?P<year>\d{4})\s*년\s*(?P<month>\d{1,2})\s*월\s*(?P<day>\d{1,2})\s*일",
         r"(?<!\d)(?:ngày\s*)?(?P<day>\d{1,2})\s*tháng\s*(?P<month>\d{1,2})\s*năm\s*(?P<year>\d{4})(?!\d)",
+        r"(?<!\d)(?P<year>(?:19|20)\d{2})\.\s*(?P<month>1[0-2]|0?[1-9])\.\s*(?P<day>[12]\d|3[01]|0?[1-9])\.(?!\d)",
+        r"(?<![vV\d./\-])(?P<day>[12]\d|3[01]|0?[1-9])([.\-])(?P<month>1[0-2]|0?[1-9])\2(?P<year>(?:18|19|20)\d{2})(?!\.\d)(?![\d/\-])",
     ):
         text = re.sub(pattern, replace, text, flags=re.IGNORECASE)
     return text, mapping
@@ -355,13 +364,13 @@ def _keep_date_together(cur: str, nxt: str) -> tuple[str, str]:
     dates and the per-chunk date check can see them. Returns (chunk text, words carried over)."""
     words = cur.split(" ")
     nxt_l = nxt.casefold().strip(",،.;")
-    if nxt_l in MONTHS and len(words) > 1 and re.fullmatch(r"\d{1,2}(?:st|nd|rd|th|er)?", words[-1]):
+    if nxt_l in MONTHS and len(words) > 1 and re.fullmatch(r"\d{1,2}(?:st|nd|rd|th|er|\.)?", words[-1]):
         return " ".join(words[:-1]), words[-1]
     if (
         re.fullmatch(r"\d{4}", nxt_l)
         and len(words) > 2
         and words[-1].casefold().strip(",،.;") in MONTHS
-        and re.fullmatch(r"\d{1,2}(?:st|nd|rd|th|er)?", words[-2])
+        and re.fullmatch(r"\d{1,2}(?:st|nd|rd|th|er|\.)?", words[-2])
     ):
         return " ".join(words[:-2]), " ".join(words[-2:])
     return cur, ""
@@ -394,10 +403,20 @@ def split_clause_into_chunks(
         if not too_big(para):
             atomic_segments.append(para)
             continue
-        for sent in _SENTENCE_SPLIT_RE.split(para):
-            s = sent.strip()
-            if not s:
-                continue
+        raw_sents = [s.strip() for s in _SENTENCE_SPLIT_RE.split(para) if s.strip()]
+        # 德文日期如 “27. April 2016” 的序数点会被句号切分拆成两半：若前句以 1~2 位数字加点结尾、下句以月份词开头，合回同句
+        merged_sents: list[str] = []
+        for s in raw_sents:
+            first_word = s.split(" ", 1)[0].casefold().strip(",،.;")
+            if (
+                merged_sents
+                and re.search(r"(?<!\d)\d{1,2}\.$", merged_sents[-1])
+                and first_word in MONTHS
+            ):
+                merged_sents[-1] = f"{merged_sents[-1]} {s}"
+            else:
+                merged_sents.append(s)
+        for s in merged_sents:
             if not too_big(s):
                 atomic_segments.append(s)
             else:
@@ -631,6 +650,18 @@ def verify_translation(
         issues.append("脱敏占位符丢失或未能安全还原，译文不完整")
     if _META_POLLUTION_RE.search(trans_clean):
         issues.append("译文混入模型拒答说明、行号凑字或未还原占位标记，严禁入库")
+    # 防年份误译为条号（如把 2018 / 2020 年法案或日期翻成 “第2018条”“第2020条”）及不可能月份日期（如 “2009年14月”“22年2026月”）
+    for m_yr in re.finditer(r"第\s*(19[5-9]\d|20[0-2]\d)\s*条", trans_clean):
+        yr = m_yr.group(1)
+        if not re.search(
+            rf"(?:Article|Art\.?|Section|Sec\.?|§|Pasal|มาตรา|Статья|Ст\.?|제)\s*{yr}\b",
+            orig_clean,
+            re.IGNORECASE,
+        ):
+            issues.append(f"疑似将年份误译为条号: {m_yr.group(0)}（原文并非第 {yr} 条）")
+            break
+    if re.search(r"(?:19\d\d|20\d\d)\s*年\s*(?:1[3-9]|[2-9]\d)\s*月|(?<!\d)\d{1,2}\s*年\s*(?:19[5-9]\d|20[0-2]\d)\s*月", trans_clean):
+        issues.append("译文存在年/月/日错位或无效月份，须按“YYYY年M月D日”规范重译")
     if _BIS_SOURCE_RE.search(orig_clean) and re.search(r"重复条|（重复）|\(重复\)", trans_clean):
         issues.append("条号后的 bis/مكرر 应规范译为“之二”，不得译为“重复”")
     # A numeric table cell must not gain invented prose just to meet the CJK gate.
@@ -801,6 +832,7 @@ def _build_translation_prompts(
     glossary_hits: list[dict],
     unmatched_terms: list[dict],
     retry_issues: list[str] | None = None,
+    protected_tokens: dict[str, str] | None = None,
 ) -> tuple[str, str]:
     """构造版本化系统提示词与用户提示词。"""
     sys_lines = [
@@ -834,12 +866,13 @@ def _build_translation_prompts(
         "不得把金额改写为万元/百万；百分比保留 %，日期月份和引用条号必须精确对应原文。",
         "7. __CYSH_PRIVATE_ 开头的占位符必须原样逐一保留，禁止翻译、改写或猜测其内容。",
         "8. __CYSH_LITERAL_ 是受保护的原文数字或金额，必须逐一原样输出，"
-        "保留它们在句子、引用及页眉/边栏中的对应位置，不得删除或猜测替代值。"
+        "保留它们在句子、引用及页眉/边栏中的对应位置，不得删除或猜测替代值；"
+        "凡标注为“4位公元年份”的占位符仅代表年份（如“2016年”“2019年”），即使原文因排版折行出现“المادة + 年份占位符”，也严禁写成“第…条”，须译作年份。"
         "原文页码、行号、档案编号和页眉页脚也必须保留。",
         "9. 目录的装饰性连续点线可用制表符替代，但目录项目及对应页码必须完整保留。"
         "Section 128(1)(a) 应明确译为第128条第(1)款第(a)项，不可遗漏条款层级名称。"
         "不要为提高中文占比添加原文没有的解释或法律结论。",
-        "10. 文字月份也应规范转为中文年月日格式，如 19 December 2022 应输出2022年12月19日。"
+        "10. 文字月份也应规范转为中文年月日格式，如 19 December 2022 应输出2022年12月19日；西语“Ley 7/1998, de 13 de abril”中“de 13 de abril”的 13 是日期（4月13日），严禁把日误写成月份（如“1998年13月”）。"
         "若年份和日是占位符，移动对应占位符到正确位置；月份仍须使用阿拉伯数字，不可留成七月等文字。",
         "11. __CYSH_DATE_ 是经程序核对的完整日期，必须原样保留，系统会还原为准确中文日期。",
         "12. 短表格单元：per number 仅译每个号码，Amount仅译金额，Fee仅译费用，"
@@ -901,9 +934,22 @@ def _build_translation_prompts(
         counts: dict[str, int] = {}
         for m in protected_markers:
             counts[m] = counts.get(m, 0) + 1
+        def _fmt_marker(m: str, n: int) -> str:
+            val = (protected_tokens or {}).get(m, "")
+            is_yr = bool(re.fullmatch(r"(?:18|19|20)\d{2}", val))
+            is_law_slash = bool(re.fullmatch(r"(?:(?:19|20)\d{2}/\d{1,5}(?:/[A-Z]{2,4})?|\d{1,5}/(?:19|20)\d{2}(?:/[A-Z]{2,4})?|(?:19|20)\d{2}-\d{2,3}-\d{1,3})", val))
+            tags: list[str] = []
+            if is_yr:
+                tags.append("4位公元年份，严禁译为“第…条”")
+            elif is_law_slash:
+                tags.append("法案/条例编号，严禁拆分译为“第…条”")
+            if n > 1:
+                tags.append(f"共 {n} 次")
+            return f"{m}（{'，'.join(tags)}）" if tags else m
+
         user_parts.append(
             "完整性清单：下列每个标记必须原样输出，次数与原文相同（未注次数的只输出一次，禁止省略或添加任何解释说明）：\n"
-            + "\n".join(m if n == 1 else f"{m}（共 {n} 次）" for m, n in counts.items())
+            + "\n".join(_fmt_marker(m, n) for m, n in counts.items())
         )
     if req_nums:
         user_parts.append(f"必须在译文中原样保留的数字/金额/百分比/条号: {', '.join(req_nums)}")
@@ -937,7 +983,14 @@ def unwrap_layout_lines(text: str) -> str:
     in the wrong place, and the date protection does not recognise a date split by a line end.
     A line is joined to the next only when it does not end a sentence and the next line does not
     start a list item or heading; blank lines are kept."""
-    lines = (text or "").split(chr(10))
+    # 先将跨行断裂的韩文修订日期尖括号标签（如 <개정 2015. 6.\n22.>）与连字符断裂日期（如 14-03\n-1951）接回单行
+    text = re.sub(
+        r"<(?:개정|신설|전문개정|삭제|본조신설)[^>]{1,600}>",
+        lambda m: re.sub(r"\s*\n\s*", " ", m.group(0)),
+        text or "",
+    )
+    text = re.sub(r"(\d{1,2}-\d{1,2})\s*\n\s*(-\d{4})", r"\1\2", text)
+    lines = text.split(chr(10))
     out: list[str] = []
     for line in lines:
         if (
@@ -982,7 +1035,12 @@ async def _call_llm_translate(
     safe_text, numeric_tokens = _protect_numeric_literals(safe_text)
     protected_tokens = private_tokens | date_tokens | numeric_tokens
     sys_prompt, user_prompt = _build_translation_prompts(
-        safe_text, language, glossary_hits, unmatched_terms, retry_issues=retry_issues
+        safe_text,
+        language,
+        glossary_hits,
+        unmatched_terms,
+        retry_issues=retry_issues,
+        protected_tokens=protected_tokens,
     )
 
     payload: dict[str, Any] = {
@@ -1281,7 +1339,12 @@ async def translate_clause(
     chunk_failures: list[str] = []
     sem_cache: dict[str, list[str]] = {}  # 同一段译文只做一次语义核验
 
-    if is_numeric_only(source_text) or (source_text.strip() and not any(ch.isalpha() for ch in source_text)):
+    if not source_text.strip():
+        # 原文空白的官方表单留空行或空解析单元严禁裸送大模型（会诱发“请提供待翻译的原文”拒答话术）
+        translated_text = "（官方原件留空待填）"
+        model_name = "not_called"
+        sem_cache[translated_text] = []
+    elif is_numeric_only(source_text) or not any(ch.isalpha() for ch in source_text):
         # Do not pay a model to invent Chinese prose for a citation-only or punctuation-only parse fragment.
         translated_text = ""
         model_name = "not_called"

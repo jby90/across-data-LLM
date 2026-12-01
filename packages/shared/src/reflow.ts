@@ -5,13 +5,14 @@
  * paragraph, a heading ending in a colon and a short title line keep their own line.
  * Only the display changes; the stored text and the quotes cited from it are untouched.
  */
+// 严禁对 \([A-Z]\) 使用全局 /i：否则会把英文小写子项 “(b) by ...”、“(b) may ...”、“(c) shall ...” 误判为跨行交叉引用而粘回上一行！
 const CROSSREF_CONT =
-  /^\s*(?:[（(][a-zA-Z0-9]{1,4}[)）]\s*(?:or|and|to|et|ou|à|,|、|或|及|以及)\s*[（(][a-zA-Z0-9]{1,4}[)）]|\([A-Z]\)\s+(?:under|in|of|for|by|with|from|is|are|was|has|have|must|may|shall|who|whom|whose|that|which|where|when)\b|(?:§|Artikel)\s+\d+[A-Za-z]?\s+(?:Absatz|Abs\.|Satz|Nummer|Nr\.|des|der|bis|und|oder|lid|van)\b)/i
+  /^\s*(?:[（(][a-zA-Z0-9]{1,4}[)）]\s*(?:or|and|to|et|ou|à|,|、|或|及|以及)\s*[（(][a-zA-Z0-9]{1,4}[)）]|\([A-Z]\)\s+(?:under|in|of|for|by|with|from|is|are|was|has|have|must|may|shall|who|whom|whose|that|which|where|when)\b|(?:§|Artikel)\s+\d+[A-Za-z]?\s+(?:Absatz|Abs\.|Satz|Nummer|Nr\.|des|der|bis|und|oder|lid|van)\b|(?:artikel|art\.)\s+\d+[A-Za-z]?\b|(?:Article|Art[íi]culo)\s+\(?\d+\)?\s+(?:and\s+Article|of\s+this|de\s+esta)\b)/
 const FR_UNIT_AFTER_NUM =
-  /^\([0-9]{1,2}\)\s*(?:ans?|mois|jours?|heures?|minutes?|semaines?|pour\s+cent|dirhams?|dinars?|livres?|euros?|dollars?|tonnes?|essieux|roues|places|exemplaires|fois)\b/i
+  /^\([0-9]{1,3}\)\s*(?:ans?|mois|jours?|heures?|minutes?|semaines?|pour\s+cent|dirhams?|dinars?|livres?|euros?|dollars?|tonnes?|essieux|roues|places|exemplaires|fois|hours?|days?|months?|years?|weeks?|percent|per\s+cent)\b/i
 
 const ITEM =
-  /^\s*[“"«‘'「『]?\s*(?:[a-zA-Zçğıöşüñа-яА-Я0-9٠-٩۰-۹๐-๙০-৯０-９]{1,4}[.)。．]\s|(?:[0-9٠-٩۰-۹๐-๙০-৯０-９]{1,2}[.)°。．]|[a-zA-Zçğıöşüñа-яА-Я]\))\s*$|\d{1,3}[A-Za-z]{0,3}\.\s*(?:—+|–+|--+)|[（(](?:[a-zA-Z]{1,4}|[0-9٠-٩۰-۹๐-๙০-৯０-９]{1,3}[A-Za-z]{0,2}|[一二三四五六七八九十]{1,3})[)）]|\)[0-9]{1,2}\(|[①-⑳]|[-–—−]\s*(?=[A-Za-zÀ-ÿ0-9«"“\u4e00-\u9fff])|[•·▪]\s*|\d+(?:\.\d+)+\s|[一二三四五六七八九十]+[、.]|第\s*[零〇一二三四五六七八九十百0-9]+[A-Za-z]*\s*(?:部分|分部|小节|附表|[编章节篇条款项条條])|附件\s*[零〇一二三四五六七八九十百0-9A-Za-z]+|제\s*\d+(?:조의\d+)?\s*조|§\s*\d+|(?:PART|Division|DIVISION|Chapitre|CHAPITRE|Sous-section|SOUS-SECTION|Section|SECTION|Paragraphe|PARAGRAPHE|ANNEXE|Annexe|Art(?:icle|ículo|igo|ikel|icolo)?\.?|MADDE|Статья|Điều|Pasal|Seksyen|มาตรา)\b|\[)/
+  /^\s*[“"«‘'「『]?\s*(?:[a-zA-Zçğıöşüñа-яА-Я0-9٠-٩۰-۹๐-๙০-৯０-９]{1,4}[.)。．]\s|(?:[0-9٠-٩۰-۹๐-๙০-৯０-９]{1,2}[.)°。．]|[a-zA-Zçğıöşüñа-яА-Я]\)|[a-z]\.)\s*$|\d{1,2}의\d{1,2}\.\s|\d{1,3}[A-Za-z]{0,3}\.\s*(?:—+|–+|--+)|[（(](?:[a-zA-Z]{1,4}|[0-9٠-٩۰-۹๐-๙০-৯０-９]{1,3}[A-Za-z]{0,2}|[一二三四五六七八九十]{1,3}|[কখগঘঙচছজঝঞটঠ]|[¢©@])[)）]|\{[a-z]\)\s|\)[0-9]{1,2}\(|[①-⑳]|[가나다라마바사아자차카타파하]\.\s|[イロハニホヘト][\s\u3000]|[-–—−]\s*(?=[A-Za-zÀ-ÿ0-9«"“\u4e00-\u9fff])|[•·▪]\s*|\d+(?:\.\d+)+\s|[一二三四五六七八九十]+[、.]|第\s*[零〇一二三四五六七八九十百0-9]+[A-Za-z]*\s*(?:部分|分部|小节|附表|[编章节篇条款项条條])|附件\s*[零〇一二三四五六七八九十百0-9A-Za-z]+|제\s*\d+(?:조의\d+)?\s*조|§\s*\d+|(?:PART|Division|DIVISION|Chapitre|CHAPITRE|Sous-section|SOUS-SECTION|Section|SECTION|Sec\.|Paragraphe|PARAGRAPHE|ANNEXE|Annexe|Art(?:icle|ículo|igo|ikel|icolo)?\.?|MADDE|Статья|Điều|Pasal|Seksyen)\b|มาตรา(?=\s|$)|\[)/
 const END_LATIN = /[.;:!?—]\s*$|(?:[.;][)\]]|\.\d{4})\s*$/
 const END_CJK = /[。；：！？）」』】]\s*$/
 const SEPARATOR = /^\s*(?:\*\s*)+\s*$/
@@ -120,6 +121,16 @@ export function reflow(text: string): string {
       out[out.length - 1] = prev + g + line.trim()
       continue
     }
+    // 未闭合的括号续行（如 “Section 29 (except” + “subsection (3))”）合回同一行，避免对照表行号整体偏移
+    if (
+      !cjk &&
+      /\([^)\n]{1,40}$/.test(prev) &&
+      /^[a-z(]/.test(line.trim()) &&
+      !ITEM.test(line)
+    ) {
+      out[out.length - 1] = prev + ' ' + line.trim()
+      continue
+    }
     const ended = cjk ? END_CJK.test(prev) || END_LATIN.test(prev) : END_LATIN.test(prev)
     const shortTitle = !cjk && prev.trim().length < 40 && !/[a-z,]$/.test(prev.trim())
     const shortCjk =
@@ -201,22 +212,47 @@ function splitInlineSubclauses(text: string): string {
             '$1\n',
           )
         : ln.replace(
-            /(?<=[A-Za-zÀ-ÿ]{1}|[\u4e00-\u9fff]{1})\s*(——|[：:—–])\s*(?:(?:[5]|1[05]|2[05]|3[05]|4[05]|5[05])\s*)?(?=[（(](?:[0-9]{1,2}[A-Za-z]{0,2}|[a-zA-Z]|[一二三四五六七八九十]{1,3})[)）]\s*[^\s)）])/g,
+            /(?<=[A-Za-zÀ-ÿ]{1}|[\u4e00-\u9fff]{1})\s*(——|[：:—–])\s*(?:(?:[5]|1[05]|2[05]|3[05]|4[05]|5[05])\s*)?(?=[（(](?:[0-9٠-٩۰-۹๐-๙০-৯]{1,2}[A-Za-z]{0,2}|[a-zA-Z]|[一二三四五六七八九十]{1,3})[)）]\s*[^\s)）])/g,
             '$1\n',
           ),
     )
     .join('\n')
     .replace(
-      /(?<=(?:insert|substitute|插入|取代|如下))\s*(——|[—–:])\s*(?=[“"«])/gi,
+      /(?<=(?:insert|substitute|插入|取代|替换为|替代为|改为|代以|如下))\s*(——|[—–:])\s*(?=[“"«])/gi,
       '$1\n',
     )
+    // 句末紧跟行内款号或括号款号（含孟加拉语 “(১)/(২)” 及方括号修订 “[（১）”）：保护“见(1)款/项/目/条/的”等句内交叉引用
     .replace(
-      /([。！？；;])\s*(?:(?:[5]|1[05]|2[05]|3[05]|4[05]|5[05])\s+)?(?=(?:[（(][0-9٠-٩۰-۹๐-๙০-৯]{1,2}[A-Za-z]{0,2}[)）]|第\s*[（(]?[0-9]{1,2}[A-Za-z]{0,2}[)）]?\s*款)(?:\s|(?=[\u4e00-\u9fff“"«A-Za-z]))(?![、,，;；]))/g,
+      /([。！？；;\]】])\s*(?:(?:[5]|1[05]|2[05]|3[05]|4[05]|5[05])\s+)?(?=(?:\[?[（(][0-9٠-٩۰-۹๐-๙০-৯０-９]{1,2}[A-Za-z]{0,2}[)）](?![款项目条年月日的])|第\s*[（(]?[0-9]{1,2}[A-Za-z]{0,2}[)）]?\s*款)(?:\s|(?=[\u4e00-\u9fff“"«A-Za-z\[]))(?![、,，;；]))/g,
       '$1\n',
     )
+    // 句末或冒号后紧跟行内新条头/新编章节（如泰语/中文“……公布。第๑๑条 ……”、“……增补之款：第73条之二——”、“。第编 ... 第๑๙条”）拆分为独立行
     .replace(
-      /((?:；\s*(?:或|及|以及|和)?|;\s*(?:or|and)?))\s*(?:(?:[5]|1[05]|2[05]|3[05]|4[05]|5[05])\s+)?(?=(?:[（(][a-z][)）]|[a-z]\))(?:\s|(?=[\u4e00-\u9fffA-Za-z“"«]))(?![、,，;；]))/g,
+      /([。！？；;：:])\s*(?=第\s*[0-9٠-٩۰-۹๐-๙০-৯一二三四五六七八九十百]*[A-Za-z]*\s*(?:条(?:之[一二三四五六七八九十])?|[编章节])(?:\s|——|(?=[\u4e00-\u9fff（(])))/g,
       '$1\n',
+    )
+    // 泰语中文译文句内紧跟新泰文数字条号（如“第节 一般规定 第๑๙条”）拆分
+    .replace(
+      /(?<=[\u4e00-\u9fff])\s+(?=第\s*[๐-๙]+\s*条(?:\s|(?=[\u4e00-\u9fff（(])))/g,
+      '\n',
+    )
+    // 分号、冒号、破折号或逗号+连接词后紧跟字母子项（含 OCR 括号变体 (e} / (¢) / {a) / 且(b) / ：a) / ，b) / 或（ঝ））拆分为独立行
+    .replace(
+      /((?:；\s*(?:或|及|以及|和|且|并)?|，\s*(?:以及|或|且)|[：:]|——|;\s*(?:or|and)?|,\s*(?:or|and)|-\s*))\s*(?:(?:[5]|1[05]|2[05]|3[05]|4[05]|5[05])\s+)?(?=(?:[（({][a-z¢কখগঘঙচছজঝঞটঠ][)）}]|[a-z]\))(?:\s|(?=[\u4e00-\u9fffA-Za-z“"«]))(?![、,，;；项款目的]))/g,
+      '$1\n',
+    )
+    // 中文逗号后直接接右括号字母项（当同行以字母项开头或含 “：a)” 列表头，如 “a) ……，b) ……，c) ……”，防误拆已断行条款）
+    .split('\n')
+    .map((ln) =>
+      /(?:^\s*[a-z]|[：:]\s*a)[)）]\s*/.test(ln)
+        ? ln.replace(/(，)\s*(?=[b-z][)）]\s*[\u4e00-\u9fffA-Za-z(（])/g, '$1\n')
+        : ln,
+    )
+    .join('\n')
+    // 中文句末“且(b)/(c)”换行（澳大利亚塔州法规等）
+    .replace(
+      /(?<=；)\s*(?=且\s*[（(][a-z][)）])/g,
+      '\n',
     )
     // 韩/日/中法规行内圆圈款号 ① ② ③ ④ 拆分（含修订尖括号 > 后的 ② ③）
     .replace(
@@ -227,13 +263,30 @@ function splitInlineSubclauses(text: string): string {
       /(?<=[\u4e00-\u9fff\uac00-\ud7af）)])\s+(?=[②-⑳]\s*\S)/g,
       '\n',
     )
+    // 韩文行内 목(가. 나. 다.)、N의M. 项与中文行内（一）（二）（三）、N的M.、a. 中文 b. 中文 拆分
+    .replace(
+      /(?<=[\uac00-\ud7af.>》)」）])\s+(?=(?:[가나다라마바사아자차카타파하]\.|\d{1,2}의\d{1,2}\.)\s+\S)/g,
+      '\n',
+    )
+    .replace(
+      /([。；;])\s*(?=[（(][二三四五六七八九十][)）](?![项款目的]))/g,
+      '$1\n',
+    )
+    .replace(
+      /([。；;>〉])\s*(?=\d{1,2}的\d{1,2}[。.]\s*[\u4e00-\u9fff])/g,
+      '$1\n',
+    )
+    .replace(
+      /(?<=[\u4e00-\u9fff])\s+(?=[b-z]\.\s+[\u4e00-\u9fff])/g,
+      '\n',
+    )
     // 孟加拉语行内字母项 (ক)/(খ)/(গ) 与泰语行内条头 มาตรา 拆分
     .replace(
       /(?<=[\u0980-\u09ff\-—:;,।])\s*(?=\([কখগঘঙচছজঝঞটঠ]\)\s*\S)/g,
       '\n',
     )
     .replace(
-      /(?<=[\u0e00-\u0e7f])\s+(?=มาตรา\s*[0-9๐-๙]+\b)/g,
+      /(?<=[\u0e00-\u0e7f)）0-9๐-๙])\s+(?=มาตรา\s*[0-9๐-๙]+(?:\s|$))/g,
       '\n',
     )
     .replace(
@@ -260,20 +313,25 @@ function splitInlineSubclauses(text: string): string {
 }
 
 const BARE_ARTICLE_STUB =
-  /^(?:(?:Art(?:icle|ículo|igo|ikel|icolo)?|ART|Reg(?:ulation)?|MADDE|Статья|Ст|Điều|Pasal|Seksyen)\.?\s*(?:premier|1er|\d+[A-Za-z°ºo]*)(?:\s*(?:bis|ter|quater))?\.?|§\s*\d+[A-Za-z]*|\d+[A-Za-z]*\.(?:––|—|--|–|-)?|الفصل\s*(?:الأول|\(?\d+\)?)|المادة\s*(?:الأولى|\(?\d+\)?)|มาตรา\s*[0-9๐-๙]+|제\s*\d+(?:조의\d+)?\s*조|第\s*[0-9零〇一二三四五六七八九十百]+\s*[条條](?:\s*之[一二三四五六七八九十0-9]+)?)\s*[.:—–\-]*$/i
+  /^(?:(?:Art(?:icle|ículo|igo|ikel|icolo)?|ART|Section|SECTION|Sec|SEC|Reg(?:ulation)?|MADDE|Статья|Ст|Điều|Pasal|Seksyen)\.?\s*(?:premier|1er|\d+[A-Za-z°ºo]*)(?:\s*(?:bis|ter|quater))?\.?|§\s*\d+[A-Za-z]*|\d+[A-Za-z]*\.(?:––|—|--|–|-)?|الفصل\s*(?:الأول|\(?\d+\)?)|المادة\s*(?:الأولى|\(?\d+\)?)|มาตรา\s*[0-9๐-๙]+|제\s*\d+(?:조의\d+)?\s*조|第\s*[0-9零〇一二三四五六七八九十百]+\s*[条條](?:\s*之[一二三四五六七八九十0-9]+)?)\s*[.:。—–\-]*$/
 
 const BARE_CHAPTER_STUB =
   /^(?:Chapitre\s+(?:premier|[IVXLCDM]+|\d+)|PART\s+(?:[IVXLCDM]+|\d+)|第\s*[0-9零〇一二三四五六七八九十百]+\s*[章编編])\s*[.:—–\-]*$/i
 
-// 孤立成行的款号/子项标号（如 “(1)\nThe Commission...”、“a)\nland-...”、“1.\nParkleuchten”、“（e）\n...”）：粘回其后正文行
+// 孤立成行的款号/子项标号（如 “(1)\nThe Commission...”、“a)\nland-...”、“b.\nartikel 72...”、“1.\nParkleuchten”、“（e）\n...”）：粘回其后正文行
 const BARE_ITEM_STUB =
-  /^(?:[（(](?:[0-9٠-٩۰-۹๐-๙০-৯０-９]{1,2}[A-Za-z]?|[a-zA-Z]{1,4}|[一二三四五六七八九十]{1,3})[)）]|\)[0-9]{1,2}\(|[a-zA-Zçğıöşüñа-яА-Я]\)|[0-9٠-٩۰-۹๐-๙০-৯０-９]{1,2}[.)°。．]|[①-⑳])\s*$/
+  /^(?:[（(](?:[0-9٠-٩۰-۹๐-๙০-৯０-９]{1,2}[A-Za-z]?|[a-zA-Z]{1,4}|[一二三四五六七八九十]{1,3}|[কখগঘঙচছজঝঞটঠ])[)）]|\)[0-9]{1,2}\(|[a-zA-Zçğıöşüñа-яА-Я]\)|[a-z]\.|[0-9٠-٩۰-۹๐-๙০-৯０-９]{1,2}[.)°。．]|[①-⑳])\s*$/
 
 function glueBareArticleStubs(lines: string[]): string[] {
   const out: string[] = []
   for (let i = 0; i < lines.length; i++) {
     const cur = lines[i]
-    if (BARE_ARTICLE_STUB.test(cur) && i + 1 < lines.length && !BARE_ARTICLE_STUB.test(lines[i + 1])) {
+    if (
+      BARE_ARTICLE_STUB.test(cur) &&
+      i + 1 < lines.length &&
+      !BARE_ARTICLE_STUB.test(lines[i + 1]) &&
+      !/^[（(][a-zA-Z]{1,3}[)）]/.test(lines[i + 1])
+    ) {
       out.push(`${cur} ${lines[i + 1]}`)
       i += 1
     } else if (
@@ -320,6 +378,22 @@ const BN_ALPHA: Record<string, string> = {
 const KO_ORD: Record<string, string> = {
   가: '1', 나: '2', 다: '3', 라: '4', 마: '5', 바: '6', 사: '7', 아: '8', 자: '9', 차: '10',
 }
+
+const JP_ALPHA: Record<string, string> = {
+  イ: 'a', ロ: 'b', ハ: 'c', ニ: 'd', ホ: 'e', ヘ: 'f', ト: 'g',
+}
+
+const ROMAN_TO_ORD: Record<string, string> = {
+  i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10',
+  xi: '11', xii: '12', xiii: '13', xiv: '14', xv: '15', xvi: '16', xvii: '17', xviii: '18', xix: '19', xx: '20',
+}
+
+const ALPHA_TO_ORD: Record<string, string> = {
+  a: '1', b: '2', c: '3', d: '4', e: '5', f: '6', g: '7', h: '8', i: '9', j: '10',
+}
+
+// 孟加拉语子项 ক/খ/চ/ছ/জ 译文常按音译作 (k)/(kh)/(c)/(ch)/(j)，与按序映射 a/b/f/g/h 双向兼容
+const BN_PHONETIC_PAIRS = new Set(['a:k', 'k:a', 'b:kh', 'kh:b', 'f:c', 'c:f', 'g:ch', 'ch:g', 'h:j', 'j:h'])
 
 const DIGIT_BASES: [number, number][] = [
   [0x0660, 0x0669], // Arabic-Indic ٠-٩
@@ -381,15 +455,15 @@ function anchorKey(line: string): string | null {
     ? rawTrim.replace(/^[“"«‘'「『]+\s*/, '')
     : rawTrim
 
-  // 条号/附表段号后紧跟首款编号（如 “8.––(1) Subject...” / “2 (1) The definitions...” / “Civil penalty 37A.—(1)” / “第110A条 关联司机的一般暂停——第(1)款” / “제22조 ① ...”）
-  // 严禁把以 (a)/(2) 开头的款项内交叉引用（如 “(e) 按照第24条在(1)(b)所述…”）误判为新条头！
+  // 条号/附表段号后紧跟首款编号（如 “8.––(1) Subject...” / “2 (1) The definitions...” / “Pasal 3 (1)” / “Civil penalty 37A.—(1)” / “第110A条 关联司机的一般暂停——第(1)款” / “제22조 ① ...”）
+  // 严禁把以 (a)/(2) 开头的款项内交叉引用，或如波兰/荷兰译文 “2. 第1款的规定不适用于”、“6. 如果运营商除第1款外” 这类正文首句提及“第1款”的数字项误判为 secsub:sub:1！
   let m =
-    /^(?![（(][0-9a-zA-Z一二三四五六七八九十]{1,4}[)）])([A-Za-zÀ-ÿ\u4e00-\u9fff（）(),.'’“”"—–/\-\s]{0,180}?\s*(?:(?:5|10|15|20|25|30|35)\s+)?)?(?:(?:Art(?:icle|ículo|igo|ikel|icolo)?|ART|Reg(?:ulation)?|Section|§)\.?\s*(\d+[A-Za-z]*)|(\d+[A-Za-z]*)[.。]|(\d{1,3}[A-Z]{1,3})(?=\s*[\u4e00-\u9fff]{0,8}\s*(?:—+|–+|——))|(\d{1,3})(?=\s+[（(]1[)）]\s+\S)|제\s*(\d+(?:조의\d+)?)\s*조(?:\([^)\n]{1,40}\))?|第\s*[（(]?([0-9零〇一二三四五六七八九十百]+[A-Za-z]*(?:\s*(?:[-–]\s*bis\.?|之[一二三四0-9]+))?)[)）]?\s*[条條])\s*(?:[^。\n；;：（(]{0,28}?[.。]?\s*)?(?:––|--|——|[.:—–\-：])*\s*(?:[（(](1|一|a|A)[)）]|第\s*[（(]?(1|一)[)）]?\s*[款项]|(①))(?:\s|$|[^\w])/.exec(
+    /^(?![（(][0-9a-zA-Z一二三四五六七八九十]{1,4}[)）])([A-Za-zÀ-ÿ\u4e00-\u9fff（）(),.'’“”"—–/\-\s]{0,180}?\s*(?:(?:5|10|15|20|25|30|35)\s+)?)?(?:(?:Art(?:icle|ículo|igo|ikel|icolo)?|ART|Reg(?:ulation)?|Section|Pasal|§)\.?\s*(\d+[A-Za-z]*)|(\d+[A-Za-z]*)[.。](?=\s*(?:––|--|——|[—–\-])*\s*[（(](?:1|一|a|A)[)）])|(\d{1,3}[A-Z]{1,3})(?=\s*[\u4e00-\u9fff]{0,8}\s*(?:—+|–+|——))|(\d{1,3})(?=\s+[（(]1[)）]\s+\S)|제\s*(\d+(?:조의\d+)?)\s*조(?:\([^)\n]{1,40}\))?|第\s*[（(]?([0-9零〇一二三四五六七八九十百]+[A-Za-z]*(?:\s*(?:[-–]\s*bis\.?|之[一二三四0-9]+))?)[)）]?\s*[条條])\s*(?:(?:[^。\n；;：（(]{0,28}?[.。]?\s*(?:––|--|——|[—–\-]+)\s*)|(?:[.:：—–\-]*\s*))(?:[（(](1|一|a|A)[)）]|第\s*[（(]?(1|一)[)）]?\s*[款项]|(①))(?:\s|$|[^\w])/.exec(
       s,
     )
   if (
     m &&
-    !/(?:根据|依据|按照|违反|遵守|所述|删除|废止|修订|修改|替代|取代|插入|\b(?:under|pursuant\s+to|in\s+accordance\s+with|deleting|amending|repealing|substituting|inserting)\b)/i.test(
+    !/(?:根据|依据|按照|违反|遵守|所述|所指|规定|行使|删除|废止|修订|修改|替代|取代|插入|\b(?:under|pursuant\s+to|in\s+accordance\s+with|deleting|amending|repealing|substituting|inserting)\b)/i.test(
       (m[1] || '') + ' ' + m[0].slice(0, m[0].length - (m[8] || m[9] || m[10] || '').length),
     )
   ) {
@@ -419,7 +493,7 @@ function anchorKey(line: string): string | null {
   // 裸数字序号 “1. ... / 2. ...” 统一由下方 n:N 处理，避免中文 “1. 中文” 落入 art:1 而韩/阿/俄/瑞 “1. ...” 落入 n:1 造成跨语种失配！
   if (!CROSSREF_CONT.test(s)) {
     m =
-      /^(?:(?:Art(?:icle|ículo|igo|ikel|icolo)?|ART|Section|Reg(?:ulation)?|MADDE|Статья|Ст|Điều|Pasal|Seksyen)\.?\s*[（(]?(premier|1er|\d+[A-Za-z]*(?:[-\s–]*(?:bis|ter|quater))?(?:[°º]|o(?=\.))?)\.?[)）]?|§\s*(\d+[A-Za-z]*)|الفصل\s*(الأول|\(?[0-9٠-٩]+\)?)|المادة\s*(الأولى|\(?[0-9٠-٩]+\)?)|มาตรา\s*([0-9๐-๙]+)|제\s*(\d+(?:조의\d+)?)\s*조|第\s*[（(]?([0-9零〇一二三四五六七八九十百]+[A-Za-z]*(?:[-\s–]*(?:bis|ter|quater)\.?)?)[)）]?\s*[条條](?:\s*(?:之[一二三四五六七八九十0-9]+|bis))?)(?:\s|$|[.:。—–\-：،,（(]|(?=[\u4e00-\u9fff]))/i.exec(
+      /^(?:(?:Art(?:icle|ículo|igo|ikel|icolo)?|ART|Section|Sec|SEC|Reg(?:ulation)?|MADDE|Статья|Ст|Điều|Pasal|Seksyen)\.?\s*[（(]?(premier|1er|\d+[A-Za-z]*(?:[-\s–]*(?:bis|ter|quater))?(?:[°º]|o(?=\.))?)\.?[)）]?|§\s*(\d+[A-Za-z]*)|الفصل\s*(الأول|\(?[0-9٠-٩]+\)?)|المادة\s*(الأولى|\(?[0-9٠-٩]+\)?)|มาตรา\s*([0-9๐-๙]+)|제\s*(\d+(?:조의\d+)?)\s*조|第\s*[（(]?([0-9零〇一二三四五六七八九十百๐-๙]+[A-Za-z]*(?:[-\s–]*(?:bis|ter|quater)\.?)?)[)）]?\s*[条條](?:\s*(?:之[一二三四五六七八九十0-9]+|bis))?)(?:\s|$|[.:。—–\-：،,（(]|(?=[\u4e00-\u9fff]))/i.exec(
         s,
       )
     if (m) {
@@ -460,10 +534,19 @@ function anchorKey(line: string): string | null {
     return `sub:${normSecId(m[1])}`
   }
 
-  // 字母或罗马数字子项 (a), （a）, (i), (ii), (iv), (v) 及右括号式 a), b), ç), 俄文 а), б) — 保持 alpha: 作用域，绝不与数字款号碰撞！
+  // 字母或罗马数字子项 (a), （a）, (i), (ii), (iv), (v), (aa), (db) 及右括号式 a), b), ç), 俄文 а), б)
+  // 严禁把全大写/首字母大写缩写括注（如 (EU)、(UE)、(ASTM)、(AGL)、(Cour)、(EC)、(F) 加拿大法语标记）误判为字母子项！
   m = /^[（(]([a-zA-Z]{1,5})[)）](?:\s|$|[^\w])/.exec(s)
   if (m) {
-    return `alpha:${m[1].toLowerCase()}`
+    const tok = m[1]
+    const isSingle = tok.length === 1
+    const isLowerRoman = /^[ivxlc]{1,5}$/.test(tok)
+    const isLowerDouble = /^[a-z]{2}$/.test(tok)
+    // 单字母允许 (a)-(z)/(A)-(Z)（但排除加拿大法文标记 “（F）” 后紧跟中文标题词且无标点分隔），多字母仅限小写罗马数字或双小写字母 (aa)/(db)
+    const isCaFrenchTag = tok === 'F' && /^（F）[\u4e00-\u9fff]/.test(s)
+    if ((isSingle && !isCaFrenchTag) || isLowerRoman || isLowerDouble) {
+      return `alpha:${tok.toLowerCase()}`
+    }
   }
   m = /^([a-zA-Zçğıöşüñ]{1,4})\)(?:\s+|$|(?=[\u4e00-\u9fff“"«]))/.exec(s)
   if (m) {
@@ -478,6 +561,15 @@ function anchorKey(line: string): string | null {
   if (m && BN_ALPHA[m[1]]) {
     return `alpha:${BN_ALPHA[m[1]]}`
   }
+  // 荷兰/韩国/德语单小写字母带句点项 a. / b. / c. 及日文法条片假名分项 イ/ロ/ハ/ニ（排除德语 z. B.、英文 s. 20 / p. 5 / v. 等缩写）
+  m = /^([a-n])\.\s+(?!B\.|\d)(?=\S)/.exec(s)
+  if (m) {
+    return `alpha:${m[1]}`
+  }
+  m = /^([イロハニホヘト])[\s\u3000]+(?=\S)/.exec(s)
+  if (m && JP_ALPHA[m[1]]) {
+    return `alpha:${JP_ALPHA[m[1]]}`
+  }
 
   // 中文（一）（二）、阿文 أ- ب-、韩文 가. 나. 分项
   m = /^[（(]([一二三四五六七八九十]{1,3})[)）](?:\s|$|[^\w])/.exec(s)
@@ -487,10 +579,10 @@ function anchorKey(line: string): string | null {
   m = /^([가나다라마바사아자차])\.\s*(?=\S)/.exec(s)
   if (m && KO_ORD[m[1]]) return `orditem:${KO_ORD[m[1]]}`
 
-  // 1., 1．, 1。, 1. –, 1°, 1.º, 1-, ١., 一、 (与 1)/1）/2)/2） 右括号子项分开区分：波兰/俄语 1. 为款、1) 为项，中文常译 1) 为（1）或 1）)
-  m = /^([0-9٠-٩۰-۹๐-๙০-৯０-９]{1,2})[)）](?:\s+|$|(?=[\u4e00-\u9fff“"«]))/.exec(s)
+  // 1)/1）/1° 与 1./1．/1。/一、 区分：波兰/俄语 1) 及法语/魁北克 1° 统一归入 pnum:N，中文常译为 （1）/1）/1°
+  m = /^([0-9٠-٩۰-۹๐-๙০-৯０-９]{1,2})(?:[)）]|°)(?:\s+|$|(?=[\u4e00-\u9fff“"«]))/.exec(s)
   if (m) return `pnum:${normSecId(m[1])}`
-  m = /^([0-9٠-٩۰-۹๐-๙০-৯０-９]{1,2})(?:\.[º°o]|[.°。．]\s*(?:[-–—−]\s*)?|[-–—−]\s*)(?=\S)/.exec(s)
+  m = /^([0-9٠-٩۰-۹๐-๙০-৯０-９]{1,2})(?:\.[º°o]|[.。．]\s*(?:[-–—−]\s*)?|[-–—−]\s*)(?=\S)/.exec(s)
   if (m) return `n:${normSecId(m[1])}`
   m = /^([一二三四五六七八九十]{1,3})[、.]/.exec(s)
   if (m) return `n:${normOrd(m[1])}`
@@ -630,7 +722,27 @@ function findOptimalAnchors(
     }
     const [kindA, idA] = parseLeafKindId(la)
     const [kindB, idB] = parseLeafKindId(lb)
-    if (!idA || idA !== idB) return 0
+    if (!idA || !idB) return 0
+
+    // 跨字符体系同位锚点兼容（绝不打破 (1) sub:1 与 (i) alpha:i 的严格隔离！）：
+    // - 罗马字目 (i)/(ii)/(iii) <-> 中文 （一）/（二）/（三） (orditem:1/2/3)
+    // - 韩文 가./나./다. (orditem:1/2/3) <-> 译文 a./b./c. (alpha:a/b/c)
+    // - 孟加拉语音译 (চ)/(ছ)/(জ) <-> (c)/(ch)/(j)
+    if (idA !== idB) {
+      if (drift > 0.4) return 0
+      const romanOrdCompat =
+        (kindA === 'alpha' && kindB === 'orditem' && ROMAN_TO_ORD[idA] === idB) ||
+        (kindA === 'orditem' && kindB === 'alpha' && ROMAN_TO_ORD[idB] === idA)
+      const alphaOrdCompat =
+        (kindA === 'orditem' && kindB === 'alpha' && ALPHA_TO_ORD[idB] === idA) ||
+        (kindA === 'alpha' && kindB === 'orditem' && ALPHA_TO_ORD[idA] === idB)
+      const bnPhoneticCompat =
+        kindA === 'alpha' && kindB === 'alpha' && BN_PHONETIC_PAIRS.has(`${idA}:${idB}`)
+      if (romanOrdCompat || alphaOrdCompat || bnPhoneticCompat) {
+        return 6.0 - 1.5 * drift
+      }
+      return 0
+    }
 
     // 2. 同种叶锚点、仅外层作用域存在局部未识别差异（如一侧条头粘连导致未建 sec/sub 作用域）：降权匹配
     if (kindA === kindB) {

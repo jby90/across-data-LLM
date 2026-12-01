@@ -214,3 +214,63 @@ test('Polish 1)/2) align with Chinese 1）/（1）, Bengali (ক)/(খ) with （
   assert.ok(sgPairs.find(([l]) => l.startsWith('“(1)'))?.[1].startsWith('“（1）'))
   assert.ok(sgPairs.find(([l]) => l.startsWith('(2)'))?.[1].startsWith('（2）'))
 })
+
+test('lowercase English items starting with by/shall/may stay separate, and Polish/Dutch numbered refs to 第1款 never hijack sub:1', () => {
+  const enOrig = [
+    '(1) A person must not disclose personal data unless —',
+    '(a) consent is obtained;',
+    '(b) by order of a court of competent jurisdiction;',
+    '(c) shall be required under written law.',
+  ].join('\n')
+  const enZh = [
+    '（1）任何人不得披露个人数据，除非——',
+    '（a）已取得同意；',
+    '（b）依有管辖权法院的命令；',
+    '（c）依成文法要求。',
+  ].join('\n')
+  const enPairs = alignBilingualParagraphs(enOrig, enZh)
+  assert.ok(enPairs.find(([l]) => l.startsWith('(b)'))?.[1].startsWith('（b）'))
+  assert.ok(enPairs.find(([l]) => l.startsWith('(c)'))?.[1].startsWith('（c）'))
+
+  const plOrig = [
+    '1. Operator przekazuje zgłoszenie incydentu.',
+    '2. Przepis ust. 1 nie stosuje się do podmiotów wyłączonych.',
+    '3. Organ nadzorczy może wydać decyzję na podstawie ust. 1.',
+  ].join('\n')
+  const plZh = [
+    '1. 运营商提交事件报告。',
+    '2. 第1款的规定不适用于豁免主体。',
+    '3. 监管机关可依据第1款作出决定。',
+  ].join('\n')
+  const plPairs = alignBilingualParagraphs(plOrig, plZh)
+  assert.ok(plPairs.find(([l]) => l.startsWith('1.'))?.[1].startsWith('1.'))
+  assert.ok(plPairs.find(([l]) => l.startsWith('2.'))?.[1].startsWith('2.'))
+  assert.ok(plPairs.find(([l]) => l.startsWith('3.'))?.[1].startsWith('3.'))
+})
+
+test('multilingual iroha (イ/ロ), Quebec degrees (1°/2°), Dutch bare letter stubs, Roman-ordinal pairing, and non-alpha acronyms align cleanly', () => {
+  const jpOrig = '一　次に掲げる行為。\nイ　設備攻撃に関する事項。\nロ　攻撃先設備探査に関する事項。'
+  const jpZh = '一 下列行为。\n（a）关于设备攻击的事项。\n（b）关于攻击目标设备探査的事项。'
+  const jpPairs = alignBilingualParagraphs(jpOrig, jpZh)
+  assert.ok(jpPairs.find(([l]) => l.startsWith('イ'))?.[1].startsWith('（a）'))
+  assert.ok(jpPairs.find(([l]) => l.startsWith('ロ'))?.[1].startsWith('（b）'))
+
+  const qcOrig = '91. Commet une infraction quiconque :\n1° recueille des renseignements;\n2° omet de déclarer;\n3° contrevient à la loi.'
+  const qcZh = '第91条 任何人有下列行为即构成违法：\n（1）收集个人信息；\n（2）未申报事件；\n（3）违反本法。'
+  const qcPairs = alignBilingualParagraphs(qcOrig, qcZh)
+  assert.ok(qcPairs.find(([l]) => l.startsWith('1°'))?.[1].startsWith('（1）'))
+  assert.ok(qcPairs.find(([l]) => l.startsWith('3°'))?.[1].startsWith('（3）'))
+
+  const nlOrig = 'Artikel 53\nDe Dienst geeft een bewijs af indien:\na.\nhet voertuig is gekeurd, en\nb.\nartikel 72\nvoor dat voertuig geldt.'
+  const nlZh = '第53条 道路运输局签发证书，条件如下：\n（a）该车辆已接受检验，且\n（b）第72条适用于该车辆。'
+  const nlPairs = alignBilingualParagraphs(nlOrig, nlZh)
+  assert.ok(nlPairs.find(([l]) => l.startsWith('b.'))?.[1].startsWith('（b）'))
+
+  const pkOrig = '(1) The system shall include:\n(i) security arrangements;\n(ii) concealment of identity;\n(2) Rules apply.'
+  const pkZh = '（1）该制度包括：\n（一）特别安保安排；\n（二）隐匿身份；\n（2）适用规则。'
+  const pkPairs = alignBilingualParagraphs(pkOrig, pkZh)
+  assert.ok(pkPairs.find(([l]) => l.startsWith('(1)'))?.[1].startsWith('（1）'))
+  assert.ok(pkPairs.find(([l]) => l.startsWith('(i)'))?.[1].startsWith('（一）'))
+  assert.ok(pkPairs.find(([l]) => l.startsWith('(ii)'))?.[1].startsWith('（二）'))
+  assert.ok(pkPairs.find(([l]) => l.startsWith('(2)'))?.[1].startsWith('（2）'))
+})

@@ -130,3 +130,85 @@ def test_translator_gate4_blocks_counting_loops_and_dictionary_refusals():
     )
     assert ok2 is False
     assert any("拒答" in i for i in issues2)
+
+
+def test_round2_gates_block_bare_refusals_year_as_article_bad_dates_and_protect_multilingual_dates():
+    from app.knowledge.translator import (
+        _protect_explicit_dates,
+        _protect_numeric_literals,
+        unwrap_layout_lines,
+    )
+
+    # Bare refusal phrasing without "完整" ("请提供待翻译的阿拉伯语法律条款原文。") must be blocked
+    ok_ref, iss_ref, _ = verify_translation("المادة", "请提供待翻译的阿拉伯语法律条款原文。", [])
+    assert ok_ref is False
+    assert any("拒答" in i for i in iss_ref)
+
+    # Hallucinated year-as-article ("第2018条" when orig only cites "Act 2018") must be blocked
+    ok_yr, iss_yr, _ = verify_translation(
+        "Under the Data Protection Act 2018, the controller shall notify the authority.",
+        "根据《数据保护法》第2018条，数据控制者应当通知主管机关。",
+        [],
+    )
+    assert ok_yr is False
+    assert any("年份误译为条号" in i for i in iss_yr)
+
+    # Legitimate Russian official gazette item "ст. 1988" must NOT false-trigger
+    ok_ru, iss_ru, _ = verify_translation(
+        "Собрание законодательства Российской Федерации, 2010, № 17, ст. 1988.",
+        "《俄罗斯联邦立法汇编》，2010年，第17号，第1988条。",
+        [],
+    )
+    assert ok_ru is True, iss_ru
+
+    # Impossible calendar month ("2009年14月" / "22年2026月") must be blocked
+    ok_dt, iss_dt, _ = verify_translation(
+        "Directive 2009/79/EC of 14 January 2009 applies to motor vehicles.",
+        "2009年14月第2009/79/EC号指令适用于机动车。",
+        [],
+    )
+    assert ok_dt is False
+    assert any("日期" in i or "月份" in i for i in iss_dt)
+
+    # Upgraded explicit date & slash-year & comma-decimal protection
+    ko_wrapped = "<개정 2015. 6.\n22., 2020. 2. 4.>"
+    ko_unwrapped = unwrap_layout_lines(ko_wrapped)
+    safe_ko, dmap_ko = _protect_explicit_dates(ko_unwrapped)
+    assert set(dmap_ko.values()) == {"2015年6月22日", "2020年2月4日"}
+    assert "__CYSH_DATE_" in safe_ko
+
+    safe_eu, dmap_eu = _protect_explicit_dates("DOF 04-02-2004 and ABl. 29.7.1993")
+    assert set(dmap_eu.values()) == {"2004年2月4日", "1993年7月29日"}
+
+    _, nmap = _protect_numeric_literals("Verordnung (EU) Nr. 168/2013 und > 0,3 x Länge")
+    assert "168/2013" in nmap.values()
+    assert "0,3" in nmap.values()
+
+
+def test_noise_and_for_reading_pair_clean_act_footer_vertical_dot_leaders_and_asymmetric_double_toc():
+    # ACT Chinese footer & vertical dot-leaders
+    zh_act = (
+        "第13条\n"
+        "R13 16/12/25 《信息隐私法》2014 生效（Effective）：16/12/25 第 61 页 "
+        "经首都领地议会法律顾问授权——亦可在 www.legislation.act.gov.au 查阅\n"
+        "12.9 如公共部门机构拒绝提供个人数据查阅，应当书面说明理由。"
+    )
+    cleaned_act = clean_translation(zh_act)
+    assert "经首都领地议会法律顾问授权" not in cleaned_act
+    assert "12.9 如公共部门机构拒绝提供个人数据查阅" in cleaned_act
+
+    qld_dots = "1 简称 。\n.\n.\n.\n.\n.\n.\n9 2 生效 。"
+    cleaned_dots = clean_text(qld_dots)
+    assert "\n.\n.\n." not in cleaned_dots
+
+    # Both sides drop >3% at different TOC positions (AU ACT cover: orig drops 94%, zh drops 42%)
+    orig_double_toc = (
+        "Information Privacy Act 2014\n"
+        "Contents\n"
+        "Part 1 Preliminary\n" + ("1 Short title ... 2\n" * 60)
+    )
+    zh_double_toc = (
+        "《2014年信息隐私法》\n" + ("重要说明条款正文内容示例。\n" * 35) + "目录\n" + ("1 简称 2\n" * 30)
+    )
+    o_out, z_out = for_reading_pair(orig_double_toc, zh_double_toc)
+    assert len(o_out) > 400 and len(z_out) / len(o_out) < 1.5

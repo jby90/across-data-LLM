@@ -152,11 +152,12 @@ def for_reading_pair(original: str | None, translated: str | None) -> tuple[str,
     drop_o = (len(o_nocut) - len(o_cut)) / max(1, len(o_nocut))
     drop_z = (len(z_nocut) - len(z_cut)) / max(1, len(z_nocut))
 
-    # 两侧均触发裁切或均未触发裁切：直接采纳
-    if (drop_o > 0.03 and drop_z > 0.03) or (drop_o <= 0.03 and drop_z <= 0.03):
+    # 均未触发裁切：直接采纳
+    if drop_o <= 0.03 and drop_z <= 0.03:
         return o_cut, z_cut
 
-    # 仅单侧大幅裁切（>= 15%）：仅当裁切使译文/原文长度比严格更接近健康区间时保留，否则双边同保留防失衡
+    # 只要两侧裁切幅度差距 >= 15%（无论是一侧未裁，还是如澳首都领地封面页两侧在“第1个/第2个目录”错位裁切），
+    # 仅当裁切使译文/原文长度比严格更接近健康区间时保留，否则双边同保留防失衡！
     if abs(drop_o - drop_z) >= 0.15:
         is_compact = bool(_COMPACT_SCRIPT.search(o_nocut[:600]))
         low, high = (0.45, 1.35) if is_compact else (0.18, 1.15)

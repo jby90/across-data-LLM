@@ -30,6 +30,8 @@ _NAV_TOKENS = re.compile(
     r"议会服务秘书处\s*(?:最近一次修订载于《联邦官方公报》\s*\d{2}-\d{2}-\d{4}\s*)?(?:\d{1,4}\s+de\s+\d{1,4})?|"
     r"(?:最近一次修订|新条例)载于《联邦官方公报》\s*\d{2}-\d{2}-\d{4}(?:\s*\d{1,4}\s+de\s+\d{1,4})?|"
     r"(?:在\s*LiDO\s*中显示关系|创建永久链接|显示(?:立法|法规)?技术信息[….\s]*|打印该(?:规章|法规)(?:组成)?部分|保存该(?:规章|法规)(?:组成)?部分)\s*|"
+    r"R\d+\s+\d{1,2}/\d{1,2}/\d{2,4}\s+《[^》\n]{2,40}》\s*\d{4}\s+生效[^。\n]{0,45}第\s*\d+\s*页\s+经首都领地议会法律顾问授权(?:[^\n。]{0,40}www\.legislation\.act\.gov\.au\s*查阅)?\s*|"
+    r"Authorised\s+by\s+the\s+ACT\s+Parliamentary\s+Counsel[^\n]*|"
     r"(?:^|\s)(?:Go\s+){4,}Go\b|"
     r"【\s*字体[:：]?\s*大\s*中\s*小\s*】|【\s*打印\s*】|【\s*关闭\s*】",
     re.IGNORECASE,
@@ -96,7 +98,7 @@ _HEADING = re.compile(
     r"rozdzia[łl]|dzia[łl]|oddzia[łl]|b[öo]l[üu]m|k[ıi]s[ıi]m|bab|bagian|chương|chuong|mục|muc|phần|phan|rule|глава|раздел|подраздел|часть)\s+"
     + _FR_ORD
     + r"(?:\.\d+)?\.?(\b|(?=\s|$|[:.\-–—]))(?:\s*\([*\d]+\))?(?!\s*\()|"
-    r"a\s+f\s+d\s+e\s+l\s+i\s+n\s+g\s+\d+\s*$|"
+    r"a\s+f\s+d\s+e\s+l\s+i\s+n\s+g\s+\d+(?:\s+\S.*)?$|"
     r"disposici[óo]n(?:es)?\s+(?:adicional(?:es)?|transitoria(?:s)?|final(?:es)?|derogatoria(?:s)?|complementaria(?:s)?)\b.*$|"
     r"rule\s*$|"
     r"\d+\s*kap\.(?=\s|$)|"
@@ -349,7 +351,10 @@ def clean_text(text: str | None) -> str:
     text = _FORM_WATERMARK_INLINE.sub("", text)
     text = _SRC_AMEND_TAG.sub("", text)
     text = _SRC_LEAD_SECTION.sub("", text)
-    if len(set(re.findall(r"(?m)^[ \t]*(5|10|15|20|25|30|35|40|45|50)[ \t]+", text))) >= 2:
+    margin_mults = set(re.findall(r"(?m)^[ \t]*(5|10|15|20|25|30|35|40|45|50)[ \t]+", text))
+    # 若文本行首同时出现非 5 倍数的连续两位数页码（如目录中的 27、31、32），则 30/35 是目录页码而非公报 5 倍边注行号
+    has_non_mult5_page_nums = len(set(re.findall(r"(?m)^[ \t]*([1-4][1-46-9])[ \t]+(?=[A-Za-z\u4e00-\u9fff第])", text))) >= 2
+    if len(margin_mults) >= 2 and not has_non_mult5_page_nums:
         text = re.sub(
             rf"(?m)^[ \t]*(?:5|10|15|20|25|30|35|40|45|50)[ \t]+(?=(?!{_MARGIN_UNIT_GUARD})"
             r"[\u4e00-\u9fffA-Za-zÀ-žА-Яа-яЁё\u0600-\u06ff\u3040-\u30ff\uac00-\ud7af\u0e00-\u0e7f（(第“\"«「『])",
@@ -357,6 +362,8 @@ def clean_text(text: str | None) -> str:
             text,
         )
     text = "\n".join(ln for ln in text.split("\n") if not (_GAZETTE_DATELINE.match(ln) or _AR_GAZETTE_LINE.match(ln) or _PAGE_NO_LINE.match(ln) or _FORM_RESIDUE.match(ln)))
+    # 折叠纵排目录点线（如英文 `. . . .` 译后变成每行一个 `.` 连续数十行）以保双边行结构对称
+    text = re.sub(r"(?:\n[ \t]*[.。·][ \t]*){4,}", " ", text)
     text = _GO_SPAM_LINES.sub("", text)
     out = _NAV_TOKENS.sub("", text)
     out = re.sub(r"(?m)(?<=\S)[ \t]+\.\.\.[ \t]*$", "", out)
