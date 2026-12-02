@@ -17,6 +17,7 @@ Guarantees:
 
 from __future__ import annotations
 
+import asyncio
 import gc
 import hashlib
 import json
@@ -33,8 +34,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.analysis.document_basis import country_of
 from app.analysis.document_narrative import DocumentNarrative
 from app.analysis.english_report import (
-     _allow_live_llm_now,
+    _allow_live_llm_now,
     _collect_translatable_slots,
+    _get_inflight_lock,
     _zh_numeral_to_int,
     build_english_consulting_report_blocks,
     build_english_doc_blocks,
@@ -947,79 +949,100 @@ async def build_multilingual_doc_blocks(
         translated_slots = _valid_slot_strings(slots, cached.report.get("strings"))
 
     if translated_slots is None and (force_llm or _allow_live_llm_now()) and not read_only_viewer and slots and task_org_id is not None:
-        try:
-            from app.core.config import get_settings
-            from app.core.redaction import bind_egress, llm_scope
-            from app.iam.models import Organization
-
-            org = await session.get(Organization, task_org_id)
-            st = get_settings()
-            eff_model = (
-                "deepseek-chat"
-                if st.llm_model == "deepseek-flash" and "deepseek.com" in (st.llm_base_url or "")
-                else st.llm_model
-            )
-            sys_prompt = _system_prompt_for_lang(lang)
-            merged_out: list[str] = []
-            total_tok = 0
-            batch_size = 20
-            with llm_scope():
-                bind_egress(session, org)
-                for start in range(0, len(slots), batch_size):
-                    chunk = slots[start : start + batch_size]
-                    keyed_in = {str(idx_k): val_k for idx_k, val_k in enumerate(chunk)}
-                    llm_res = await call_llm_json(
-                        [
-                            {"role": "system", "content": sys_prompt},
-                            {"role": "user", "content": json.dumps({"slots": keyed_in}, ensure_ascii=False)},
-                        ],
-                        max_tokens=8192,
-                        model=eff_model,
-                    )
-                    total_tok += int(llm_res.total_tokens or 0)
-                    raw_data = llm_res.data if isinstance(llm_res.data, dict) else {}
-                    slot_map = raw_data.get("slots") if isinstance(raw_data.get("slots"), dict) else raw_data
-                    if not isinstance(slot_map, dict):
-                        raise LlmUnavailableError(f"Multilingual ({lang}) slot map invalid")
-                    non_empty_indices = [idx_k for idx_k, orig_s in enumerate(chunk) if str(orig_s).strip()]
-                    matched_non_empty = sum(
-                        1
-                        for idx_k in non_empty_indices
-                        if str(idx_k) in slot_map and str(slot_map.get(str(idx_k)) or "").strip()
-                    )
-                    if non_empty_indices and matched_non_empty < len(non_empty_indices):
-                        raise LlmUnavailableError(f"Multilingual ({lang}) keyed slots incomplete ({matched_non_empty}/{len(non_empty_indices)})")
-                    for idx_k, orig_s in enumerate(chunk):
-                        cand_s = str(slot_map.get(str(idx_k)) or "").strip()
-                        if cand_s and has_untranslated_chinese_leak(cand_s, lang):
-                            cand_s = clean_and_gate_target_text(cand_s, lang, fallback="")
-                        merged_out.append(cand_s if cand_s else (clean_and_gate_target_text(orig_s, lang) if str(orig_s).strip() else ""))
-            from sqlalchemy.dialects.postgresql import insert as pg_insert
-
-            translated_slots = merged_out
-            async with session.begin_nested():
-                await session.execute(
-                    pg_insert(DocumentNarrative)
-                    .values(
-                        id=uuid.uuid4(),
-                        org_id=task_org_id,
-                        task_id=task_id,
-                        code=cache_code,
-                        inputs_hash=sig_hash,
-                        blocks=[],
-                        report={"strings": translated_slots},
-                        tokens=total_tok,
-                    )
-                    .on_conflict_do_nothing(constraint="uq_document_narrative_inputs")
+        async with _get_inflight_lock(f"i18n:{task_id}:{cache_code}:{sig_hash}"):
+            cached2 = await session.scalar(
+                select(DocumentNarrative).where(
+                    DocumentNarrative.task_id == task_id,
+                    DocumentNarrative.code == cache_code,
+                    DocumentNarrative.inputs_hash == sig_hash,
                 )
-            await session.commit()
-            session.info.pop("latest_templates", None)
-            await session.refresh(task)
-        except Exception:  # noqa: BLE001
-            await session.rollback()
-            session.info.pop("latest_templates", None)
-            await session.refresh(task)
-            translated_slots = None
+            )
+            if cached2 is not None and isinstance(cached2.report, dict):
+                translated_slots = _valid_slot_strings(slots, cached2.report.get("strings"))
+            if translated_slots is None:
+                try:
+                    from app.core.config import get_settings
+                    from app.core.redaction import bind_egress, llm_scope
+                    from app.iam.models import Organization
+
+                    org = await session.get(Organization, task_org_id)
+                    st = get_settings()
+                    eff_model = (
+                        "deepseek-chat"
+                        if st.llm_model == "deepseek-flash" and "deepseek.com" in (st.llm_base_url or "")
+                        else st.llm_model
+                    )
+                    sys_prompt = _system_prompt_for_lang(lang)
+                    batch_size = 24
+                    chunks = [slots[start : start + batch_size] for start in range(0, len(slots), batch_size)]
+                    sem = asyncio.Semaphore(4)
+
+                    async def _translate_chunk(chunk: list[str]) -> tuple[list[str], int]:
+                        keyed_in = {str(idx_k): val_k for idx_k, val_k in enumerate(chunk)}
+                        async with sem:
+                            llm_res = await call_llm_json(
+                                [
+                                    {"role": "system", "content": sys_prompt},
+                                    {"role": "user", "content": json.dumps({"slots": keyed_in}, ensure_ascii=False)},
+                                ],
+                                max_tokens=8192,
+                                model=eff_model,
+                            )
+                        tok = int(llm_res.total_tokens or 0)
+                        raw_data = llm_res.data if isinstance(llm_res.data, dict) else {}
+                        slot_map = raw_data.get("slots") if isinstance(raw_data.get("slots"), dict) else raw_data
+                        if not isinstance(slot_map, dict):
+                            raise LlmUnavailableError(f"Multilingual ({lang}) slot map invalid")
+                        non_empty_indices = [idx_k for idx_k, orig_s in enumerate(chunk) if str(orig_s).strip()]
+                        matched_non_empty = sum(
+                            1
+                            for idx_k in non_empty_indices
+                            if str(idx_k) in slot_map and str(slot_map.get(str(idx_k)) or "").strip()
+                        )
+                        if non_empty_indices and matched_non_empty < len(non_empty_indices):
+                            raise LlmUnavailableError(f"Multilingual ({lang}) keyed slots incomplete ({matched_non_empty}/{len(non_empty_indices)})")
+                        part_out: list[str] = []
+                        for idx_k, orig_s in enumerate(chunk):
+                            cand_s = str(slot_map.get(str(idx_k)) or "").strip()
+                            if cand_s and has_untranslated_chinese_leak(cand_s, lang):
+                                cand_s = clean_and_gate_target_text(cand_s, lang, fallback="")
+                            part_out.append(cand_s if cand_s else (clean_and_gate_target_text(orig_s, lang) if str(orig_s).strip() else ""))
+                        return part_out, tok
+
+                    merged_out: list[str] = []
+                    total_tok = 0
+                    with llm_scope():
+                        bind_egress(session, org)
+                        batch_results = await asyncio.gather(*(_translate_chunk(ch) for ch in chunks))
+                        for part_out, tok in batch_results:
+                            merged_out.extend(part_out)
+                            total_tok += tok
+                    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+                    translated_slots = merged_out
+                    async with session.begin_nested():
+                        await session.execute(
+                            pg_insert(DocumentNarrative)
+                            .values(
+                                id=uuid.uuid4(),
+                                org_id=task_org_id,
+                                task_id=task_id,
+                                code=cache_code,
+                                inputs_hash=sig_hash,
+                                blocks=[],
+                                report={"strings": translated_slots},
+                                tokens=total_tok,
+                            )
+                            .on_conflict_do_nothing(constraint="uq_document_narrative_inputs")
+                        )
+                    await session.commit()
+                    session.info.pop("latest_templates", None)
+                    await session.refresh(task)
+                except Exception:  # noqa: BLE001
+                    await session.rollback()
+                    session.info.pop("latest_templates", None)
+                    await session.refresh(task)
+                    translated_slots = None
 
     tr_cite_map: dict[int, str] = {}
     fb_ctrl_tpl = ui.get("fallback_control", "{src} -> {rcp} #{idx}")
@@ -1356,88 +1379,104 @@ async def build_multilingual_consulting_report_blocks_async(
         if cached is not None and isinstance(cached.report, dict):
             out_list = _valid_slot_strings(unique_in, cached.report.get("strings"))
         if out_list is None:
-            try:
-                from app.analysis.english_report import SYSTEM_DOC_EN
-                from app.core.config import get_settings
-                from app.core.redaction import bind_egress, llm_scope
-                from app.iam.models import Organization
-
-                org = await session.get(Organization, task.org_id)
-                st = get_settings()
-                eff_model = (
-                    "deepseek-chat"
-                    if st.llm_model == "deepseek-flash" and "deepseek.com" in (st.llm_base_url or "")
-                    else st.llm_model
-                )
-                sys_p = SYSTEM_DOC_EN if lang == "en" else _system_prompt_for_lang(lang)
-                merged_tr: list[str] = []
-                total_tok = 0
-                with llm_scope():
-                    bind_egress(session, org)
-                    for start in range(0, len(unique_in), 20):
-                        chunk = unique_in[start : start + 20]
-                        if lang == "en":
-                            llm_res = await call_llm_json(
-                                [
-                                    {"role": "system", "content": sys_p},
-                                    {"role": "user", "content": json.dumps({"strings": chunk}, ensure_ascii=False)},
-                                ],
-                                model=eff_model,
-                                temperature=0.1,
-                                max_tokens=4096,
-                            )
-                            total_tok += int(llm_res.total_tokens or 0)
-                            res_j = llm_res.data if isinstance(llm_res.data, dict) else {}
-                            arr = res_j.get("strings") if isinstance(res_j, dict) else None
-                            if (
-                                not isinstance(arr, list)
-                                or len(arr) != len(chunk)
-                                or any(not isinstance(x, str) or not x.strip() for x in arr)
-                            ):
-                                raise ValueError("Consulting EN slot count mismatch or empty slot")
-                            merged_tr.extend(str(x) for x in arr)
-                        else:
-                            keyed_in = {str(i_k): v_k for i_k, v_k in enumerate(chunk)}
-                            llm_res = await call_llm_json(
-                                [
-                                    {"role": "system", "content": sys_p},
-                                    {"role": "user", "content": json.dumps({"slots": keyed_in}, ensure_ascii=False)},
-                                ],
-                                model=eff_model,
-                                temperature=0.1,
-                                max_tokens=4096,
-                            )
-                            total_tok += int(llm_res.total_tokens or 0)
-                            res_j = llm_res.data if isinstance(llm_res.data, dict) else {}
-                            s_map = res_j.get("slots") if isinstance(res_j.get("slots"), dict) else res_j
-                            if not isinstance(s_map, dict) or any(
-                                str(i_k) not in s_map or not str(s_map.get(str(i_k)) or "").strip()
-                                for i_k in range(len(chunk))
-                            ):
-                                raise ValueError("Consulting i18n slot map missing or incomplete")
-                            merged_tr.extend(str(s_map.get(str(i_k), "")) for i_k in range(len(chunk)))
-                from sqlalchemy.dialects.postgresql import insert as pg_insert
-
-                out_list = merged_tr
-                async with session.begin_nested():
-                    await session.execute(
-                        pg_insert(DocumentNarrative)
-                        .values(
-                            id=uuid.uuid4(),
-                            org_id=task.org_id,
-                            task_id=task.id,
-                            code=cache_code,
-                            inputs_hash=sig_hash,
-                            blocks=[],
-                            report={"strings": out_list},
-                            tokens=total_tok,
-                        )
-                        .on_conflict_do_nothing(constraint="uq_document_narrative_inputs")
+            async with _get_inflight_lock(f"consult:{task.id}:{cache_code}:{sig_hash}"):
+                cached2 = await session.scalar(
+                    select(DocumentNarrative).where(
+                        DocumentNarrative.task_id == task.id,
+                        DocumentNarrative.code == cache_code,
+                        DocumentNarrative.inputs_hash == sig_hash,
                     )
-                await session.commit()
-            except Exception:  # noqa: BLE001
-                await session.rollback()
-                out_list = None
+                )
+                if cached2 is not None and isinstance(cached2.report, dict):
+                    out_list = _valid_slot_strings(unique_in, cached2.report.get("strings"))
+                if out_list is None:
+                    try:
+                        from app.analysis.english_report import SYSTEM_DOC_EN
+                        from app.core.config import get_settings
+                        from app.core.redaction import bind_egress, llm_scope
+                        from app.iam.models import Organization
+
+                        org = await session.get(Organization, task.org_id)
+                        st = get_settings()
+                        eff_model = (
+                            "deepseek-chat"
+                            if st.llm_model == "deepseek-flash" and "deepseek.com" in (st.llm_base_url or "")
+                            else st.llm_model
+                        )
+                        sys_p = SYSTEM_DOC_EN if lang == "en" else _system_prompt_for_lang(lang)
+                        chunks_c = [unique_in[start : start + 24] for start in range(0, len(unique_in), 24)]
+                        sem_c = asyncio.Semaphore(4)
+
+                        async def _tr_consult_chunk(chunk: list[str]) -> tuple[list[str], int]:
+                            async with sem_c:
+                                if lang == "en":
+                                    llm_res = await call_llm_json(
+                                        [
+                                            {"role": "system", "content": sys_p},
+                                            {"role": "user", "content": json.dumps({"strings": chunk}, ensure_ascii=False)},
+                                        ],
+                                        model=eff_model,
+                                        temperature=0.1,
+                                        max_tokens=4096,
+                                    )
+                                    res_j = llm_res.data if isinstance(llm_res.data, dict) else {}
+                                    arr = res_j.get("strings") if isinstance(res_j, dict) else None
+                                    if (
+                                        not isinstance(arr, list)
+                                        or len(arr) != len(chunk)
+                                        or any(not isinstance(x, str) or not x.strip() for x in arr)
+                                    ):
+                                        raise ValueError("Consulting EN slot count mismatch or empty slot")
+                                    return [str(x) for x in arr], int(llm_res.total_tokens or 0)
+                                keyed_in = {str(i_k): v_k for i_k, v_k in enumerate(chunk)}
+                                llm_res = await call_llm_json(
+                                    [
+                                        {"role": "system", "content": sys_p},
+                                        {"role": "user", "content": json.dumps({"slots": keyed_in}, ensure_ascii=False)},
+                                    ],
+                                    model=eff_model,
+                                    temperature=0.1,
+                                    max_tokens=4096,
+                                )
+                                res_j = llm_res.data if isinstance(llm_res.data, dict) else {}
+                                s_map = res_j.get("slots") if isinstance(res_j.get("slots"), dict) else res_j
+                                if not isinstance(s_map, dict) or any(
+                                    str(i_k) not in s_map or not str(s_map.get(str(i_k)) or "").strip()
+                                    for i_k in range(len(chunk))
+                                ):
+                                    raise ValueError("Consulting i18n slot map missing or incomplete")
+                                return [str(s_map.get(str(i_k), "")) for i_k in range(len(chunk))], int(llm_res.total_tokens or 0)
+
+                        merged_tr: list[str] = []
+                        total_tok = 0
+                        with llm_scope():
+                            bind_egress(session, org)
+                            c_results = await asyncio.gather(*(_tr_consult_chunk(ch) for ch in chunks_c))
+                            for part_tr, tok_c in c_results:
+                                merged_tr.extend(part_tr)
+                                total_tok += tok_c
+                        from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+                        out_list = merged_tr
+                        async with session.begin_nested():
+                            await session.execute(
+                                pg_insert(DocumentNarrative)
+                                .values(
+                                    id=uuid.uuid4(),
+                                    org_id=task.org_id,
+                                    task_id=task.id,
+                                    code=cache_code,
+                                    inputs_hash=sig_hash,
+                                    blocks=[],
+                                    report={"strings": out_list},
+                                    tokens=total_tok,
+                                )
+                                .on_conflict_do_nothing(constraint="uq_document_narrative_inputs")
+                            )
+                        await session.commit()
+                    except Exception:  # noqa: BLE001
+                        await session.rollback()
+                        out_list = None
         if out_list is not None:
             tr_lookup = dict(zip(unique_in, out_list, strict=False))
 

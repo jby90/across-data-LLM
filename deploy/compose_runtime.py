@@ -47,15 +47,15 @@ def main():
     host_mib = _host_mem_mib()
     if 0 < host_mib <= 2300:
         low_ram_defaults = {
-            "CYSH_DB_MEM_LIMIT": "544m",
+            "CYSH_DB_MEM_LIMIT": "448m",
             "CYSH_PG_SHARED_BUFFERS": "96MB",
             "CYSH_PG_WORK_MEM": "2MB",
             "CYSH_PG_MAX_CONNECTIONS": "40",
-            "CYSH_API_MEM_LIMIT": "512m",
+            "CYSH_API_MEM_LIMIT": "672m",
             "CYSH_DB_POOL_SIZE": "6",
             "CYSH_DB_MAX_OVERFLOW": "6",
             "CYSH_MAX_CONCURRENT_PDF_RENDERS": "1",
-            "CYSH_WORKER_MEM_LIMIT": "192m",
+            "CYSH_WORKER_MEM_LIMIT": "160m",
             "CYSH_WORKER_POOL_SIZE": "1",
             "CYSH_WORKER_MAX_OVERFLOW": "1",
         }

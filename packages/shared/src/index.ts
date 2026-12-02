@@ -148,7 +148,15 @@ export function createClient(side: Side, onUnauthorized: () => void) {
       path.startsWith('/api/auth/') ||
       path === '/api/user/me' ||
       path === '/api/admin/me'
-    const timeoutMs = isAuthOrProbe ? 12000 : 90000
+    const isLongReport =
+      path.includes('/preview-i18n') ||
+      path.includes('/preview-en') ||
+      path.includes('/preview-edpb-en') ||
+      path.includes('/export-i18n') ||
+      path.includes('/export-en') ||
+      path.includes('/export.zip') ||
+      path.includes('/export.pdf')
+    const timeoutMs = isAuthOrProbe ? 12000 : isLongReport ? 240000 : 90000
     const ctrl = new AbortController()
     const timer = globalThis.setTimeout(() => ctrl.abort(), timeoutMs)
     let res: Response

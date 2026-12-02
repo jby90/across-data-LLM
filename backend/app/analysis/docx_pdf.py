@@ -14,6 +14,8 @@ process); callers in request handlers run them in a worker thread.
 
 from __future__ import annotations
 
+import ctypes
+import gc
 import hashlib
 import io
 import os
@@ -29,6 +31,38 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from app.analysis.export_sanitize import sanitize_pdf_metadata
+
+
+def _trim_heap() -> None:
+    """Encourage Python and glibc to return idle heap pages to Linux before/after spawning LibreOffice."""
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _is_low_ram_linux() -> bool:
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("MemTotal:"):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    return (int(parts[1]) // 1024) <= 2300
+    except OSError:
+        pass
+    return False
+
+
+def _raise_child_oom_score() -> None:
+    """Prefer sacrificing the transient soffice child over killing uvicorn if a freak DOCX spikes RAM."""
+    try:
+        Path("/proc/self/oom_score_adj").write_text("500", encoding="ascii")
+    except OSError:
+        pass
 
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _W = "{" + _W_NS + "}"
@@ -316,14 +350,44 @@ def _convert_dir(folder: Path, kind: str) -> None:
         if kind == "libreoffice":
             files = sorted(str(p) for p in folder.glob("*.docx"))
             soffice_bin = _soffice() or "soffice"
-            for idx in range(0, len(files), 2):
-                batch = files[idx : idx + 2]
-                with tempfile.TemporaryDirectory(prefix="cysh-lo-prof-") as prof:
-                    user_install = f"-env:UserInstallation={Path(prof).resolve().as_uri()}"
-                    subprocess.run(
-                        [soffice_bin, user_install, "--headless", "--norestore", "--convert-to", "pdf", "--outdir", str(folder), *batch],
-                        check=True, capture_output=True, timeout=TIMEOUT,
-                    )
+            step = 1 if _is_low_ram_linux() else 2
+            lo_env = {
+                **os.environ,
+                "SAL_DISABLE_OPENCL": "1",
+                "SAL_USE_VCLPLUGIN": "svp",
+                "MALLOC_ARENA_MAX": "2",
+            }
+            preexec = _raise_child_oom_score if sys.platform.startswith("linux") else None
+            _trim_heap()
+            try:
+                for idx in range(0, len(files), step):
+                    batch = files[idx : idx + step]
+                    with tempfile.TemporaryDirectory(prefix="cysh-lo-prof-") as prof:
+                        user_install = f"-env:UserInstallation={Path(prof).resolve().as_uri()}"
+                        subprocess.run(
+                            [
+                                soffice_bin,
+                                user_install,
+                                "--headless",
+                                "--norestore",
+                                "--nofirststartwizard",
+                                "--nologo",
+                                "--nodefault",
+                                "--nolockcheck",
+                                "--convert-to",
+                                "pdf",
+                                "--outdir",
+                                str(folder),
+                                *batch,
+                            ],
+                            check=True,
+                            capture_output=True,
+                            timeout=TIMEOUT,
+                            env=lo_env,
+                            preexec_fn=preexec,
+                        )
+            finally:
+                _trim_heap()
             return
         script = folder / "convert.ps1"
         script.write_text(WORD_SCRIPT, encoding="utf-8")

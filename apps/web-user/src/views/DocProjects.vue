@@ -2201,7 +2201,12 @@ function jumpFromCompare(id: string) {
       <ProjectChat v-if="project && !isNew" ref="chatRef" :project-id="project.id" :disabled="locked" :readonly="!editable" :max-width="chatMax" :apply-fn="applyCopilotProposals" :undo-fn="undoCopilotProposals" :upload-fn="uploadFromChat" @changed="refreshSoon" @open="onChatOpen" />
     </div>
     <el-drawer v-model="previewVisible" :title="previewTitle" size="min(1040px, 94vw)" append-to-body destroy-on-close>
-      <div v-loading="previewLoading" class="preview-body" data-testid="doc-preview-drawer">
+      <div
+        v-loading="previewLoading"
+        :element-loading-text="previewForeignLang ? '正在编译并缓存外文正式稿（首次约需 15–35 秒，后续秒开）…' : '正在加载文件预览…'"
+        class="preview-body"
+        data-testid="doc-preview-drawer"
+      >
         <div class="preview-meta">
           <el-tag size="small" :type="previewKind === 'edited' ? 'warning' : previewKind === 'official_docx' ? 'success' : 'info'">{{ previewKind === 'edited' ? '在线修订版' : previewKind === 'official_docx' ? '法定申报表填报预览' : '标准合规报告预览' }}</el-tag>
           <span class="muted">{{ previewSubtitle }}</span>
