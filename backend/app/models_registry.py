@@ -9,6 +9,7 @@ from app.analysis import document_instances as document_instance_models  # noqa:
 from app.analysis import document_narrative as document_narrative_models  # noqa: F401
 from app.analysis import document_templates as document_template_models  # noqa: F401
 from app.analysis import models as analysis_models  # noqa: F401
+from app.analysis import policy_vault as policy_vault_models  # noqa: F401
 from app.audit import models as audit_models  # noqa: F401
 from app.core import egress_models  # noqa: F401
 from app.forms import models as forms_models  # noqa: F401

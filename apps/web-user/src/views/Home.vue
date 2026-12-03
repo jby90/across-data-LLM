@@ -729,21 +729,37 @@ const visibleCards = [
 
 const portalTrialCards = [
   { path: '/knowledge', icon: 'book', title: '法规知识库', desc: '查阅目标国现行法规双语对照、国家合规简报与汽车数据标准目录' },
-  { path: '/analysis', icon: 'shield', title: '咨询助手', desc: '针对跨境流向与合规问题在线提问，回答逐条附现行有效条文依据' },
-  { path: '/admission?tab=library', icon: 'flow', title: '海外属地准入事项库', desc: '按目标国家与车载产品类别检索法定准入事项、受理机关与法定申报表' },
+  { path: '/analysis', icon: 'shield', title: '咨询助手', desc: '针对跨境流向与合规问题在线提问，回答逐条附现行有效条文依据并直达对应功能' },
+  { path: '/admission?tab=library', icon: 'flow', title: '海外属地准入事项库', desc: '按目标国家与车载产品类别检索法定合规事项、受理机关与法定申报表' },
 ]
+
+const homeNavQuery = ref('')
+const HOME_NAV_PROMPTS = [
+  '车联网遥测数据向德国传输需要办理哪些合规手续？',
+  '新加坡道路测试采集车外视频有哪些本地存储要求？',
+  '向摩洛哥出口智能网联车型需要提交哪几份官方申报表？',
+]
+function submitHomeNav(preset?: string) {
+  const q = (preset ?? homeNavQuery.value).trim()
+  if (!q) {
+    void router.push('/analysis')
+    return
+  }
+  homeNavQuery.value = ''
+  void router.push({ path: '/analysis', query: { ask: q } })
+}
 </script>
 
 <template>
   <div class="home-wrap">
-    <!-- 门户体验访客：同款旗舰视觉底座，但严格限定为“公开法规覆盖与个人体验权限”（零企业项目/零流向/零风险/零导出） -->
+    <!-- 企业试用账号：同款旗舰视觉底座，严格限定为“公开法规覆盖与本单位试用问答”（零正式项目/零流向/零导出） -->
     <section v-if="isPortalTrial" class="portal-welcome user-board" data-testid="home-portal-welcome">
       <div class="portal-head">
         <div class="portal-badge-row">
-          <span class="perm-role-chip portal">门户体验访客权限 · 仅限查阅公开法规库与个人问答（企业项目与导出已隔离）</span>
+          <span class="perm-role-chip portal">企业试用空间权限 · 仅限查阅公开法规库与在线问答（正式项目创建与导出待转正开通）</span>
         </div>
-        <h1>欢迎体验车研数合汽车跨境数据合规服务平台</h1>
-        <p>当前为门户公开注册体验账号：您可免费查阅全球在册汽车数据法规、国家八维合规简报与海外属地准入事项库，或使用咨询助手开展法规问答（提问记录仅本人可见，不含企业评估项目创建与正式文书导出权限）。</p>
+        <h1>欢迎试用车研数合汽车跨境数据合规服务平台</h1>
+        <p>当前为自助注册企业试用账号：您可查阅全球在册汽车数据法规、国家八维合规简报与海外属地合规事项库，或使用咨询助手开展法规问答与跨模块语义直达（试用期提问独立隔离保存，转入签约企业后即可开通正式合规评估与多语种文书导出）。</p>
       </div>
 
       <div v-if="kbSummary" class="kpi-strip portal-kpi5" aria-label="平台公开法规底座能力">
@@ -772,8 +788,8 @@ const portalTrialCards = [
       <div v-if="kbSummary" class="portal-map-panel">
         <div class="map-topbar">
           <div>
-            <h2>平台公开法规与准入覆盖分布预览（访客体验视图）</h2>
-            <span class="map-sub">仅展示平台公开收录的 {{ kbSummary.covered_jurisdictions }} 个国家与地区法规底座，不包含任何企业项目或跨境传输路线</span>
+            <h2>平台公开法规与属地合规覆盖分布预览（企业试用视图）</h2>
+            <span class="map-sub">仅展示平台公开收录的 {{ kbSummary.covered_jurisdictions }} 个国家与地区法规底座，不包含任何正式企业项目或跨境传输路线</span>
           </div>
           <RouterLink to="/knowledge" class="mf-cta">进入法规知识库 →</RouterLink>
         </div>
@@ -1350,6 +1366,37 @@ const portalTrialCards = [
           </div>
         </section>
       </div>
+
+      <section v-if="!isFullscreen" class="semantic-nav-bar" data-testid="home-semantic-nav">
+        <div class="semantic-nav-top">
+          <div class="semantic-nav-title">
+            <strong>智能合规语义导航</strong>
+            <span>输入目标国家与车载业务问题，咨询助手自动匹配现行条文并给出法规库、八维简报、合规评估与属地事项一键直达入口</span>
+          </div>
+          <div class="semantic-nav-form">
+            <el-input
+              v-model="homeNavQuery"
+              placeholder="例如：车联网遥测数据向德国传输需要办理哪些合规手续？"
+              clearable
+              data-testid="home-semantic-input"
+              @keyup.enter="submitHomeNav()"
+            />
+            <el-button type="primary" data-testid="home-semantic-submit" @click="submitHomeNav()">智能问答直达</el-button>
+          </div>
+        </div>
+        <div class="semantic-nav-chips">
+          <span class="semantic-chip-label">常见场景直达：</span>
+          <button
+            v-for="p in HOME_NAV_PROMPTS"
+            :key="p"
+            type="button"
+            class="semantic-chip"
+            @click="submitHomeNav(p)"
+          >
+            {{ p }}
+          </button>
+        </div>
+      </section>
 
       <nav v-if="!isFullscreen" class="quick-links" aria-label="常用功能" data-testid="home-quick">
         <RouterLink v-for="card in visibleCards" :key="card.path" :to="card.path" class="quick-link">
@@ -2530,6 +2577,71 @@ const portalTrialCards = [
   width: 36px;
   height: 36px;
   margin: 0;
+}
+
+.semantic-nav-bar {
+  background: #ffffff;
+  border: 1px solid var(--cy-line);
+  border-radius: 10px;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.semantic-nav-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.semantic-nav-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 240px;
+  flex: 1;
+}
+.semantic-nav-title strong {
+  font-size: 15px;
+  font-weight: 600;
+  color: #0f172a;
+}
+.semantic-nav-title span {
+  font-size: 13px;
+  color: #64748b;
+}
+.semantic-nav-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1.2;
+  min-width: min(420px, 100%);
+}
+.semantic-nav-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.semantic-chip-label {
+  font-size: 13px;
+  color: #64748b;
+}
+.semantic-chip {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.semantic-chip:hover {
+  border-color: #2563eb;
+  color: #1d4ed8;
+  background: #eff6ff;
 }
 
 @media (max-width: 1240px) {

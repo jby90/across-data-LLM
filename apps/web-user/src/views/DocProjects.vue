@@ -902,6 +902,11 @@ watch(openId, (id) => {
 })
 onMounted(async () => {
   options.value = await api.get<Options>('/api/analysis/doc-projects/options')
+  const qRec = typeof route.query.recipient === 'string' ? route.query.recipient.trim() : ''
+  if (qRec && !openId.value) {
+    startForm.source = startForm.source || '中国'
+    startForm.recipient = qRec
+  }
   await loadList()
   if (openId.value) await open(openId.value)
   else if (!editable.value && items.value.length > 0) await router.replace({ query: { project: items.value[0].id } })

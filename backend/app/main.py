@@ -575,9 +575,10 @@ def create_app() -> FastAPI:
 
     app.include_router(whitepaper_router.user_router)
     app.include_router(whitepaper_router.admin_router)
-    from app.analysis import attachments_router
+    from app.analysis import attachments_router, policy_vault
 
     app.include_router(attachments_router.router)
+    app.include_router(policy_vault.router)
     from app.knowledge.term_routes import admin as term_admin
     from app.knowledge.term_routes import user as term_user
 

@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 from functools import lru_cache
 from typing import Literal
 
@@ -77,6 +78,12 @@ class Settings(BaseSettings):
     legal_nature_screening_enabled: bool = True
     # 咨询版报告的导出是否带“待核对/机翻/复核状态”类提示；现阶段只关注流程与报告质量，默认不显示
     report_review_notices: bool = False
+    # 企业账号未自配大模型接口时，是否允许降级使用平台默认演示模型（演示/本地默认开启，正式 SaaS 可关闭强制企业自配）
+    allow_platform_llm_fallback: bool = True
+    # 是否允许企业自定义模型指向内网/HTTP 推理服务（公网 SaaS 默认关闭防 SSRF；私有化本地部署开启以连接内网推理机）
+    allow_private_llm_endpoints: bool = False
+    # 是否开启企业合规制度资料库管理（私有化部署默认开启，支持跨对话复用制度文档；公网 SaaS 可按需关闭）
+    enterprise_doc_vault_enabled: bool = True
 
     @field_validator("database_url")
     @classmethod

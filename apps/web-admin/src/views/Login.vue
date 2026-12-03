@@ -80,7 +80,7 @@ async function submit() {
         <circle cx="300" cy="30" r="8" fill="currentColor" />
         <circle cx="570" cy="300" r="8" fill="currentColor" />
       </svg>
-      <div class="login-story-footer">法规知识库 · 合规评估 · 海外属地准入</div>
+      <div class="login-story-footer">法规知识库 · 合规评估 · 属地合规指南</div>
     </section>
     <main class="login-main">
       <div class="login-form">
@@ -117,7 +117,7 @@ async function submit() {
           /></el-button>
         </el-form>
         <div class="login-switch">
-          企业用户或体验访客？<template v-if="userUrl"
+          企业账号登录或注册？<template v-if="userUrl"
             ><a :href="userUrl" data-testid="switch-to-user">前往用户工作台<AppIcon name="arrow" /></a
           ></template>
         </div>

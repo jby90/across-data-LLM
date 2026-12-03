@@ -27,8 +27,16 @@ const newOrg = ref('')
 const showInactiveOrgs = ref(false)
 const editing = ref<OrgOut | null>(null)
 const termsText = ref('')
+const builtinRedaction = ref(true)
 const saving = ref(false)
 const expanded = ref<string[]>([])
+const AUTO_RND_TEMPLATE_TERMS = [
+  '未公开换代车型研发代号',
+  '智驾影子模式实车路测路线',
+  '车云双向认证根证书指纹',
+  '高精地图加密偏置控制参数',
+  '三电热失控标定实验台架编号',
+]
 
 const usersOf = (orgId: string) => users.value.filter((u) => u.org_id === orgId)
 const memberCountOf = (orgId: string) => usersOf(orgId).filter((u) => u.is_active && u.role === 'member').length
@@ -52,7 +60,7 @@ const superAdminCount = computed(() => admins.value.filter((u) => u.is_active &&
 const inactiveAdminCount = computed(() => admins.value.filter((u) => !u.is_active).length)
 const hasAnyDialogOpen = computed(() => dialog.open || pwdDialog.open || promoteDialog.open || !!editing.value)
 const me = useAuth()
-const SOURCE: Record<string, string> = { admin: '超级管理员开通', portal: '门户注册' }
+const SOURCE: Record<string, string> = { admin: '超级管理员开通', portal: '企业自助注册' }
 const ORG_ROLE_DISPLAY: Record<'member' | 'viewer', string> = {
   member: '企业用户（编辑者）',
   viewer: '普通查看者（只读用户）',
@@ -200,6 +208,13 @@ async function createOrg() {
 function editTerms(org: OrgOut) {
   editing.value = org
   termsText.value = (org.llm_redaction_terms || []).join('\n')
+  builtinRedaction.value = org.builtin_redaction_enabled !== false
+}
+
+function appendAutoTemplate() {
+  const existing = termsText.value.split('\n').map((s) => s.trim()).filter(Boolean)
+  const merged = Array.from(new Set([...existing, ...AUTO_RND_TEMPLATE_TERMS]))
+  termsText.value = merged.join('\n')
 }
 
 async function saveTerms() {
@@ -212,6 +227,7 @@ async function saveTerms() {
   try {
     await api.patch(`/admin/orgs/${editing.value.id}/redaction`, {
       terms: termsText.value.split('\n').map((s) => s.trim()).filter(Boolean),
+      builtin_redaction_enabled: builtinRedaction.value,
     })
     editing.value = null
     await load()
@@ -314,7 +330,7 @@ onUnmounted(() => {
     <header class="page-heading">
       <div>
         <h1>企业与账号</h1>
-        <p>管理后台四类权限角色账号：管理端设超级管理员、运维管理员；企业下细分为<strong>企业用户（编辑者，可新建与修改报告）</strong>与<strong>普通查看者（只读用户，仅限查阅、禁止新建或修改，控制并发与误改风险）</strong>，门户自助注册体验账号归属独立体验空间隔离管理。</p>
+        <p>管理后台四类权限角色账号：管理端设超级管理员、运维管理员；企业下细分为<strong>企业用户（编辑者，可新建与修改报告、自配本企业模型接口）</strong>与<strong>普通查看者（只读用户，仅限查阅、禁止新建或修改，控制并发与误改风险）</strong>，企业自助注册试用账号归属独立试用空间隔离管理。</p>
       </div>
     </header>
 
@@ -388,14 +404,20 @@ onUnmounted(() => {
               <h3>模型调用敏感词保护清单</h3>
               <el-button size="small" @click="editTerms(row)">设置</el-button>
             </div>
-            <p class="terms-line">企业名称默认受保护；{{ (row.llm_redaction_terms || []).length ? `已配置 ${row.llm_redaction_terms.length} 项专有名词：${row.llm_redaction_terms.join('、')}` : '可按需补充车型代号、内部项目名称等专有名词' }}</p>
+            <p class="terms-line">企业名称默认受保护；汽车行业默认脱敏词库：<strong>{{ row.builtin_redaction_enabled !== false ? '已启用' : '已关闭' }}</strong>；{{ (row.llm_redaction_terms || []).length ? `另已配置 ${row.llm_redaction_terms.length} 项专有名词：${row.llm_redaction_terms.join('、')}` : '可按需补充车型代号、内部项目名称等专有名词' }}</p>
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="企业名称（公司全称）" min-width="240">
+      <el-table-column label="企业名称（公司全称）" min-width="230">
         <template #default="{ row }">
           <span>{{ row.name }}</span>
           <el-tag v-if="!row.is_active" size="small" type="info" style="margin-left: 8px">已停用</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="业务端模型接口" width="210">
+        <template #default="{ row }">
+          <span v-if="row.custom_llm_enabled" class="cy-status cy-status--done">企业自配接口{{ row.custom_llm_model ? `（${row.custom_llm_model}）` : '' }}</span>
+          <span v-else class="muted">平台默认通道</span>
         </template>
       </el-table-column>
       <el-table-column label="账号分布" width="250"><template #default="{ row }">企业用户 {{ memberCountOf(row.id) }} · 普通查看者 {{ viewerCountOf(row.id) }}<template v-if="inactiveOrgCountOf(row.id) > 0">（停用 {{ inactiveOrgCountOf(row.id) }} 个）</template></template></el-table-column>
@@ -439,7 +461,7 @@ onUnmounted(() => {
 
     <section v-if="trialUsers.length || route.query.trial === '1'" ref="trialSectionRef" class="admins" data-testid="trial-users-section">
       <div class="detail-head">
-        <h2>门户独立体验空间账号<small class="section-count">（共 {{ trialUsers.length }} 个 · 物理沙箱隔离）</small></h2>
+        <h2>企业自助注册试用账号<small class="section-count">（共 {{ trialUsers.length }} 个 · 独立企业沙箱隔离）</small></h2>
       </div>
       <el-table v-if="trialUsers.length" :data="trialUsers" border size="small" data-testid="trial-users-table">
         <el-table-column label="姓名" width="140"><template #default="{ row }">{{ userName(row) }}</template></el-table-column>
@@ -447,7 +469,7 @@ onUnmounted(() => {
         <el-table-column prop="org_name" label="注册填报单位" min-width="200" />
         <el-table-column label="隔离状态" width="180">
           <template #default="{ row }">
-            <span class="muted">{{ row.is_active ? '独立体验沙箱 · 只读隔离' : '已停用' }}</span>
+            <span class="muted">{{ row.is_active ? '企业试用沙箱 · 只读隔离' : '已停用' }}</span>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="160" :fixed="isMobile ? false : 'right'" class-name="cy-col-nowrap">
@@ -456,7 +478,7 @@ onUnmounted(() => {
           </template>
         </el-table-column>
       </el-table>
-      <p v-else class="empty">当前暂无门户自助注册体验账号</p>
+      <p v-else class="empty">当前暂无企业自助注册待转正试用账号</p>
     </section>
 
     <el-dialog v-model="promoteDialog.open" :title="promoteDialog.user ? `转入签约企业 · ${promoteDialog.user.email}` : '转入签约企业'" width="min(480px, 94vw)">
@@ -518,9 +540,13 @@ onUnmounted(() => {
       </template>
     </el-dialog>
 
-    <el-dialog :model-value="!!editing" :title="editing ? `${editing.name} · 模型调用敏感词保护清单` : ''" width="min(520px, 94vw)" @close="editing = null">
-      <p>向外部大模型发送请求前，所列专有名词将自动替换为占位代号，返回结果后再行还原。企业名称默认受保护，可按需补充内部车型代号、项目名称等专有名词。</p>
-      <el-input v-model="termsText" type="textarea" :rows="6" aria-label="模型调用敏感词保护清单" placeholder="每行输入一项专有名词" />
+    <el-dialog :model-value="!!editing" :title="editing ? `${editing.name} · 模型调用敏感词保护清单` : ''" width="min(540px, 94vw)" @close="editing = null">
+      <p>向外部大模型发送请求前，所列专有名词将自动替换为占位代号，返回结果后再行还原。企业名称默认受保护，系统同步内置汽车行业测绘坐标与车云密钥默认脱敏规则。</p>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 12px;flex-wrap:wrap">
+        <el-checkbox v-model="builtinRedaction" data-testid="org-builtin-redaction-chk">启用汽车行业默认敏感词与车云测绘凭证脱敏包</el-checkbox>
+        <el-button size="small" @click="appendAutoTemplate">载入车企研发推荐词模板</el-button>
+      </div>
+      <el-input v-model="termsText" type="textarea" :rows="6" aria-label="模型调用敏感词保护清单" placeholder="每行输入一项企业自定义专有名词（如内部车型代号、研发项目名称）" />
       <template #footer>
         <el-button @click="editing = null">取消</el-button>
         <el-button type="primary" :loading="saving" @click="saveTerms">保存</el-button>

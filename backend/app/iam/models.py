@@ -36,6 +36,23 @@ class Organization(Base):
     llm_redaction_terms: Mapped[list[str]] = mapped_column(
         JSONB, default=list, server_default=text("'[]'::jsonb")
     )
+    builtin_redaction_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true")
+    )
+    # 企业账号自主配置的大模型连接信息（静态加密存储，与管理端后台自有模型资源物理隔离）
+    custom_llm_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    custom_llm_provider: Mapped[str] = mapped_column(
+        String(32), default="deepseek", server_default=text("'deepseek'")
+    )
+    custom_llm_base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    custom_llm_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    custom_llm_api_key_enc: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    custom_llm_key_hint: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    custom_llm_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     # 种子数据里的演示企业，只用于演示；真实企业由门户注册或管理端开通，名称取注册时填的公司全称
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))

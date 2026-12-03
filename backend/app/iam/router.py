@@ -20,6 +20,8 @@ from app.iam.models import ADMIN_ROLES, ROLE_ZH, USER_ROLES, Organization, Role,
 from app.iam.schemas import (
     AccountProfileOut,
     AccountProfileUpdate,
+    EnterpriseLlmConfigIn,
+    EnterpriseLlmTestIn,
     LoginRequest,
     OrgCreate,
     OrgOut,
@@ -128,8 +130,12 @@ async def admin_exchange(
 
 
 def _profile_out(user: User, org: Organization | None) -> AccountProfileOut:
+    from app.core.config import get_settings
+    from app.core.org_llm_crypto import org_llm_status_summary
+
     role = Role(user.role)
     is_trial = bool(org is not None and service.is_trial_org_name(org.name))
+    llm_st = org_llm_status_summary(org) if org is not None else {"enabled": False}
     return AccountProfileOut(
         id=user.id,
         email=user.email,
@@ -141,6 +147,8 @@ def _profile_out(user: User, org: Organization | None) -> AccountProfileOut:
         signup_source=user.signup_source,
         can_export=role != Role.VIEWER or bool(user.can_export),
         is_trial=is_trial,
+        custom_llm_enabled=bool(llm_st.get("enabled")),
+        enterprise_doc_vault_enabled=bool(get_settings().enterprise_doc_vault_enabled),
     )
 
 
@@ -267,13 +275,31 @@ async def update_org(
     return org
 
 
-async def _save_redaction_terms(session, org_id, terms, actor_id):
+async def _save_redaction_terms(
+    session,
+    org_id,
+    terms,
+    actor_id,
+    *,
+    builtin_redaction_enabled: bool | None = None,
+    allow_trial_org: bool = False,
+):
     from app.knowledge.models import KnowledgeAuditRecord
 
     org = await session.get(Organization, org_id)
-    if org is None or service.is_trial_org_name(org.name):
+    if org is None or (not allow_trial_org and service.is_trial_org_name(org.name)):
         raise HTTPException(404, "企业不存在")
-    payload = {"before": org.llm_redaction_terms or [], "after": terms}
+    next_builtin = (
+        bool(getattr(org, "builtin_redaction_enabled", True))
+        if builtin_redaction_enabled is None
+        else bool(builtin_redaction_enabled)
+    )
+    payload = {
+        "before": org.llm_redaction_terms or [],
+        "after": terms,
+        "builtin_before": bool(getattr(org, "builtin_redaction_enabled", True)),
+        "builtin_after": next_builtin,
+    }
     session.add(
         KnowledgeAuditRecord(
             target_type="organization_redaction",
@@ -287,6 +313,7 @@ async def _save_redaction_terms(session, org_id, terms, actor_id):
         )
     )
     org.llm_redaction_terms = terms
+    org.builtin_redaction_enabled = next_builtin
     await session.commit()
     return org
 
@@ -298,7 +325,13 @@ async def set_org_redaction(
     principal: Principal = Depends(require_super_admin),
     session: AsyncSession = Depends(get_session),
 ):
-    return await _save_redaction_terms(session, org_id, body.terms, principal.user_id)
+    return await _save_redaction_terms(
+        session,
+        org_id,
+        body.terms,
+        principal.user_id,
+        builtin_redaction_enabled=body.builtin_redaction_enabled,
+    )
 
 
 
@@ -445,3 +478,268 @@ async def user_me(
     session: AsyncSession = Depends(get_session),
 ):
     return await session.get(User, p.user_id)
+
+
+async def _require_user_org(p: Principal, session: AsyncSession) -> Organization:
+    if p.org_id is None:
+        raise HTTPException(403, "当前账号未归属企业单位")
+    org = await session.get(Organization, p.org_id)
+    if org is None or not org.is_active:
+        raise HTTPException(404, "所属企业不存在或已停用")
+    return org
+
+
+def _build_org_settings_out(org: Organization, role: Role) -> dict:
+    from app.core.config import get_settings
+    from app.core.org_llm_crypto import ORG_LLM_PRESETS, org_llm_status_summary
+    from app.core.redaction import AUTOMOTIVE_REDACTION_PRESET_PACKS
+
+    can_manage = role == Role.MEMBER
+    llm_info = org_llm_status_summary(org)
+    if not can_manage:
+        # 只读查看者不回显具体接口地址与掩码，仅可见本企业当前是否已启用自有模型服务
+        llm_info = {
+            **llm_info,
+            "base_url": "",
+            "key_hint": "已由企业管理员配置" if llm_info.get("configured") else "",
+        }
+    return {
+        "org_id": str(org.id),
+        "org_name": service.strip_trial_org_suffix(org.name),
+        "is_trial": service.is_trial_org_name(org.name),
+        "can_manage": can_manage,
+        "llm": llm_info,
+        "llm_presets": ORG_LLM_PRESETS,
+        "redaction": {
+            "builtin_enabled": bool(getattr(org, "builtin_redaction_enabled", True)),
+            "custom_terms": list(org.llm_redaction_terms or []),
+            "preset_packs": AUTOMOTIVE_REDACTION_PRESET_PACKS,
+        },
+        "enterprise_doc_vault_enabled": bool(get_settings().enterprise_doc_vault_enabled),
+    }
+
+
+@user_router.get("/org-settings", summary="读取本企业智能模型与出站脱敏设置")
+async def get_user_org_settings(
+    p: Principal = Depends(principal_for(AUD_USER, Role.MEMBER)),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    org = await _require_user_org(p, session)
+    return _build_org_settings_out(org, p.role)
+
+
+@user_router.put("/org-settings/llm", summary="保存本企业自定义智能模型连接配置")
+async def save_user_org_llm(
+    body: EnterpriseLlmConfigIn,
+    request: Request,
+    p: Principal = Depends(principal_for(AUD_USER, Role.MEMBER)),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    from datetime import UTC, datetime
+
+    from app.audit.service import set_detail
+    from app.core.org_llm_crypto import (
+        ORG_LLM_PRESETS,
+        encrypt_api_key,
+        mask_api_key,
+        validate_custom_llm_base_url,
+        validate_custom_llm_model,
+    )
+    from app.knowledge.models import KnowledgeAuditRecord
+
+    if p.role != Role.MEMBER:
+        raise HTTPException(403, "查看账号只能查看，不能新建或修改")
+    org = await _require_user_org(p, session)
+
+    valid_providers = {item["provider"] for item in ORG_LLM_PRESETS}
+    provider = body.provider.strip().lower()
+    if provider not in valid_providers:
+        provider = "custom"
+    try:
+        clean_url = validate_custom_llm_base_url(body.base_url)
+        clean_model = validate_custom_llm_model(body.model)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+    raw_key = (body.api_key or "").strip()
+    if raw_key:
+        try:
+            enc_key = encrypt_api_key(raw_key)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        key_hint = mask_api_key(raw_key)
+    elif org.custom_llm_api_key_enc:
+        enc_key = org.custom_llm_api_key_enc
+        key_hint = org.custom_llm_key_hint or "已配置密钥"
+    else:
+        raise HTTPException(422, "首次配置请填写有效的模型服务访问密钥")
+
+    audit_payload = {
+        "enabled": bool(body.enabled),
+        "provider": provider,
+        "base_url": clean_url,
+        "model": clean_model,
+        "key_updated": bool(raw_key),
+    }
+    session.add(
+        KnowledgeAuditRecord(
+            target_type="organization_llm_config",
+            target_id=org.id,
+            action="org_custom_llm_saved",
+            actor_id=p.user_id,
+            payload=audit_payload,
+            content_hash=hashlib.sha256(
+                json.dumps(audit_payload, sort_keys=True, ensure_ascii=False).encode()
+            ).hexdigest(),
+        )
+    )
+    org.custom_llm_enabled = bool(body.enabled)
+    org.custom_llm_provider = provider
+    org.custom_llm_base_url = clean_url
+    org.custom_llm_model = clean_model
+    org.custom_llm_api_key_enc = enc_key
+    org.custom_llm_key_hint = key_hint
+    org.custom_llm_updated_at = datetime.now(UTC)
+    set_detail(
+        request,
+        summary=f"更新企业“{service.strip_trial_org_suffix(org.name)}”智能模型连接配置（模型：{clean_model}，启用：{'是' if body.enabled else '否'}）",
+    )
+    await session.commit()
+    return _build_org_settings_out(org, p.role)
+
+
+@user_router.delete("/org-settings/llm", summary="清除本企业自定义智能模型配置")
+async def clear_user_org_llm(
+    request: Request,
+    p: Principal = Depends(principal_for(AUD_USER, Role.MEMBER)),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    from datetime import UTC, datetime
+
+    from app.audit.service import set_detail
+    from app.knowledge.models import KnowledgeAuditRecord
+
+    if p.role != Role.MEMBER:
+        raise HTTPException(403, "查看账号只能查看，不能新建或修改")
+    org = await _require_user_org(p, session)
+    audit_payload = {"action": "cleared"}
+    session.add(
+        KnowledgeAuditRecord(
+            target_type="organization_llm_config",
+            target_id=org.id,
+            action="org_custom_llm_cleared",
+            actor_id=p.user_id,
+            payload=audit_payload,
+            content_hash=hashlib.sha256(b'{"action":"cleared"}').hexdigest(),
+        )
+    )
+    org.custom_llm_enabled = False
+    org.custom_llm_base_url = None
+    org.custom_llm_model = None
+    org.custom_llm_api_key_enc = None
+    org.custom_llm_key_hint = None
+    org.custom_llm_updated_at = datetime.now(UTC)
+    set_detail(request, summary=f"清除企业“{service.strip_trial_org_suffix(org.name)}”自定义智能模型配置")
+    await session.commit()
+    return _build_org_settings_out(org, p.role)
+
+
+@user_router.post("/org-settings/llm/test", summary="一键测试本企业智能模型连接")
+async def test_user_org_llm(
+    body: EnterpriseLlmTestIn,
+    p: Principal = Depends(principal_for(AUD_USER, Role.MEMBER)),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    import httpx
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.analysis.llm import LlmUnavailableError, post_model
+    from app.core.org_llm_crypto import (
+        decrypt_api_key,
+        validate_custom_llm_base_url,
+        validate_custom_llm_model,
+    )
+    from app.core.redaction import llm_scope, org_redaction_aliases
+
+    if p.role != Role.MEMBER:
+        raise HTTPException(403, "查看账号只能查看，不能新建或修改")
+    org = await _require_user_org(p, session)
+    try:
+        clean_url = validate_custom_llm_base_url(body.base_url)
+        clean_model = validate_custom_llm_model(body.model)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+    raw_key = (body.api_key or "").strip()
+    if not raw_key:
+        raw_key = decrypt_api_key(org.custom_llm_api_key_enc) or ""
+    if not raw_key:
+        raise HTTPException(422, "请先输入访问密钥后再测试连接")
+
+    probe_payload = {
+        "model": clean_model,
+        "messages": [
+            {"role": "system", "content": "请仅回复“正常”两个字。"},
+            {"role": "user", "content": "连通性检测"},
+        ],
+        "max_tokens": 16,
+        "temperature": 0.0,
+    }
+    try:
+        with llm_scope(
+            org_id=org.id,
+            aliases=org_redaction_aliases(org),
+            session_factory=async_sessionmaker(session.bind, expire_on_commit=False),
+            has_org_context=True,
+            custom_llm_base_url=clean_url,
+            custom_llm_model=clean_model,
+            custom_llm_api_key=raw_key,
+        ):
+            resp = await post_model(probe_payload, timeout=25.0, purpose="org_llm_connectivity_test")
+        if resp.status_code in (401, 403):
+            raise HTTPException(400, "访问密钥无效或无访问权限，请核对密钥后重试")
+        if resp.status_code == 404:
+            raise HTTPException(400, "接口地址或模型名称不存在，请检查服务路径与模型标识")
+        if resp.status_code == 429:
+            raise HTTPException(400, "模型账户额度不足或请求受限，请检查账户余额与并发配额")
+        if not resp.is_success:
+            raise HTTPException(400, f"远端模型服务未正常响应（状态码 {resp.status_code}），请核对配置")
+    except HTTPException:
+        raise
+    except httpx.TimeoutException:
+        raise HTTPException(400, "连接模型服务超时，请检查接口地址与网络连通性") from None
+    except (httpx.HTTPError, LlmUnavailableError, ValueError):
+        raise HTTPException(400, "无法连接至所填写的模型服务地址，请检查域名、协议与模型配置") from None
+
+    return {
+        "ok": True,
+        "message": f"连接测试成功，模型「{clean_model}」响应正常，可保存启用",
+        "model": clean_model,
+    }
+
+
+@user_router.put("/org-settings/redaction", summary="保存本企业数据出站脱敏词库")
+async def save_user_org_redaction(
+    body: RedactionTermsIn,
+    request: Request,
+    p: Principal = Depends(principal_for(AUD_USER, Role.MEMBER)),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    from app.audit.service import set_detail
+
+    if p.role != Role.MEMBER:
+        raise HTTPException(403, "查看账号只能查看，不能新建或修改")
+    org = await _require_user_org(p, session)
+    updated_org = await _save_redaction_terms(
+        session,
+        org.id,
+        body.terms,
+        p.user_id,
+        builtin_redaction_enabled=body.builtin_redaction_enabled,
+        allow_trial_org=True,
+    )
+    set_detail(
+        request,
+        summary=f"更新企业“{service.strip_trial_org_suffix(updated_org.name)}”出站脱敏保护词库（自定义词 {len(body.terms)} 条）",
+    )
+    return _build_org_settings_out(updated_org, p.role)

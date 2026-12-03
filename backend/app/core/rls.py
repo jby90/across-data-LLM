@@ -127,7 +127,7 @@ def _before_flush(session, flush_context, instances):
                     raise ValueError("child record organization must match its analysis task")
                 row.org_id = parent.org_id
         if isinstance(row, KnowledgeAuditRecord) and row in session.new:
-            if row.target_type == "organization_redaction":
+            if row.target_type in ("organization_redaction", "organization_llm_config"):
                 row.org_id = row.target_id
             elif row.target_type not in PUBLIC_AUDIT_TYPES and row.org_id is None:
                 row.org_id = session.info.get("database_identity", current_identity()).org_id

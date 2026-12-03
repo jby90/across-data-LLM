@@ -52,7 +52,7 @@ async function submit() {
         email: regForm.email.trim(),
         password: regForm.password,
       })
-      ElMessage.success('体验账号已开通，可在线查阅法规知识库、标准目录与咨询助手')
+      ElMessage.success('企业试用账号已开通，可查阅法规知识库、标准目录、国家简报与咨询助手')
       await router.replace({ name: 'home' })
     } catch (e) {
       ElMessage.error((e as Error).message)
@@ -108,12 +108,12 @@ async function submit() {
         <circle cx="300" cy="30" r="8" fill="currentColor" />
         <circle cx="570" cy="300" r="8" fill="currentColor" />
       </svg>
-      <div class="login-story-footer">法规知识库 · 合规评估 · 海外属地准入</div>
+      <div class="login-story-footer">法规知识库 · 合规评估 · 属地合规指南</div>
     </section>
     <main class="login-main">
       <div class="login-form">
         <div class="eyebrow">用户工作台</div>
-        <div class="mode-tabs" role="tablist" aria-label="登录或注册">
+        <div class="mode-tabs" role="tablist" aria-label="登录或企业注册">
           <button
             type="button"
             class="mode-tab"
@@ -130,13 +130,13 @@ async function submit() {
             data-testid="tab-user-register"
             @click="mode = 'register'"
           >
-            注册体验账号
+            企业账号注册
           </button>
         </div>
 
         <template v-if="mode === 'login'">
           <h2>欢迎回到车研数合</h2>
-          <p class="login-description">登录企业或个人体验账号，查阅全球法规与办理合规事项。</p>
+          <p class="login-description">登录企业账号，查阅全球法规与编制合规材料。</p>
           <el-form label-position="top" @submit.prevent="submit">
             <el-form-item label="邮箱"
               ><el-input
@@ -164,23 +164,23 @@ async function submit() {
         </template>
 
         <template v-else>
-          <h2>注册平台体验账号</h2>
+          <h2>企业账号自助注册</h2>
           <p class="login-description">
-            注册后可查阅法规知识库、标准目录、国家合规简报与咨询助手；如需办理企业合规评估与准入材料，请联系超级管理员开通企业用户权限。
+            请按所属单位工商全称注册；开通后即可查阅法规知识库、标准目录、国家合规简报与咨询助手。如需开通企业合规评估出报告与正式文书导出，请联系管理员办理转正。
           </p>
           <el-form label-position="top" @submit.prevent="submit">
-            <el-form-item label="姓名">
+            <el-form-item label="企业联系人姓名">
               <el-input
                 v-model="regForm.display_name"
-                placeholder="请输入真实姓名"
+                placeholder="请输入联系人真实姓名"
                 aria-label="姓名"
                 data-testid="register-name"
               />
             </el-form-item>
-            <el-form-item label="单位全称">
+            <el-form-item label="企业或机构全称">
               <el-input
                 v-model="regForm.org_name"
-                placeholder="请输入所属企业或科研机构全称"
+                placeholder="请输入所属企业或科研机构工商注册全称"
                 aria-label="单位全称"
                 data-testid="register-org"
               />

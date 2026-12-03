@@ -948,7 +948,13 @@ async def build_multilingual_doc_blocks(
     if cached is not None and isinstance(cached.report, dict):
         translated_slots = _valid_slot_strings(slots, cached.report.get("strings"))
 
-    if translated_slots is None and (force_llm or _allow_live_llm_now()) and not read_only_viewer and slots and task_org_id is not None:
+    org_for_llm = None
+    if translated_slots is None and not read_only_viewer and slots and task_org_id is not None:
+        from app.iam.models import Organization
+
+        org_for_llm = await session.get(Organization, task_org_id)
+
+    if translated_slots is None and (force_llm or _allow_live_llm_now(org_for_llm)) and not read_only_viewer and slots and task_org_id is not None:
         async with _get_inflight_lock(f"i18n:{task_id}:{cache_code}:{sig_hash}"):
             cached2 = await session.scalar(
                 select(DocumentNarrative).where(
@@ -962,15 +968,19 @@ async def build_multilingual_doc_blocks(
             if translated_slots is None:
                 try:
                     from app.core.config import get_settings
-                    from app.core.redaction import bind_egress, llm_scope
-                    from app.iam.models import Organization
+                    from app.core.redaction import bind_egress, llm_scope, org_custom_llm_endpoint
 
-                    org = await session.get(Organization, task_org_id)
+                    org = org_for_llm
                     st = get_settings()
+                    c_url, c_model, c_key = org_custom_llm_endpoint(org)
                     eff_model = (
-                        "deepseek-chat"
-                        if st.llm_model == "deepseek-flash" and "deepseek.com" in (st.llm_base_url or "")
-                        else st.llm_model
+                        c_model
+                        if (c_key and c_url and c_model)
+                        else (
+                            "deepseek-chat"
+                            if st.llm_model == "deepseek-flash" and "deepseek.com" in (st.llm_base_url or "")
+                            else st.llm_model
+                        )
                     )
                     sys_prompt = _system_prompt_for_lang(lang)
                     batch_size = 24
@@ -1358,7 +1368,12 @@ async def build_multilingual_consulting_report_blocks_async(
 
     unique_in = list(dict.fromkeys(prose_in))
     tr_lookup: dict[str, str] = {}
-    if unique_in and _allow_live_llm_now() and not read_only_viewer and task.org_id is not None:
+    org_for_consult = None
+    if unique_in and not read_only_viewer and task.org_id is not None:
+        from app.iam.models import Organization
+
+        org_for_consult = await session.get(Organization, task.org_id)
+    if unique_in and _allow_live_llm_now(org_for_consult) and not read_only_viewer and task.org_id is not None:
         sig_payload = json.dumps(
             {"v": 2, "kind": "consulting_rv", "lang": lang, "ver": getattr(rv, "version_no", 1), "items": unique_in},
             ensure_ascii=False,
@@ -1393,15 +1408,23 @@ async def build_multilingual_consulting_report_blocks_async(
                     try:
                         from app.analysis.english_report import SYSTEM_DOC_EN
                         from app.core.config import get_settings
-                        from app.core.redaction import bind_egress, llm_scope
-                        from app.iam.models import Organization
+                        from app.core.redaction import (
+                            bind_egress,
+                            llm_scope,
+                            org_custom_llm_endpoint,
+                        )
 
-                        org = await session.get(Organization, task.org_id)
+                        org = org_for_consult
                         st = get_settings()
+                        c_url, c_model, c_key = org_custom_llm_endpoint(org)
                         eff_model = (
-                            "deepseek-chat"
-                            if st.llm_model == "deepseek-flash" and "deepseek.com" in (st.llm_base_url or "")
-                            else st.llm_model
+                            c_model
+                            if (c_key and c_url and c_model)
+                            else (
+                                "deepseek-chat"
+                                if st.llm_model == "deepseek-flash" and "deepseek.com" in (st.llm_base_url or "")
+                                else st.llm_model
+                            )
                         )
                         sys_p = SYSTEM_DOC_EN if lang == "en" else _system_prompt_for_lang(lang)
                         chunks_c = [unique_in[start : start + 24] for start in range(0, len(unique_in), 24)]

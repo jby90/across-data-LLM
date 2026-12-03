@@ -56,9 +56,9 @@ async function loadCountries() {
     if (rows.length) countryList.value = rows
   } catch { /* 由事项列表回填国家项 */ }
 }
-const STATUS: Record<string, string> = { pending_review: '展示中', approved: '已确认', out_of_scope: '范围外（不展示）' }
-// 筛选：默认只看用户端在展示的
-const FILTERS: Record<string, string> = { shown: '用户端展示中', incomplete: '资料未齐（用户端不展示）', merged: '与另一项重复、已合并', out_of_scope: '范围外（不展示）', all: '全部' }
+const STATUS: Record<string, string> = { pending_review: '已发布', approved: '已确认', out_of_scope: '范围外（不对外发布）' }
+// 筛选：默认只看已对外发布的
+const FILTERS: Record<string, string> = { shown: '已对外发布', incomplete: '资料未齐（暂不对外发布）', merged: '与另一项重复、已合并', out_of_scope: '范围外（不对外发布）', all: '全部' }
 
 const allEntries = ref<Entry[]>([])
 const serverCounts = ref<{ shown: number; incomplete: number; merged: number; out_of_scope: number; all?: number } | null>(null)
@@ -151,7 +151,7 @@ async function setStatus(value: 'approved' | 'pending_review' | 'out_of_scope') 
     detail.value.review_status = value
     const row = allEntries.value.find((e) => e.id === detail.value!.id)
     if (row) row.review_status = value
-    ElMessage.success(value === 'out_of_scope' ? '已设为范围外，用户端不再展示' : value === 'approved' ? '已确认' : '已恢复展示')
+    ElMessage.success(value === 'out_of_scope' ? '已设为范围外，不再对外发布' : value === 'approved' ? '已确认' : '已恢复对外发布')
   } catch (e) { ElMessage.error((e as Error).message) }
 }
 // ---------- 修改事项资料：直接修改保存后立即生效；人工校订的栏目后续重新识别也不覆盖 ----------
@@ -321,14 +321,14 @@ onMounted(() => { loadCountries(); load(); loadUsage() })
       </el-select>
     </div>
     <p class="cy-filter-summary">
-      用户端展示中 {{ counts.shown }} 项 · 资料未齐 {{ counts.noSteps }} 项<template v-if="counts.merged > 0"> · 已合并 {{ counts.merged }} 项</template> · 范围外 {{ counts.hidden }} 项
+      已对外发布 {{ counts.shown }} 项 · 资料未齐（暂不对外发布） {{ counts.noSteps }} 项<template v-if="counts.merged > 0"> · 已合并 {{ counts.merged }} 项</template> · 范围外 {{ counts.hidden }} 项
     </p>
     <el-table :data="entries" stripe row-key="id" @row-click="(r: Entry) => open(r.id)" style="cursor:pointer">
       <el-table-column v-if="!country" label="国家" width="90"><template #default="{ row }">{{ COUNTRIES[row.country_code] ?? row.country_code }}</template></el-table-column>
       <el-table-column prop="name_zh" label="准入事项" min-width="260" />
       <el-table-column label="受理机构" min-width="280"><template #default="{ row }"><span v-if="!unknown(row.authority_zh)">{{ row.authority_zh }}</span><span v-else class="meta">{{ UNSPECIFIED_AUTHORITY_TEXT }}</span><div v-if="row.authority_why" class="sub">{{ row.authority_why }}</div></template></el-table-column>
       <el-table-column label="环节" width="80"><template #default="{ row }">{{ row.step_count }}</template></el-table-column>
-      <el-table-column label="状态" min-width="180" class-name="cy-col-status-wrap"><template #default="{ row }"><span v-if="row.merged_into" class="sub">已合并到（{{ row.merged_into_name }}，同一事项用户端只显示那一项）</span><span v-else-if="row.review_status === 'out_of_scope'" class="sub">范围外：{{ row.out_reason || '与汽车数据和准入业务无关' }}</span><span v-else-if="row.amount_conflicts?.length" class="sub cy-danger-text" data-testid="entry-amount-conflict">人工校订的栏目与条文原文不符，改正前用户端不展示：{{ row.amount_conflicts.join('；') }}</span><span v-else-if="!row.user_shown" class="sub">资料未齐，用户端不展示（{{ !row.step_count ? '缺办理环节' : '缺依据法规' }}）</span><span v-else class="cy-status" :class="row.review_status === 'approved' ? 'cy-status--done' : 'cy-status--muted'">{{ STATUS[row.review_status] }}</span></template></el-table-column>
+      <el-table-column label="状态" min-width="180" class-name="cy-col-status-wrap"><template #default="{ row }"><span v-if="row.merged_into" class="sub">已合并到（{{ row.merged_into_name }}，同一事项仅对外发布合并项）</span><span v-else-if="row.review_status === 'out_of_scope'" class="sub">范围外：{{ row.out_reason || '与汽车数据和准入业务无关' }}</span><span v-else-if="row.amount_conflicts?.length" class="sub cy-danger-text" data-testid="entry-amount-conflict">人工校订的栏目与条文原文不符，改正前暂不对外发布：{{ row.amount_conflicts.join('；') }}</span><span v-else-if="!row.user_shown" class="sub">资料未齐，暂不对外发布（{{ !row.step_count ? '缺办理环节' : '缺依据法规' }}）</span><span v-else class="cy-status" :class="row.review_status === 'approved' ? 'cy-status--done' : 'cy-status--muted'">{{ STATUS[row.review_status] }}</span></template></el-table-column>
     </el-table>
     </template>
 

@@ -15,15 +15,94 @@ class EgressContext:
     org_id: object = None
     aliases: tuple[str, ...] = ()
     session_factory: object = None
+    has_org_context: bool = False
+    builtin_automotive_pack: bool = True
+    custom_llm_base_url: str | None = None
+    custom_llm_model: str | None = None
+    custom_llm_api_key: str | None = None
 
 
 _EMPTY_CONTEXT = EgressContext()
 egress_context = ContextVar("llm_egress", default=_EMPTY_CONTEXT)
 
+# 系统直接提供的《汽车行业数据出站默认保护词库与规则包》（1202 会议明确要求：开箱即用，无需企业从零手配）
+AUTOMOTIVE_DEFAULT_SENSITIVE_TERMS: tuple[str, ...] = (
+    "激光雷达原始点云",
+    "高精度测绘母库",
+    "车端根密钥",
+    "OTA升级签名私钥",
+    "未公开测试场坐标",
+    "实车路测原始视频流",
+    "驾驶员声纹原始样本",
+    "舱内人脸特征向量",
+)
+
+AUTOMOTIVE_REDACTION_PRESET_PACKS: list[dict[str, object]] = [
+    {
+        "code": "mandatory_pii_vehicle",
+        "title": "个人身份与车辆唯一标识（系统强制内置）",
+        "mode": "always_on",
+        "items": [
+            "17位车辆识别代号（VIN）",
+            "中国机动车号牌",
+            "身份证与护照证件号",
+            "境内外手机与固话号码",
+            "电子邮箱地址",
+            "银行账户与卡号",
+            "网络通信地址（IPv4 / IPv6）",
+            "本企业工商全称与简称",
+        ],
+    },
+    {
+        "code": "automotive_geo_credential",
+        "title": "汽车测绘地理与车云通信凭证（系统默认提供并开启）",
+        "mode": "default_on",
+        "items": [
+            "高精度经纬度测绘坐标对（小数点后5位及以上）",
+            "车云通信访问密钥与令牌标识",
+            *AUTOMOTIVE_DEFAULT_SENSITIVE_TERMS,
+        ],
+    },
+    {
+        "code": "enterprise_rd_templates",
+        "title": "车企研发代号与商业秘密推荐模板（可一键载入后按需改名）",
+        "mode": "template",
+        "items": [
+            "内部未上市车型研发代号",
+            "智驾封闭测试场桩号",
+            "定点供应商保密协议编号",
+            "底盘电控标定核心参数表",
+            "电池热失控预警阈值参数",
+            "自动驾驶影子模式触发批次",
+        ],
+    },
+]
+
 
 @contextmanager
-def llm_scope(*, org_id=None, aliases=(), session_factory=None):
-    token = egress_context.set(EgressContext(org_id, tuple(aliases), session_factory))
+def llm_scope(
+    *,
+    org_id=None,
+    aliases=(),
+    session_factory=None,
+    has_org_context: bool = False,
+    builtin_automotive_pack: bool = True,
+    custom_llm_base_url: str | None = None,
+    custom_llm_model: str | None = None,
+    custom_llm_api_key: str | None = None,
+):
+    token = egress_context.set(
+        EgressContext(
+            org_id=org_id,
+            aliases=tuple(aliases),
+            session_factory=session_factory,
+            has_org_context=has_org_context or (org_id is not None),
+            builtin_automotive_pack=builtin_automotive_pack,
+            custom_llm_base_url=custom_llm_base_url,
+            custom_llm_model=custom_llm_model,
+            custom_llm_api_key=custom_llm_api_key,
+        )
+    )
     try:
         yield
     finally:
@@ -42,6 +121,10 @@ def org_redaction_aliases(org=None) -> tuple[str, ...]:
         items.append(raw_name)
     if base_name and len(base_name) >= 2 and base_name not in items:
         items.append(base_name)
+    if bool(getattr(org, "builtin_redaction_enabled", True)):
+        for preset_term in AUTOMOTIVE_DEFAULT_SENSITIVE_TERMS:
+            if preset_term not in items:
+                items.append(preset_term)
     for term in getattr(org, "llm_redaction_terms", None) or []:
         t = str(term or "").strip()
         if t and t not in items:
@@ -49,14 +132,38 @@ def org_redaction_aliases(org=None) -> tuple[str, ...]:
     return tuple(sorted(items, key=len, reverse=True))
 
 
+def org_custom_llm_endpoint(org=None) -> tuple[str | None, str | None, str | None]:
+    """Return ``(base_url, model, plain_api_key)`` if the organization has enabled its own custom API."""
+    if org is None or not bool(getattr(org, "custom_llm_enabled", False)):
+        return None, None, None
+    base_url = (getattr(org, "custom_llm_base_url", None) or "").strip()
+    model = (getattr(org, "custom_llm_model", None) or "").strip()
+    enc = getattr(org, "custom_llm_api_key_enc", None)
+    if not base_url or not model or not enc:
+        return None, None, None
+    from app.core.org_llm_crypto import decrypt_api_key
+
+    plain = decrypt_api_key(enc)
+    if not plain:
+        return None, None, None
+    return base_url, model, plain
+
+
 def bind_egress(session, org=None):
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
+    c_url, c_model, c_key = org_custom_llm_endpoint(org)
+    builtin_on = True if org is None else bool(getattr(org, "builtin_redaction_enabled", True))
     egress_context.set(
         EgressContext(
-            org.id if org else None,
-            org_redaction_aliases(org),
-            async_sessionmaker(session.bind, expire_on_commit=False),
+            org_id=org.id if org else None,
+            aliases=org_redaction_aliases(org),
+            session_factory=async_sessionmaker(session.bind, expire_on_commit=False),
+            has_org_context=(org is not None),
+            builtin_automotive_pack=builtin_on,
+            custom_llm_base_url=c_url,
+            custom_llm_model=c_model,
+            custom_llm_api_key=c_key,
         )
     )
 
@@ -105,6 +212,15 @@ class Redactor:
                     r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])|"
                     r"(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])"
                 ),
+            ),
+            (
+                "COORD",
+                # 高精度测绘经纬度对（小数点后 >= 5 位，如 31.230416, 121.473701），不误伤普通法条编号
+                re.compile(r"(?<![\d.])-?\d{1,2}\.\d{5,9}\s*[,，]\s*-?\d{1,3}\.\d{5,9}(?![\d.])"),
+            ),
+            (
+                "CREDENTIAL",
+                re.compile(r"(?<![A-Za-z0-9_-])(?:sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16})(?![A-Za-z0-9_-])"),
             ),
         ]
 
@@ -187,7 +303,7 @@ def redact(text, aliases=()):
 
 
 KIND_LABELS_ZH = {
-    "ORG": "企业主体与自定义敏感词",
+    "ORG": "企业主体与汽车行业敏感词",
     "EMAIL": "电子邮箱",
     "ID": "身份证件号",
     "VIN": "车辆识别代号",
@@ -195,6 +311,8 @@ KIND_LABELS_ZH = {
     "BANK": "银行账户号",
     "PHONE": "联系电话",
     "IP": "网络地址",
+    "COORD": "高精度测绘坐标",
+    "CREDENTIAL": "通信访问密钥标识",
 }
 
 

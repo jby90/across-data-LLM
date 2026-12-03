@@ -446,7 +446,7 @@ const OBLIGATION_KIND: Record<string, { label: string; type: 'info' | 'warning' 
 }
 // 义务/处罚所属方面与业务相关度（claim_tags）：用户端国家页、五国对比和条文检索按它分流；“无关”的不在用户端展示
 const ASPECT_ZH: Record<string, string> = { transfer: '跨境传输', consent: '告知与同意', security: '存储与安全', admission: '申报与许可', governance: '内部管理', penalty: '处罚', other: '其他' }
-const CLOSE_ZH: Record<string, string> = { vehicle: '直接涉及车辆数据', data: '一般数据处理要求', unrelated: '与车辆数据业务无关（用户端不展示）' }
+const CLOSE_ZH: Record<string, string> = { vehicle: '直接涉及车辆数据', data: '一般数据处理要求', unrelated: '与车辆数据业务无关（不对外发布）' }
 function claimTag(node: { node_type: string; attributes?: Record<string, unknown> }) {
   const t = node.attributes?.claim_tag as { aspect?: string; close?: string } | undefined
   if (!t || !['OBLIGATION', 'PENALTY'].includes(node.node_type)) return ''

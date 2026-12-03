@@ -776,16 +776,23 @@ async function openFromLink() {
   const q = route.query
   const code = typeof q.country === 'string' ? q.country.toUpperCase() : ''
   const doc = typeof q.doc === 'string' ? q.doc : ''
+  const wantTab = typeof q.tab === 'string' ? q.tab : ''
+  if (wantTab === 'standards') {
+    tab.value = 'standards'
+    if (code) await chooseCountry(code)
+    return
+  }
   if (!code) return
-  if (!doc) {  // 只带国家（如更新通知查看简报）：打开这个国家的合规简报；中国无海外简报则打开法规浏览
-    tab.value = code === 'CN' ? 'library' : 'whitepaper'
+  if (!doc) {
+    // 支持显式指定 tab=library 打开该国法规库，否则默认打开该国合规简报（中国无海外简报则打开法规浏览）
+    tab.value = wantTab === 'library' || code === 'CN' ? 'library' : 'whitepaper'
     await chooseCountry(code)
     return
   }
   tab.value = 'library'
   await chooseCountry(code, { doc, clause: typeof q.clause === 'string' ? q.clause : '' })
 }
-watch(() => [route.query.country, route.query.doc, route.query.clause], openFromLink)
+watch(() => [route.query.country, route.query.doc, route.query.clause, route.query.tab], openFromLink)
 onMounted(async () => {
   try {
     const [ov, stdRes] = await Promise.all([

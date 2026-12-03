@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """多智能体分析使用的大模型调用(OpenAI 兼容接口)。
 
 密钥只从环境变量 CYSH_LLM_API_KEY 读取,不写入代码、配置文件或数据库。
@@ -35,6 +36,38 @@ class LlmUnavailableError(RuntimeError):
         self.failures = failures or []
 
 
+def effective_llm_endpoint(requested_model: str | None = None) -> tuple[str, str, str | None, bool]:
+    """Resolve ``(base_url, model, api_key, is_org_custom)`` with strict dual-track isolation:
+
+    - Admin / background tasks (``ctx.has_org_context == False``): ALWAYS use platform backend settings;
+      enterprise keys are never touched or billed for platform maintenance.
+    - Enterprise user tasks (``ctx.has_org_context == True``): use the enterprise's own encrypted custom
+      model endpoint when enabled; otherwise fall back to platform settings only when
+      ``allow_platform_llm_fallback`` is true.
+    """
+    settings = get_settings()
+    ctx = egress_context.get()
+    if ctx.has_org_context and ctx.custom_llm_api_key and ctx.custom_llm_base_url:
+        return (
+            ctx.custom_llm_base_url.rstrip("/"),
+            ctx.custom_llm_model or requested_model or settings.llm_model,
+            ctx.custom_llm_api_key,
+            True,
+        )
+    if ctx.has_org_context and not settings.allow_platform_llm_fallback:
+        return settings.llm_base_url.rstrip("/"), requested_model or settings.llm_model, None, False
+    return (
+        settings.llm_base_url.rstrip("/"),
+        requested_model or settings.llm_model,
+        settings.llm_api_key,
+        False,
+    )
+
+
+def has_effective_llm_key() -> bool:
+    return bool((effective_llm_endpoint()[2] or "").strip())
+
+
 async def post_model(payload, *, timeout, purpose, protected=None):
     """The only model HTTP boundary. Audit must commit before transmitting.
 
@@ -46,9 +79,21 @@ async def post_model(payload, *, timeout, purpose, protected=None):
 
     settings = get_settings()
     ctx = egress_context.get()
+    eff_base_url, eff_model, eff_api_key, is_org_custom = effective_llm_endpoint(
+        str(payload.get("model") or "") or None
+    )
+    if not eff_api_key:
+        if ctx.has_org_context and not settings.allow_platform_llm_fallback:
+            raise LlmUnavailableError(
+                "请在右上角「账号与企业设置 → 本企业模型接口」中配置贵司自有模型密钥后再发起生成或问答",
+                kind="missing_api_key",
+            )
+        raise LlmUnavailableError("智能分析服务尚未配置可用密钥", kind="missing_api_key")
     factory = ctx.session_factory or get_sessionmaker()
     redactor = Redactor(ctx.aliases)
     safe_payload = dict(payload)
+    if is_org_custom and eff_model:
+        safe_payload["model"] = eff_model
     if settings.llm_redaction == "on":
         safe_payload["messages"] = []
         for original in payload.get("messages", []):
@@ -73,7 +118,7 @@ async def post_model(payload, *, timeout, purpose, protected=None):
         call_id=uuid.uuid4(),
         org_id=ctx.org_id,
         purpose=purpose,
-        model=str(payload.get("model", ""))[:200],
+        model=str(safe_payload.get("model", ""))[:200],
         input_hash=fingerprint,
         redaction_mode=settings.llm_redaction,
         redaction_hits=hits,
@@ -105,8 +150,8 @@ async def post_model(payload, *, timeout, purpose, protected=None):
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(
-                settings.llm_base_url.rstrip("/") + "/chat/completions",
-                headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+                eff_base_url + "/chat/completions",
+                headers={"Authorization": f"Bearer {eff_api_key}"},
                 json=safe_payload,
             )
         stage = "http_error"
@@ -188,9 +233,10 @@ async def call_llm_json(
 ) -> LlmResult:
     """调用大模型并要求返回 JSON;格式异常或网络错误时重试一次,仍失败抛出 LlmUnavailableError。"""
     settings = get_settings()
-    if not settings.llm_api_key:
-        raise LlmUnavailableError("智能分析服务尚未完成连接配置，请稍后重试或联系管理员")
-    requested_model = model or settings.llm_model
+    eff_base_url, eff_model, eff_api_key, is_org_custom = effective_llm_endpoint(model)
+    if not eff_api_key:
+        raise LlmUnavailableError("智能分析服务尚未配置可用密钥，请在账号与企业设置中配置本企业模型接口或联系管理员")
+    requested_model = eff_model
     request_timeout = timeout if timeout is not None else settings.llm_analysis_timeout_seconds
     last_error = ""
     last_error_zh = "服务响应异常"
@@ -206,10 +252,12 @@ async def call_llm_json(
                 "temperature": temperature,
                 "max_tokens": max_tokens,
                 "response_format": {"type": "json_object"},
-                # 推理型模型默认会耗尽 max_tokens 而返回空内容,分析任务只需低强度推理
-                "reasoning_effort": "low",
             }
-            if "deepseek" in (requested_model or "").lower():
+            model_lower = (requested_model or "").lower()
+            if _attempt == 0 and (not is_org_custom or any(k in model_lower for k in ("deepseek", "o1", "o3", "o4", "gpt-5"))):
+                # 推理型模型默认会耗尽 max_tokens 而返回空内容,分析任务只需低强度推理；若第三方兼容网关拒绝扩展参数，第2次重试自动剥离
+                payload["reasoning_effort"] = "low"
+            if _attempt == 0 and "deepseek" in model_lower:
                 payload["thinking"] = {"type": "disabled"}
             resp = await post_model(
                 payload,

@@ -29,11 +29,15 @@ class UserOut(BaseModel):
     is_active: bool
     signup_source: str = "admin"
     can_export: bool = False
+    enterprise_doc_vault_enabled: bool = True
 
     @model_validator(mode="after")
     def _effective_export_flag(self) -> "UserOut":
+        from app.core.config import get_settings
+
         if self.role != Role.VIEWER:
             self.can_export = True
+        self.enterprise_doc_vault_enabled = bool(get_settings().enterprise_doc_vault_enabled)
         return self
 
 
@@ -54,17 +58,61 @@ class OrgOut(BaseModel):
     is_active: bool
     is_demo: bool = False
     llm_redaction_terms: list[str] = Field(default_factory=list)
+    builtin_redaction_enabled: bool = True
+    custom_llm_enabled: bool = False
+    custom_llm_configured: bool = False
+    custom_llm_provider: str = "deepseek"
+    custom_llm_model: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _derive_org_llm_flags(cls, data):
+        if hasattr(data, "id") and not isinstance(data, dict):
+            has_cfg = bool(
+                getattr(data, "custom_llm_base_url", None)
+                and getattr(data, "custom_llm_model", None)
+                and getattr(data, "custom_llm_api_key_enc", None)
+            )
+            return {
+                "id": data.id,
+                "name": data.name,
+                "is_active": data.is_active,
+                "is_demo": bool(getattr(data, "is_demo", False)),
+                "llm_redaction_terms": list(getattr(data, "llm_redaction_terms", None) or []),
+                "builtin_redaction_enabled": bool(getattr(data, "builtin_redaction_enabled", True)),
+                "custom_llm_enabled": bool(getattr(data, "custom_llm_enabled", False) and has_cfg),
+                "custom_llm_configured": has_cfg,
+                "custom_llm_provider": getattr(data, "custom_llm_provider", None) or "deepseek",
+                "custom_llm_model": getattr(data, "custom_llm_model", None),
+            }
+        return data
 
 
 class RedactionTermsIn(BaseModel):
     terms: list[str] = Field(max_length=100)
+    builtin_redaction_enabled: bool | None = None
 
     @field_validator("terms")
     @classmethod
     def validate_terms(cls, terms):
-        if any(not 2 <= len(v.strip()) <= 200 for v in terms):
+        if any(not 2 <= len(v.strip()) <= 200 or "\x00" in v for v in terms):
             raise ValueError("每个词应为 2–200 字符")
         return list(dict.fromkeys(v.strip() for v in terms))
+
+
+class EnterpriseLlmConfigIn(BaseModel):
+    enabled: bool = True
+    provider: str = Field(default="deepseek", min_length=2, max_length=32)
+    base_url: str = Field(min_length=8, max_length=480)
+    model: str = Field(min_length=1, max_length=120)
+    api_key: str | None = Field(default=None, max_length=512)
+
+
+class EnterpriseLlmTestIn(BaseModel):
+    provider: str = Field(default="deepseek", min_length=2, max_length=32)
+    base_url: str = Field(min_length=8, max_length=480)
+    model: str = Field(min_length=1, max_length=120)
+    api_key: str | None = Field(default=None, max_length=512)
 
 
 class UserCreate(BaseModel):
@@ -111,6 +159,8 @@ class AccountProfileOut(BaseModel):
     signup_source: str = "admin"
     can_export: bool = False
     is_trial: bool = False
+    custom_llm_enabled: bool = False
+    enterprise_doc_vault_enabled: bool = True
 
 
 class TrialUserOut(BaseModel):

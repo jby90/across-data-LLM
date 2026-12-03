@@ -57,6 +57,7 @@ export interface UserOut {
   is_active: boolean
   signup_source?: string
   can_export?: boolean
+  enterprise_doc_vault_enabled?: boolean
 }
 
 export interface OrgOut {
@@ -65,6 +66,11 @@ export interface OrgOut {
   is_active: boolean
   is_demo?: boolean
   llm_redaction_terms: string[]
+  builtin_redaction_enabled?: boolean
+  custom_llm_enabled?: boolean
+  custom_llm_configured?: boolean
+  custom_llm_provider?: string
+  custom_llm_model?: string | null
 }
 
 export interface TokenResponse {

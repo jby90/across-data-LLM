@@ -710,12 +710,19 @@ def _build_english_citation_table(
     ]
 
 
-def _allow_live_llm_now() -> bool:
-    """Respect explicit env gate; before 22:00 off-peak window or when disabled, use deterministic mode unless forced."""
+def _allow_live_llm_now(org: Any = None) -> bool:
+    """Respect explicit env gate; enterprise custom API works 24/7, while shared platform demo key follows off-peak gate."""
+    from app.core.config import get_settings
+    from app.core.redaction import org_custom_llm_endpoint
+
     raw_en = os.environ.get("CYSH_ENGLISH_REPORT_LLM")
     raw_ml = os.environ.get("CYSH_MULTILINGUAL_REPORT_LLM")
     flag = (raw_en if raw_en is not None else (raw_ml if raw_ml is not None else "auto")).strip().lower()
     if flag in ("0", "false", "off", "no"):
+        return False
+    if org is not None and org_custom_llm_endpoint(org)[2]:
+        return True
+    if org is not None and not get_settings().allow_platform_llm_fallback:
         return False
     if flag in ("1", "true", "on", "yes", "force"):
         return True
@@ -800,7 +807,13 @@ async def build_english_doc_blocks(
     if cached is not None and isinstance(cached.report, dict):
         translated_slots = _valid_slot_strings(slots, cached.report.get("strings"))
 
-    if translated_slots is None and (force_llm or _allow_live_llm_now()) and not read_only_viewer and slots and task_org_id is not None:
+    org_for_llm = None
+    if translated_slots is None and not read_only_viewer and slots and task_org_id is not None:
+        from app.iam.models import Organization
+
+        org_for_llm = await session.get(Organization, task_org_id)
+
+    if translated_slots is None and (force_llm or _allow_live_llm_now(org_for_llm)) and not read_only_viewer and slots and task_org_id is not None:
         async with _get_inflight_lock(f"en:{task_id}:{cache_code}:{sig_hash}"):
             cached2 = await session.scalar(
                 select(DocumentNarrative).where(
@@ -814,15 +827,19 @@ async def build_english_doc_blocks(
             if translated_slots is None:
                 try:
                     from app.core.config import get_settings
-                    from app.core.redaction import bind_egress, llm_scope
-                    from app.iam.models import Organization
+                    from app.core.redaction import bind_egress, llm_scope, org_custom_llm_endpoint
 
-                    org = await session.get(Organization, task_org_id)
+                    org = org_for_llm
                     st = get_settings()
+                    c_url, c_model, c_key = org_custom_llm_endpoint(org)
                     eff_model = (
-                        "deepseek-chat"
-                        if st.llm_model == "deepseek-flash" and "deepseek.com" in (st.llm_base_url or "")
-                        else st.llm_model
+                        c_model
+                        if (c_key and c_url and c_model)
+                        else (
+                            "deepseek-chat"
+                            if st.llm_model == "deepseek-flash" and "deepseek.com" in (st.llm_base_url or "")
+                            else st.llm_model
+                        )
                     )
                     # Chunk into batches of at most 45 strings and translate concurrently (up to 4)
                     # so first-time English preview/export finishes in ~15-25s instead of timing out (Redline 2.1)

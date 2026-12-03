@@ -11,7 +11,7 @@
 ## 目录结构
 
 ```
-backend/       后端异步服务、法规解析翻译图谱与多语种文书引擎（Python 3.12，Alembic 迁移至 0078）
+backend/       后端异步服务、法规解析翻译图谱与多语种文书引擎（Python 3.12，Alembic 迁移至 0079）
 apps/          前端工作区（pnpm workspace）：web-user 用户端（5174）、web-admin 管理端（5175）
 packages/      前后端共享组件、46 国目录、矢量国旗与统一公文主题样式（packages/shared）
 deploy/        容器编排、2GB 轻量云自适应零交换分区运行网关与一键私有化部署脚本
@@ -34,7 +34,7 @@ uv run pytest -q   # 161 个可执行测试模块（1,679 项收集用例）
 copy ..\.env.example ..\.env   # 填写高强度随机 CYSH_JWT_SECRET 与 CYSH_PORTAL_SSO_SECRET
 
 # 3. 数据库迁移与创建平台管理员（密码至少 12 位）
-uv run alembic upgrade head    # 升级至最新 0078 版本
+uv run alembic upgrade head    # 升级至最新 0079 版本
 uv run python -m app.cli create-platform-admin --email admin@example.com
 
 # 4. 启动后端服务（8000）与后台定时采集巡检进程

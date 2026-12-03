@@ -39,11 +39,19 @@ MAX_FIELDS = 20
 ROUTE_ACTIONS: dict[tuple[str, str], str] = {
     ("POST", "/api/auth/user/login"): "登录",
     ("POST", "/api/auth/admin/login"): "登录",
-    ("POST", "/api/auth/user/register"): "注册体验账号",
+    ("POST", "/api/auth/user/register"): "注册企业试用账号",
     ("POST", "/api/auth/portal/exchange"): "门户单点登录",
     ("POST", "/api/auth/admin/exchange"): "管理端单点登录",
     ("PATCH", "/api/auth/account"): "修改个人账号信息",
     ("POST", "/api/auth/password"): "修改登录密码",
+    ("PUT", "/api/user/org-settings/llm"): "配置本企业智能模型连接",
+    ("DELETE", "/api/user/org-settings/llm"): "清空本企业智能模型配置",
+    ("POST", "/api/user/org-settings/llm/test"): "测试本企业智能模型连通性",
+    ("PUT", "/api/user/org-settings/redaction"): "设置本企业数据出站脱敏保护词库",
+    ("POST", "/api/user/policy-docs"): "归档上传企业合规制度文档",
+    ("PATCH", "/api/user/policy-docs/{doc_id}"): "修改企业合规制度文档信息",
+    ("DELETE", "/api/user/policy-docs/{doc_id}"): "移除企业合规制度文档",
+    ("POST", "/api/analysis/tasks/{task_id}/attachments/from-vault/{doc_id}"): "从企业制度资料库选用文件对照",
     ("POST", "/api/admin/orgs"): "创建企业",
     ("PATCH", "/api/admin/orgs/{org_id}"): "修改企业信息或启用状态",
     ("PATCH", "/api/admin/orgs/{org_id}/redaction"): "设置调用外部模型时隐去的词",
@@ -295,6 +303,7 @@ TABLE_ZH: dict[str, str] = {
     "opinion_items": "舆情资讯",
     "opinion_digest_configs": "舆情周报配置",
     "opinion_digest_runs": "舆情周报推送记录",
+    "enterprise_policy_docs": "企业制度资料库",
 }
 # 只记内部过程、与“做了什么”无关的表
 SKIP_TABLES = frozenset({
@@ -308,7 +317,14 @@ COLUMN_ZH: dict[str, str] = {
     "verify_state": "核验状态", "facts_json": "填写内容", "facts": "填写内容", "answers": "填写内容",
     "approval": "批文登记", "archived_at": "归档时间", "content": "内容", "translated_text": "译文",
     "reviewer_note": "审核意见", "relevance": "相关性", "relevance_note": "相关性说明",
-    "llm_redaction_terms": "调用外部模型时隐去的词", "summary": "摘要", "summary_zh": "摘要", "note": "备注",
+    "llm_redaction_terms": "调用外部模型时隐去的词",
+    "builtin_redaction_enabled": "系统默认车企脱敏规则包",
+    "custom_llm_enabled": "企业自定义模型启用状态",
+    "custom_llm_provider": "模型服务提供方",
+    "custom_llm_base_url": "模型接口地址",
+    "custom_llm_model": "模型名称",
+    "custom_llm_key_hint": "访问密钥掩码",
+    "summary": "摘要", "summary_zh": "摘要", "note": "备注",
     "filename": "文件名", "question": "问题", "answer": "答复", "kind": "类别", "target": "对象",
     "country_code": "国家", "vehicle_model": "车型", "scenario_type": "业务场景", "applicant": "申请人",
     "function_key": "业务", "task_id": "关联合规评估项目", "blocks": "正文", "definition": "模板内容",
@@ -326,7 +342,12 @@ _LABEL_ATTRS = ("title", "name_zh", "name", "filename", "display_name", "email",
 _NOISE = re.compile(r"(^id$|_id$|_by$|^created|^updated|hash$|sha256|^embedding|archive_path|^tokens_|duration_ms|^version$|_custom$|_json_version$)")
 _SECRET = re.compile(r"(password|secret|api_?key|access_token|refresh_token|jwt)", re.IGNORECASE)
 # 上传文件的内容（以及从文件里取出的全文）只写“已上传”，不进审计
-_FILE_CONTENT = {("task_attachments", "text"), ("admission_files", "data"), ("admission_files", "content")}
+_FILE_CONTENT = {
+    ("task_attachments", "text"),
+    ("enterprise_policy_docs", "text"),
+    ("admission_files", "data"),
+    ("admission_files", "content"),
+}
 
 # ---------------------------------------------------------------- 本次请求的写库记录
 

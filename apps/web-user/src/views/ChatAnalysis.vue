@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  COUNTRY_NAMES,
   HOST_REPORT_LANGUAGES,
   startProgressStream,
   type StreamState,
@@ -464,6 +465,103 @@ watch(anyReviewing, (on) => {
 onUnmounted(() => { if (attachmentTimer) window.clearInterval(attachmentTimer) })
 const fileEl = ref<HTMLInputElement | null>(null)
 
+interface PolicyVaultDoc {
+  id: string
+  title: string
+  filename: string
+  category: string
+  pages: number
+  chars: number
+  updated_at: string | null
+}
+const vaultOpen = ref(false)
+const vaultLoading = ref(false)
+const vaultPickingId = ref('')
+const vaultDocs = ref<PolicyVaultDoc[]>([])
+
+async function openVaultPicker() {
+  if (!detail.value || inputDisabled.value) return
+  vaultOpen.value = true
+  vaultLoading.value = true
+  try {
+    vaultDocs.value = await api.get<PolicyVaultDoc[]>('/api/user/policy-docs')
+  } catch (err) {
+    ElMessage.error((err as Error).message || '读取企业制度资料库失败')
+    vaultDocs.value = []
+  } finally {
+    vaultLoading.value = false
+  }
+}
+
+async function pickVaultDoc(doc: PolicyVaultDoc) {
+  if (!detail.value || vaultPickingId.value) return
+  vaultPickingId.value = doc.id
+  try {
+    await api.post(`/api/analysis/tasks/${detail.value.id}/attachments/from-vault/${doc.id}`, {})
+    vaultOpen.value = false
+    await loadAttachments()
+    await openTask(detail.value.id)
+    ElMessage.success(`已载入制度文件《${doc.title || doc.filename}》，发送消息后自动开展合规对标`)
+  } catch (err) {
+    ElMessage.error((err as Error).message || '选用制度文件失败')
+  } finally {
+    vaultPickingId.value = ''
+  }
+}
+
+function openVaultManageModal() {
+  vaultOpen.value = false
+  window.dispatchEvent(new CustomEvent('cyshuhe-open-org-settings', { detail: 'vault' }))
+}
+
+interface NavActionItem {
+  label: string
+  to: string
+}
+const SORTED_COUNTRY_ENTRIES = Object.entries(COUNTRY_NAMES).sort((a, b) => b[1].length - a[1].length)
+
+function detectCountryFromText(text: string): { code: string; name: string } | null {
+  let cnFallback: { code: string; name: string } | null = null
+  for (const [code, name] of SORTED_COUNTRY_ENTRIES) {
+    if (!name || !text.includes(name)) continue
+    if (code === 'CN') {
+      cnFallback = { code, name }
+      continue
+    }
+    return { code, name }
+  }
+  const taskCode = (detail.value?.country_code || '').trim().toUpperCase()
+  if (taskCode && taskCode !== '--' && COUNTRY_NAMES[taskCode]) {
+    return { code: taskCode, name: COUNTRY_NAMES[taskCode] }
+  }
+  return cnFallback
+}
+
+function navActionsForMessage(m: ChatMessage): NavActionItem[] {
+  if (m.role !== 'assistant' || m.seq_no <= 1) return []
+  const body = (m.content || '').trim()
+  if (body.length < 24) return []
+  const actions: NavActionItem[] = []
+  const hit = detectCountryFromText(body)
+  if (hit) {
+    actions.push({ label: `查阅${hit.name}官方法规`, to: `/knowledge?country=${hit.code}&tab=library` })
+    actions.push({ label: `阅读${hit.name}八维简报`, to: `/knowledge?country=${hit.code}` })
+    if (canEdit(auth.user) && hit.code !== 'CN') {
+      actions.push({ label: `新建${hit.name}合规评估`, to: `/documents?recipient=${encodeURIComponent(hit.name)}` })
+    }
+    if (hit.code !== 'CN') {
+      actions.push({ label: `查询${hit.name}属地合规事项`, to: `/admission?country=${hit.code}` })
+    }
+  }
+  if (/标准|GB\/T|GB\s*\d|UNECE|ISO|R155|R156/i.test(body) || !hit) {
+    actions.push({ label: '检索汽车技术标准', to: '/knowledge?tab=standards' })
+  }
+  if (!hit && canEdit(auth.user)) {
+    actions.push({ label: '新建合规评估项目', to: '/documents' })
+  }
+  return actions.slice(0, 5)
+}
+
 async function loadAttachments() {
   if (!detail.value) { attachments.value = []; return }
   try { attachments.value = await api.get<Attachment[]>(`/api/analysis/tasks/${detail.value.id}/attachments`) } catch { attachments.value = [] }
@@ -568,8 +666,8 @@ async function cloneConversation(t: { id: string; title: string }) {
     await refreshTasks()
     showArchive.value = false
     await openTask(cloned.id)
-    ElMessage.success(`已复制对话：${cloned.title}`)
-  } catch (e: unknown) { ElMessage.error((e as Error).message || '复制对话失败') }
+    ElMessage.success(`已完成对话迁移：${cloned.title}`)
+  } catch (e: unknown) { ElMessage.error((e as Error).message || '对话迁移失败') }
 }
 async function restoreConversation(t: { id: string }) {
   try {
@@ -1061,8 +1159,17 @@ onMounted(async () => {
   clockTimer = window.setInterval(() => { clockNow.value = Date.now() }, 1000)
   window.addEventListener('regulatory-notifications-updated', refreshRegulatoryUpdates)
   try {
+    const initialAsk = typeof route.query.ask === 'string' ? route.query.ask.trim() : ''
     await refreshTasks()
-    if (typeof route.query.task === 'string') {
+    if (initialAsk) {
+      const restQuery = { ...route.query }
+      delete restQuery.ask
+      await router.replace({ query: restQuery })
+      if (!isViewer.value) {
+        await newChat(true)
+      }
+      await send(initialAsk)
+    } else if (typeof route.query.task === 'string') {
       await openTask(route.query.task)
     } else if (isViewer.value) {
       // 查看者优先打开自己最近一条私密咨询对话；若还没有，先展示企业已有对话（不提前写库），提问时自动新建私密对话
@@ -1158,7 +1265,7 @@ onUnmounted(() => {
               <a v-if="t.project_id" class="s-project" :href="`/documents?project=${t.project_id}`" title="关联的合规评估项目" @click.stop.prevent="router.push({ path: '/documents', query: { project: t.project_id } })">文件项目</a>
             </span>
             <span v-if="canManageTask(t)" class="s-tools">
-              <button v-if="canEdit(auth.user)" class="s-delete" type="button" title="复制当前对话与报告快照" data-testid="session-clone" @click.stop="cloneConversation(t)" @keydown.enter.stop @keydown.space.stop>复制</button>
+              <button v-if="canEdit(auth.user)" class="s-delete" type="button" title="对话迁移：承接当前对话上下文与报告快照新建独立会话" data-testid="session-clone" @click.stop="cloneConversation(t)" @keydown.enter.stop @keydown.space.stop>对话迁移</button>
               <button class="s-delete" type="button" title="重命名对话（支持右键菜单）" data-testid="session-rename" @click.stop="renameConversation(t)" @keydown.enter.stop @keydown.space.stop>重命名</button>
               <button class="s-delete" type="button" title="冻结保存至已归档列表" data-testid="session-delete" @click.stop="deleteConversation(t)" @keydown.enter.stop @keydown.space.stop>归档</button>
             </span>
@@ -1173,7 +1280,7 @@ onUnmounted(() => {
     <teleport to="body">
       <div v-if="menu.open" class="ctx-mask" @click="closeMenu" @contextmenu.prevent="closeMenu" />
       <ul v-if="menu.open && menu.task" class="ctx-menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" data-testid="session-menu">
-        <li v-if="canEdit(auth.user)" data-testid="menu-clone" @click="cloneConversation(menu.task!)">复制对话</li>
+        <li v-if="canEdit(auth.user)" data-testid="menu-clone" @click="cloneConversation(menu.task!)">对话迁移</li>
         <li data-testid="menu-rename" @click="renameConversation(menu.task!)">重命名</li>
         <li class="danger" data-testid="menu-delete" @click="closeMenu(); deleteConversation(menu.task!)">归档冻结</li>
       </ul>
@@ -1224,7 +1331,21 @@ onUnmounted(() => {
           >
             <div class="avatar">{{ m.role === 'assistant' ? '助' : '我' }}</div>
             <div class="bubble">
-              <template v-if="m.role === 'assistant'"><template v-for="(seg, i) in segments(readableMessage(m.content))" :key="i"><a v-if="seg.href" class="inline-link" :href="seg.href" data-testid="msg-link" @click.prevent="router.push(seg.href)">{{ seg.text }}</a><RichText v-else :text="seg.text" /></template></template>
+              <template v-if="m.role === 'assistant'">
+                <template v-for="(seg, i) in segments(readableMessage(m.content))" :key="i"><a v-if="seg.href" class="inline-link" :href="seg.href" data-testid="msg-link" @click.prevent="router.push(seg.href)">{{ seg.text }}</a><RichText v-else :text="seg.text" /></template>
+                <div v-if="navActionsForMessage(m).length" class="msg-nav-bar" data-testid="assistant-nav-cards">
+                  <span class="msg-nav-label">下一步业务直达：</span>
+                  <button
+                    v-for="nav in navActionsForMessage(m)"
+                    :key="nav.to + nav.label"
+                    type="button"
+                    class="msg-nav-btn"
+                    @click="router.push(nav.to)"
+                  >
+                    {{ nav.label }} →
+                  </button>
+                </div>
+              </template>
               <template v-else>{{ m.content }}</template>
               <div v-if="m.role === 'user' && filesOf(m.id).length" class="msg-files" data-testid="msg-files">
                 <div v-for="a in filesOf(m.id)" :key="a.id" class="msg-file" data-testid="attachment-row">
@@ -1547,6 +1668,15 @@ onUnmounted(() => {
         <template v-if="canEdit(auth.user)">
           <input ref="fileEl" type="file" multiple accept=".pdf,.docx,.txt,.md" hidden data-testid="attach-input" @change="onPick" />
           <el-button :loading="uploading" :disabled="!detail || inputDisabled" title="上传现有的制度文件（PDF、Word、文本，可多选，每份不超过 10 MB）；发送消息时一并对照，指出还缺什么" data-testid="attach-btn" @click="fileEl?.click()">📎 上传文件</el-button>
+          <el-button
+            v-if="auth.user?.enterprise_doc_vault_enabled !== false"
+            :disabled="!detail || inputDisabled"
+            title="从本企业合规制度资料库直接选用已归档的制度文件参与法规对标"
+            data-testid="vault-pick-btn"
+            @click="openVaultPicker"
+          >
+            📚 制度库选用
+          </el-button>
         </template>
         <el-input
           ref="inputEl"
@@ -1570,6 +1700,39 @@ onUnmounted(() => {
         </el-button>
       </footer>
     </section>
+
+    <el-dialog v-model="vaultOpen" title="从企业合规制度资料库选用文件" width="min(640px, 94vw)" data-testid="vault-picker-dialog">
+      <div v-loading="vaultLoading" class="vault-picker-body">
+        <p class="vault-picker-tip">
+          选用后将直接载入当前对话待发送区，无需重复上传原文件；仅本企业授权成员可见。
+          <el-button link type="primary" @click="openVaultManageModal">管理本企业制度资料库 →</el-button>
+        </p>
+        <div v-if="vaultDocs.length" class="vault-doc-list">
+          <div v-for="doc in vaultDocs" :key="doc.id" class="vault-doc-item" data-testid="vault-doc-row">
+            <div class="vault-doc-meta">
+              <strong>{{ doc.title || doc.filename }}</strong>
+              <span>{{ doc.category }} · {{ doc.pages ? `${doc.pages} 页 · ` : '' }}约 {{ doc.chars }} 字 · {{ localTime(doc.updated_at, 'date') || '已归档' }}</span>
+            </div>
+            <el-button
+              size="small"
+              type="primary"
+              :loading="vaultPickingId === doc.id"
+              :disabled="!!vaultPickingId"
+              data-testid="vault-doc-select"
+              @click="pickVaultDoc(doc)"
+            >
+              选用对标
+            </el-button>
+          </div>
+        </div>
+        <p v-else-if="!vaultLoading" class="vault-empty">
+          本企业制度资料库暂未归档文件。可点击上方「管理本企业制度资料库」先行归档内部数据安全、车联网隐私政策或跨境传输管理制度，后续每次问答均可一键调用。
+        </p>
+      </div>
+      <template #footer>
+        <el-button @click="vaultOpen = false">关闭</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="reviewOpen" :title="reviewMerged ? '多份文件合并的合规现状对照' : reviewFor ? `《${reviewFor.filename}》合规现状对照` : '合规现状对照'" width="1000px" top="5vh" data-testid="review-dialog">
       <BlocksView :blocks="reviewBlocks.filter((b) => b.type !== 'title')" />
@@ -2250,5 +2413,84 @@ onUnmounted(() => {
     flex: 1;
     min-height: 440px;
   }
+}
+
+.msg-nav-bar {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed #cbd5e1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.msg-nav-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+}
+.msg-nav-btn {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1d4ed8;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.msg-nav-btn:hover {
+  background: #eff6ff;
+  border-color: #2563eb;
+}
+.vault-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.vault-picker-tip {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #475569;
+}
+.vault-doc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.vault-doc-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+}
+.vault-doc-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.vault-doc-meta strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+}
+.vault-doc-meta span {
+  font-size: 13px;
+  color: #64748b;
+}
+.vault-empty {
+  margin: 12px 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #64748b;
 }
 </style>

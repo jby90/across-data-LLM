@@ -6,7 +6,7 @@
 |---|---|
 | 企业用户端入口 | <https://47.116.46.81/>（五类身份唯一旗舰合规态势看板、46 国法规知识库、17 语种报告输出、25 套法定原表） |
 | 平台管理端入口 | <https://47.116.46.81/admin/>（超级管理员 16 项菜单、运维管理员 13 项脱敏内容运维菜单） |
-| 数据库与迁移版本 | PostgreSQL 16 + pgvector；Alembic 已升级至最新 **`0078`**（`0078_ops_rls_and_immutable_edits.py`，共 78 个迁移脚本） |
+| 数据库与迁移版本 | PostgreSQL 16 + pgvector；Alembic 已升级至最新 **`0079`**（`0079_org_custom_llm_and_policy_vault.py`，共 79 个迁移脚本） |
 | 法规与图谱资产规模 | 全球 **46 个主权国家与地区**、**452 部现行有效可用法规**（27,715 条可用条文，外文 27,404 条 100% 精译）、**311 项可用技术标准**、**17,113 个图谱节点** 与 **16,321 条激活关系**、**45 国合规简报**、**98 项可用准入事项** |
 | 多租户与不可变存证 | `cyshuhe_runtime` 非超级用户运行；`FORCE ROW LEVEL SECURITY` 覆盖租户业务表、门户独立体验空间沙箱隔离（支持超级管理员一键转入签约企业）及运维管理员 `app.scope='ops'` 内核级隔离；`audit_logs`、`llm_call_audit`、`source_fetch_observations`、`version_changes`、`knowledge_audit_records`、`document_edits` 数据库触发器级防篡改 |
 | 轻量云自适应配额 | 针对 `<= 2.3 GiB` 主机（`47.116.46.81`，`1.6 GiB` 可用内存），`deploy/compose_runtime.py` 自动施加硬限额：`db 512m`（`shared_buffers=96MB`、`max_connections=40`）、`api 512m`（`pool=6+6`、`CYSH_MAX_CONCURRENT_PDF_RENDERS=1`、7 套开源字库按需动态加载释放）、`worker 192m`（`pool=1+1`）、`web-user/admin 36m×2`、`nginx 48m`，且 `memswap_limit = mem_limit` 严格保持 **`Swap: 0B`** |

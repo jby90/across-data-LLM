@@ -24,6 +24,7 @@ from app.analysis.llm import call_llm_json
 from app.analysis.models import AnalysisMessage, AnalysisTask
 from app.analysis.wording import items_not_questions
 from app.core.config import get_settings
+from app.core.redaction import egress_context
 
 SOFT = ("help", "smalltalk", "feedback", "unclear", "off_topic", "ask_platform")
 MAX_CHARS = 460
@@ -76,6 +77,16 @@ async def recent_conversation(session: AsyncSession, task: AnalysisTask, limit: 
     return [{"role": r, "text": t[:chars]} for r, t in reversed(rows)]
 
 
+def _has_reply_llm_key() -> bool:
+    ctx = egress_context.get()
+    if ctx.has_org_context and ctx.custom_llm_api_key and ctx.custom_llm_base_url and ctx.custom_llm_model:
+        return True
+    s = get_settings()
+    if ctx.has_org_context and not getattr(s, "allow_platform_llm_fallback", True):
+        return False
+    return bool(getattr(s, "llm_api_key", None))
+
+
 async def compose(
     session: AsyncSession,
     task: AnalysisTask,
@@ -96,7 +107,7 @@ async def compose(
 ) -> str | None:
     """The reply text, or None when the model is unavailable or its text failed the checks
     (the caller then uses its plain fallback)."""
-    if not get_settings().llm_api_key:
+    if not _has_reply_llm_key():
         return None
     conversation = await recent_conversation(session, task)
     facts: dict[str, Any] = {
