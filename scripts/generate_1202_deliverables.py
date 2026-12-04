@@ -1,10 +1,16 @@
-"""Generate 2026-12-02 meeting deliverables (B1 German compliance pack + B2/B3/B4 formal ministry reports).
+"""Generate 2026-12-02 meeting deliverables (Full 8-Doc German Compliance Pack B1 + B2/B3/B4 Formal Reports).
 
 Outputs:
-- B1 (German `de` formal compliance assessment sample pack, 0 Chinese characters):
+- B1 (Complete 8-category German `de` formal compliance assessment sample pack, 100% SSOT-consistent, 0 Chinese chars):
   D:/汽研任务一/当前版本_20261119/04_业务生成结果/07_德语合规评估专项样稿/
-    01_DSFA_Vernetzte_Fahrzeuge_DE_Flottenleitstelle.docx + .pdf
-    02_Datentransfer_Folgenabschaetzung_TIA_DE.docx + .pdf
+    01_德语版_跨境数据传输合规申报概览表_Meldebogen.docx + .pdf
+    02_德语版_汽车数据跨境风险自评估报告_Risikobewertung.docx + .pdf
+    03_德语版_个人信息与车载数据跨境标准合同_EU_SCC_AVV.docx + .pdf
+    04_德语版_合规问题整改跟踪报告_Abhilfeverfolgung.docx + .pdf
+    05_德语版_德国属地市场合规材料清单及申报说明_Marktzugang.docx + .pdf
+    06_德语版_数据保护影响评估报告_DSFA.docx + .pdf
+    07_德语版_合法利益三步测试评估报告_LIA.docx + .pdf
+    08_德语版_数据跨境传输影响评估报告_TIA.docx + .pdf
 - B2 (Architecture & Anti-Drift Version Control Report):
   D:/汽研任务一/当前版本_20261119/03_正式技术与测试文档/车研数合平台_系统整体技术架构与版本管理实现机制报告.docx + .pdf
 - B3 (Task 1 Contract Deliverables Mapping & Verification Guide):
@@ -50,6 +56,14 @@ JARGON_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Shared Single Source of Truth (SSOT) constants across all 8 German assessment documents (Redline 4.2)
+DE_PROJECT_CODE = "PRJ-DE-2026-QHS9"
+DE_EXPORTER = "Qiheng Mobility Europe GmbH, Leopoldstraße 158, 80804 München, Deutschland (HRB 289412)"
+DE_IMPORTER = "Qiheng Automotive Connected Engineering Center (Stufe-3-Ferndiagnosedienst, VR China)"
+DE_DPO = "Dr. jur. Markus Weber (Benannter Datenschutzbeauftragter gem. § 38 BDSG, datenschutz@qiheng-mobility.de)"
+DE_VEHICLES = "Baureihen QH-S9 & QH-E7 (Klasse M1, vernetztes Elektrofahrzeug, 4G/5G-TCU, SAE-Level-2+/3-Fahrassistenz)"
+DE_FLEET_SCALE = "48.000 zugelassene Fahrzeuge in Deutschland (ca. 62.000 registrierte Nutzer; max. 720 Stufe-3-Diagnosetickets/Jahr)"
+
 
 def _page_break_h2(text: str) -> str:
     """Emit Heading1 paragraph with ECMA-376 compliant <w:keepNext/><w:keepLines/><w:pageBreakBefore/>."""
@@ -92,22 +106,567 @@ def _assemble_doc(
 
 
 # ==============================================================================
-# B1-1: German DSFA (DPIA) — Connected Vehicles Germany <-> Group Cloud
+# B1-01: Übersichts- und Meldebogen (Art. 30 & Kapitel V DSGVO)
 # ==============================================================================
-def build_b1_german_dsfa() -> bytes:
+def build_b1_01_meldebogen() -> bytes:
+    cover = _build_cover_parts(
+        kicker="VERZEICHNIS UND MELDEBOGEN GEMÄSS ART. 30 & KAPITEL V DSGVO",
+        title="Übersichts- und Meldebogen zur Grenzüberschreitenden Fahrzeugdatenübermittlung",
+        subtitle="Strukturierte Stammdaten-, Datenkategorien- und Rechtsgrundlagenerfassung für vernetzte Serienfahrzeuge",
+        meta_head=["Meldefeld", "Verbindliche Projektangaben (SSOT)"],
+        meta_rows=[
+            ["Projekt- & Dokumentenkennung", f"{DE_PROJECT_CODE} · CYSH-DE-2026-01 (Fassung v1.0)"],
+            ["Verantwortlicher (Datenexporteur)", DE_EXPORTER],
+            ["Beschäftigtenzahl & DSB (§ 38 BDSG)", f"64 Beschäftigte in Deutschland · {DE_DPO}"],
+            ["Drittland-Auftragsverarbeiter", f"{DE_IMPORTER} · 18 autorisierte Diagnoseingenieure"],
+            ["Fahrzeugmodelle & Mengengerüst", f"{DE_VEHICLES} · {DE_FLEET_SCALE}"],
+            ["Primärspeicher & Transferpfad", "Frankfurt am Main (EU-Central) → Lesender Stufe-3-Fernzugriff auf doppelt pseudonymisierte Diagnosetickets"],
+            ["Rechtsinstrument Kapitel V DSGVO", "EU-Standardvertragsklauseln gemäß Beschluss (EU) 2021/914 (Modul 2) + HSM-Schlüsselshoheit in Deutschland"],
+        ],
+        widths=[34, 66],
+    )
+    blocks: list[dict] = [
+        {
+            "t": "p",
+            "text": "Dieser Übersichts- und Meldebogen dient gemäß Art. 30 Abs. 1 und Abs. 2 DSGVO sowie § 70 BDSG der lückenlosen aufsichtsrechtlichen Dokumentation sämtlicher grenzüberschreitender Datenverarbeitungsvorgänge der Baureihen QH-S9 und QH-E7 gegenüber dem Bayerischen Landesamt für Datenschutzaufsicht (BayLDA).",
+        },
+        {"t": "h3", "text": "1.1 Beteiligte Rechtsträger, Aufsichtsbehörden und Zuständigkeiten"},
+        {
+            "t": "table",
+            "head": ["Rolle im Datenlebenszyklus", "Einrichtung & Sitz", "Gesetzliche Funktion & Registernachweis"],
+            "widths": [26, 36, 38],
+            "rows": [
+                [
+                    "Verantwortlicher (Art. 4 Nr. 7 DSGVO)",
+                    "Qiheng Mobility Europe GmbH, München",
+                    "Entscheidung über Zwecke und Mittel der europäischen Flottentelemetrie; alleiniger Verwahrer der FIN-Zuordnungsschlüssel im Frankfurter HSM",
+                ],
+                [
+                    "Auftragsverarbeiter (Art. 28 DSGVO)",
+                    "Qiheng Automotive Connected Engineering Center",
+                    "Ausschließlich weisungsgebundene Stufe-3-Fehleranalyse bei ungelösten Hochvolt- oder Steuergeräte-Anomalien ohne Klartext-Identifikatoren",
+                ],
+                [
+                    "Federführende Datenschutzaufsicht",
+                    "Bayerisches Landesamt für Datenschutzaufsicht (BayLDA), Promenade 18, 91522 Ansbach",
+                    "Zuständige Aufsichtsbehörde nach Art. 55 DSGVO und § 40 BDSG; Kontaktdaten des DSB sind im BayLDA-Meldeportal hinterlegt",
+                ],
+                [
+                    "Typgenehmigungs- & Funkaufsicht",
+                    "Kraftfahrt-Bundesamt (KBA, Flensburg) & Bundesnetzagentur (BNetzA, Bonn)",
+                    "Überwachung der UNECE-R155/R156-Managementsysteme, § 63a StVG-Ereignisspeicher und Funkanlagenkonformität nach FuAG",
+                ],
+            ],
+        },
+        {"t": "h2", "text": "2. Katalog der Fahrzeugdatenkategorien und Drittland-Abgrenzung"},
+        {
+            "t": "table",
+            "head": ["Kategorie-ID", "Datenart & Technische Felder", "Sensitivität & Schutzklasse", "Drittland-Zugriff?", "Speicherfrist"],
+            "widths": [14, 28, 20, 20, 18],
+            "rows": [
+                [
+                    "KAT-01",
+                    "Steuergeräte-Diagnosecodes (UDS/OBD-II), Zellspannungen, Inverter-Temperaturkurven",
+                    "Pseudonymisierte technische Fahrzeugdaten (Schutzklasse Mittel)",
+                    "Ja — nur bei Stufe-3-Eskalation (lesender VDI-Zugriff, max. 720 Fälle/Jahr)",
+                    "90 Tage im EU-Diagnose-Cluster Frankfurt",
+                ],
+                [
+                    "KAT-02",
+                    "Software-Versionsstände, Paket-Signaturen, UNECE-R156-Installationsbestätigungen",
+                    "Regulatorische Nachweisdaten (Schutzklasse Mittel)",
+                    "Nein — rein lokale Speicherung in Frankfurt am Main",
+                    "10 Jahre gemäß UNECE R156 Ziffer 7.2",
+                ],
+                [
+                    "KAT-03",
+                    "Fahrzeug-Identifizierungsnummer (FIN/VIN), Halterstamm- & Vertragsdaten, Rufnummern",
+                    "Direkte Personenkennungen (Schutzklasse Hoch)",
+                    "Strikt ausgeschlossen (0 Datensätze im Drittland)",
+                    "Vertragsdauer + gesetzliche HGB-/AO-Fristen in DE",
+                ],
+                [
+                    "KAT-04",
+                    "Ereignisspeicher für automatisierte Fahrfunktionen (§ 63a StVG) & 112-eCall-Datensatz",
+                    "Gesetzliche Verkehrssicherheitsdaten (Schutzklasse Hoch)",
+                    "Strikt ausgeschlossen (nur Fahrzeug-Ringspeicher & EU-Treuhand)",
+                    "6 Monate (§ 63a Abs. 4 StVG) ohne Unfallereignis",
+                ],
+                [
+                    "KAT-05",
+                    "Außenraum-Kamerabilder, präzise GNSS-Spuren (> 2 Dezimalstellen), Innenraum-Sprache",
+                    "Verhaltens- & Umgebungsdaten (keine Art.-9-Daten erhoben)",
+                    "Strikt ausgeschlossen (Echtzeit-Verpixelung an der Fahrzeugkante)",
+                    "Flüchtige Verarbeitung im Fahrzeug; 0 Tage Roharchiv",
+                ],
+            ],
+        },
+        {"t": "h2", "text": "3. Formelle Konformitätsbestätigung und Freigabevermerk"},
+        {
+            "t": "p",
+            "text": "Es wird verbindlich bestätigt, dass im Rahmen des Projekts PRJ-DE-2026-QHS9 keinerlei besondere Kategorien personenbezogener Daten im Sinne des Art. 9 Abs. 1 DSGVO (insbesondere keine biometrischen Fahrerprofile oder Gesundheitsdaten) sowie keine Daten Minderjähriger grenzüberschreitend übermittelt werden. Sämtliche Angaben in diesem Meldebogen stimmen vollständig mit den begleitenden Dokumenten 02 bis 08 überein.",
+        },
+        {
+            "t": "table",
+            "head": ["Prüfinstanz", "Verantwortliche Person / Funktion", "Prüfstatus & Datum"],
+            "widths": [30, 40, 30],
+            "rows": [
+                ["Geschäftsführung (EU-Verantwortlicher)", "ppa. Dipl.-Ing. Stefan Lindner, Leiter Fahrzeug-Compliance Europa", "Geprüft & unterzeichnet · 03.12.2026"],
+                ["Benannter Datenschutzbeauftragter", "Dr. jur. Markus Weber (§ 38 BDSG)", "Freigegeben ohne Beanstandung · 03.12.2026"],
+                ["Leiter Fahrzeug-Cybersicherheit (CSMS)", "M.Sc. Lukas Hartmann (UNECE R155 Beauftragter)", "Technisch verifiziert · 03.12.2026"],
+            ],
+        },
+    ]
+    return _assemble_doc(
+        context="Qiheng Mobility Europe GmbH · Übersichts- und Meldebogen (Art. 30 & Kapitel V DSGVO)",
+        cover_parts=cover,
+        first_h2="1. Zweck des Meldebogens und Organisatorische Grunddaten",
+        body_blocks=blocks,
+        foreign=True,
+    )
+
+
+# ==============================================================================
+# B1-02: Risiko-Selbstbewertungsbericht (Technische & Regulatorische Gesamtprüfung)
+# ==============================================================================
+def build_b1_02_risikobewertung() -> bytes:
+    cover = _build_cover_parts(
+        kicker="TECHNISCHER UND REGULATORISCHER RISIKO-SELBSTBEWERTUNGSBERICHT",
+        title="Risiko-Selbstbewertungsbericht für den Grenzüberschreitenden Fahrzeugdatentransfer",
+        subtitle="Endgeräteprüfung (§ 25 TDDDG), Data-Act-Konformität (EU 2023/2854) und Sicherheitsvorfall-Reaktionskette",
+        meta_head=["Bewertungsparameter", "Festgelegte Projektdaten"],
+        meta_rows=[
+            ["Projekt- & Dokumentenkennung", f"{DE_PROJECT_CODE} · CYSH-DE-2026-02 (Fassung v1.0)"],
+            ["Geprüfter Gegenstand", "Ende-zu-Ende-Telematik-, Diagnose- und Fernwartungskette (Fahrzeug → EU-Cloud Frankfurt → VDI-Diagnose)"],
+            ["Geprüfte Flottengröße", DE_FLEET_SCALE],
+            ["Maßgeblicher Prüfungsmaßstab", "Art. 24, 25, 32, 33, 34 DSGVO; §§ 26, 65 BDSG; § 25 TDDDG; Art. 3–5 Verordnung (EU) 2023/2854 (Data Act); BSI-Grundschutz"],
+            ["Gesamtrisikoeinstufung", "Ausgangsrisiko: Hoch → Restrisiko nach technischen Schutzmaßnahmen: Niedrig (Freigabefähig)"],
+        ],
+        widths=[34, 66],
+    )
+    blocks: list[dict] = [
+        {
+            "t": "p",
+            "text": "Während die Datenschutz-Folgenabschätzung (Dokument 06) die Grundrechtsrisiken für betroffene Personen nach Art. 35 DSGVO untersucht, bewertet dieser Risiko-Selbstbewertungsbericht aus Sicht der Unternehmens-Governance (Art. 24 und Art. 32 DSGVO) die technische Ende-zu-Ende-Architektur, die Einhaltung des Endgeräteschutzes nach § 25 TDDDG, die Nutzerzugangspflichten nach dem europäischen Data Act sowie die 72-Stunden-Meldekette bei Sicherheitsvorfällen.",
+        },
+        {"t": "h3", "text": "1.1 Abgrenzung zulässiger Endgerätezugriffe im Kraftfahrzeug (§ 25 Abs. 1 & 2 TDDDG)"},
+        {
+            "t": "table",
+            "head": ["Fahrzeugfunktion / Telematikdienst", "Art des Speicherzugriffs in der TCU", "Einordnung nach § 25 TDDDG", "Technische Durchsetzung im Fahrzeug"],
+            "widths": [24, 26, 24, 26],
+            "rows": [
+                [
+                    "Gesetzlicher 112-Notruf (eCall) & Rückruf-Sicherheitswarnung",
+                    "Auslesen von Aufprallsensorik, Zeitstempel und letzter Position ausschließlich bei Auslösung",
+                    "§ 25 Abs. 2 Nr. 2 TDDDG (gesetzlich zwingend / unbedingt erforderlich)",
+                    "Hardwareseitig isolierter Notrufpfad; keine kommerzielle Sekundärnutzung",
+                ],
+                [
+                    "UNECE-R156-Software-Update-Prüfung",
+                    "Abfrage der Steuergeräte-Softwarekennung und Signaturprüfung vor Update-Installation",
+                    "§ 25 Abs. 2 Nr. 2 TDDDG (unbedingt erforderlich für Betriebssicherheit)",
+                    "Kryptografisch signierter Prüfkanal zum KBA-konformen SUMS-Server Frankfurt",
+                ],
+                [
+                    "Präventive Hochvolt-Ferndiagnose & Flottenqualitätsanalyse",
+                    "Periodisches Auslesen von Batteriezell- und Inverter-Diagnoseparametern",
+                    "§ 25 Abs. 1 TDDDG (vorherige informierte Einwilligung des Halters/Fahrers)",
+                    "Standardmäßig deaktiviert bei Fahrzeugauslieferung (Privacy by Default); Aktivierung erst nach Opt-in im Borddisplay",
+                ],
+            ],
+        },
+        {"t": "h2", "text": "2. Konformität mit der Europäischen Datenverordnung — Data Act (EU) 2023/2854"},
+        {
+            "t": "item",
+            "n": 1,
+            "text": "**Transparenz vor Vertragsabschluss (Art. 3 Abs. 2 und 3 Data Act):** Käufer und Leasingnehmer der Modelle QH-S9 und QH-E7 erhalten vor Unterzeichnung ein deutschsprachiges Produktdatenblatt über Art, Umfang, Erhebungsfrequenz und Speicherort sämtlicher vom vernetzten Fahrzeug erzeugten Produkt- und verbundenen Dienstdaten.",
+        },
+        {
+            "t": "item",
+            "n": 2,
+            "text": "**Kostenloser Echtzeit-Nutzerzugang & Drittweitergabe (Art. 4 und Art. 5 Data Act):** Über das europäische Kundenportal in Frankfurt am Main können Fahrzeughalter ihre Fahrzeugdiagnose- und Ladedaten jederzeit unentgeltlich in einem strukturierten, gängigen und maschinenlesbaren Format abrufen oder an eine unabhängige Kfz-Werkstatt ihrer Wahl in Deutschland freigeben; Geschäftsgeheimnisse an proprietären Steuergeräte-Algorithmen bleiben gemäß Art. 4 Abs. 6 Data Act geschützt.",
+        },
+        {"t": "h2", "text": "3. Sicherheitsvorfall-Reaktionsplan und Gesetzliche 72-Stunden-Meldekette"},
+        {
+            "t": "table",
+            "head": ["Reaktionsphase", "Verbindliches Zeitfenster", "Zuständige Stelle & Gesetzliche Grundlage", "Durchzuführende Sofortmaßnahmen"],
+            "widths": [20, 18, 28, 34],
+            "rows": [
+                [
+                    "Phase 1: Detektion & Eindämmung",
+                    "0 bis 4 Stunden nach Alarmierung",
+                    "Vehicle Security Operations Center (vSOC) & Frankfurter Sicherheits-Gateway",
+                    "Sofortige Sperrung betroffener Stufe-3-VDI-Sitzungen, Widerruf temporärer Sitzungszertifikate und Beweissicherung",
+                ],
+                [
+                    "Phase 2: Rechtliche Schweregradprüfung",
+                    "4 bis 24 Stunden nach Kenntniserlangung",
+                    "Datenschutzbeauftragter (§ 38 BDSG) & Rechtsabteilung München",
+                    "Prüfung des Risikos für Rechte und Freiheiten natürlicher Personen nach Art. 33 Abs. 1 DSGVO und § 65 BDSG",
+                ],
+                [
+                    "Phase 3: Aufsichtsbehördliche Meldung",
+                    "Unverzüglich, spätestens binnen 72 Stunden (Art. 33 DSGVO)",
+                    "Online-Meldeportal des BayLDA (Ansbach) & ggf. BSI/KBA bei CSMS-Relevanz",
+                    "Übermittlung der strukturierten Erstmeldung inkl. betroffener Datensätze, Folgenabschätzung und Abhilfemaßnahmen",
+                ],
+                [
+                    "Phase 4: Benachrichtigung Betroffener",
+                    "Unverzüglich bei hohem Risiko (Art. 34 DSGVO)",
+                    "Qiheng Mobility Europe GmbH über App-Push, E-Mail und Borddisplay",
+                    "Klare deutschsprachige Unterrichtung der Fahrzeughalter unter Beachtung des § 29 Abs. 1 BDSG",
+                ],
+            ],
+        },
+        {"t": "h2", "text": "4. Quantitative Selbstbewertungs-Matrix und Freigabeempfehlung"},
+        {
+            "t": "table",
+            "head": ["Prüfdimension", "Gewichtung", "Erreichte Punktzahl", "Prüfbefund"],
+            "widths": [34, 14, 18, 34],
+            "rows": [
+                ["Rechtmäßigkeit, Zweckbindung & § 25 TDDDG-Opt-in", "25 %", "24 / 25", "Vollständig erfüllt; strikte Trennung zwischen Pflicht-Notruf und Komfort-Telemetrie"],
+                ["Kryptografie, EU-Schlüsselshoheit & VDI-Abschottung", "30 %", "29 / 30", "FIPS-140-3-HSM in Frankfurt; kein Rohdaten-Download in Drittländer technisch möglich"],
+                ["Betroffenenrechte & Data-Act-Schnittstelle", "20 %", "19 / 20", "Selbstbedienungs-Export, Einwilligungswiderruf im Fahrzeug und Löschautomatik aktiv"],
+                ["Vertragliche Absicherung & 72h-Notfallorganisation", "25 %", "24 / 25", "EU-SCC Modul 2 unterzeichnet; Notfallübung mit BayLDA-Meldesimulation erfolgreich absolviert"],
+                ["Gesamtergebnis der Selbstbewertung", "100 %", "96 / 100", "Freigabeempfehlung erteilt (Restrisiko: Niedrig)"],
+            ],
+        },
+    ]
+    return _assemble_doc(
+        context="Qiheng Mobility Europe GmbH · Risiko-Selbstbewertungsbericht Fahrzeugdatentransfer (DE)",
+        cover_parts=cover,
+        first_h2="1. Prüfungsgegenstand, Systemgrenzen und Endgeräteschutz",
+        body_blocks=blocks,
+        foreign=True,
+    )
+
+
+# ==============================================================================
+# B1-03: EU-Standardvertragsklauseln (Modul 2) & Auftragsverarbeitungsvertrag
+# ==============================================================================
+def build_b1_03_eu_scc_avv() -> bytes:
+    cover = _build_cover_parts(
+        kicker="VERTRAGSWERK GEMÄSS ART. 28 & ART. 46 ABS. 2 LIT. C DSGVO",
+        title="EU-Standardvertragsklauseln (Modul 2) und Auftragsverarbeitungsvertrag (AVV)",
+        subtitle="Durchführungsbeschluss (EU) 2021/914 der Europäischen Kommission einschließlich verbindlicher Anhänge I bis III",
+        meta_head=["Vertragsbestandteil", "Verbindliche Festlegung"],
+        meta_rows=[
+            ["Vertragskennung", f"{DE_PROJECT_CODE} · CYSH-DE-2026-03 (Ausgefertigte Referenzfassung Deutsch)"],
+            ["Datenexporteur (Verantwortlicher)", DE_EXPORTER],
+            ["Datenimporteur (Auftragsverarbeiter)", DE_IMPORTER],
+            ["Gewähltes Klauselmodul", "Modul Zwei: Übermittlung von einem Verantwortlichen an einen Auftragsverarbeiter"],
+            ["Anwendbares Recht & Gerichtsstand", "Recht der Bundesrepublik Deutschland (Klausel 17 Option 1) · Ausschließlicher Gerichtsstand München (Klausel 18)"],
+            ["Unterauftragsvergabe (Klausel 9)", "Option 1 (Gesonderte vorherige Genehmigung) — Derzeit 0 Unterauftragsverarbeiter zugelassen"],
+        ],
+        widths=[34, 66],
+    )
+    blocks: list[dict] = [
+        {
+            "t": "p",
+            "text": "Dieses Vertragswerk verbindet die zwingenden Vorgaben eines Auftragsverarbeitungsvertrags nach Art. 28 Abs. 3 DSGVO mit den unveränderten Standardvertragsklauseln gemäß dem Durchführungsbeschluss (EU) 2021/914 der Europäischen Kommission vom 4. Juni 2021 für die Übermittlung personenbezogener Daten an Drittländer (Modul 2: Verantwortlicher an Auftragsverarbeiter).",
+        },
+        {"t": "h3", "text": "1.1 Verbindliche Klausel-Auswahlentscheidungen im Operativen Teil (Klauseln 1 bis 18)"},
+        {
+            "t": "table",
+            "head": ["Klausel nach Beschluss (EU) 2021/914", "Gewählte Vertragsoption", "Rechtsverbindlicher Regelungsinhalt"],
+            "widths": [28, 26, 46],
+            "rows": [
+                [
+                    "Klausel 1 bis Klausel 6",
+                    "Zwingender Standardwortlaut",
+                    "Unveränderliche Vorrangregelung (Klausel 5: Im Konfliktfall gehen die Standardvertragsklauseln jeder sonstigen Vereinbarung vor) sowie Drittbegünstigtenrechte der Fahrzeughalter (Klausel 3)",
+                ],
+                [
+                    "Klausel 7 (Koppelungsklausel)",
+                    "Aktiviert (Fakultative Klausel aufgenommen)",
+                    "Beitritt weiterer verbundener europäischer Vertriebsgesellschaften nur mit schriftlicher Zustimmung des deutschen Datenexporteurs und des DSB",
+                ],
+                [
+                    "Klausel 8 (Datenschutzgarantien)",
+                    "Modul 2 (Abschnitt 8.1 bis 8.9)",
+                    "Verarbeitung ausschließlich auf dokumentierte Weisung der Qiheng Mobility Europe GmbH; sofortige Löschung flüchtiger Diagnoseansichten nach Ticketabschluss",
+                ],
+                [
+                    "Klausel 9 (Unterauftragsverarbeiter)",
+                    "Option 1: Gesonderte vorherige Genehmigung",
+                    "Jegliche Weitergabe oder Unterauftragsvergabe im Drittland ist ohne ausdrückliche vorherige Einzelgenehmigung strikt untersagt",
+                ],
+                [
+                    "Klausel 14 & Klausel 15 (Drittlandzugriffe)",
+                    "Vollumfängliche Prüf- & Abwehrpflicht",
+                    "Unverzügliche Benachrichtigung des deutschen Exporteurs bei jeder behördlichen Herausgabeanordnung, Rechtmäßigkeitsprüfung und Ausschöpfung sämtlicher Rechtsbehelfe",
+                ],
+                [
+                    "Klausel 17 & Klausel 18 (Recht & Gericht)",
+                    "Option 1: Deutsches Recht · Gerichtsstand München",
+                    "Dieser Vertrag unterliegt dem Recht der Bundesrepublik Deutschland; Klagen betroffener Personen können zudem an ihrem gewöhnlichen Aufenthaltsort erhoben werden",
+                ],
+            ],
+        },
+        {"t": "h2", "text": "2. Anhang I — Liste der Parteien, Beschreibung der Übermittlung und Aufsichtsbehörde"},
+        {
+            "t": "table",
+            "head": ["Anhang-Abschnitt", "Vertragliche Spezifikation"],
+            "widths": [28, 72],
+            "rows": [
+                [
+                    "Anhang I Teil A: Liste der Parteien",
+                    f"1. Datenexporteur: {DE_EXPORTER}; Datenschutzbeauftragter: {DE_DPO}.\n2. Datenimporteur: {DE_IMPORTER}; Sicherheitskontakt: Leiter Stufe-3-Diagnosezentrum.",
+                ],
+                [
+                    "Anhang I Teil B: Beschreibung der Übermittlung",
+                    "Betroffene Personen: Halter und Fahrer vernetzter Fahrzeuge der Baureihen QH-S9/QH-E7 in Deutschland.\nKategorien übermittelter Daten: Ausschließlich doppelt pseudonymisierte Steuergeräte-Diagnoseprotokolle (UDS-Fehlercodes, Spannungs-/Temperaturzeitreihen, Sitzungs-Token); keine Klartext-FIN, keine Kamerabilder, keine präzisen Standortdaten.\nArt & Häufigkeit: Fallbezogener lesender Bildschirm-Fernzugriff bei Stufe-3-Eskalation (max. 720 Tickets/Jahr); Speicherung verbleibt in Frankfurt am Main.",
+                ],
+                [
+                    "Anhang I Teil C: Zuständige Aufsichtsbehörde",
+                    "Bayerisches Landesamt für Datenschutzaufsicht (BayLDA), Promenade 18, 91522 Ansbach, Deutschland (gemäß Klausel 13 Abs. 1 lit. a).",
+                ],
+            ],
+        },
+        {"t": "h2", "text": "3. Anhang II & Anhang III — Technische und Organisatorische Maßnahmen & Unterauftragnehmer"},
+        {
+            "t": "table",
+            "head": ["Schutzkategorie (Anhang II)", "Verbindlich vereinbarte technische und organisatorische Maßnahme"],
+            "widths": [30, 70],
+            "rows": [
+                [
+                    "1. Pseudonymisierung & Schlüsselshoheit",
+                    "HMAC-SHA256-Tokenisierung sämtlicher Fahrzeugkennungen vor Bereitstellung im Diagnose-Cluster; der Zuordnungsschlüssel verbleibt physisch im FIPS-140-3-Hardware-Sicherheitsmodul der Qiheng Mobility Europe GmbH in Frankfurt am Main.",
+                ],
+                [
+                    "2. Transport- & Ruhedatenverschlüsselung",
+                    "Wechselseitig authentifiziertes TLS 1.3 (mTLS) für sämtliche Datenkanäle sowie AES-256-GCM-Verschlüsselung ruhender Diagnosedatenbanken.",
+                ],
+                [
+                    "3. Physische & Logische Zugriffskontrolle",
+                    "Stufe-3-Zugriff ausschließlich für maximal 18 namentlich benannte Ingenieure über Zwei-Faktor-Hardware-Token, zeitlich auf 4 Stunden begrenzte Ticketfreigabe und gehärtete VDI-Sitzung ohne Dateiexport oder Zwischenablage.",
+                ],
+                [
+                    "4. Manipulationssichere Protokollierung",
+                    "Jede Abfrage wird mit Zeitstempel, Benutzerkennung, Ticketnummer und Prüfsummen-Hash unveränderbar im europäischen Audit-Protokoll gespeichert; automatischer Sitzungsabbruch bei anomalen Abfragemustern.",
+                ],
+                [
+                    "Anhang III: Unterauftragsverarbeiter",
+                    "Es sind keine Unterauftragsverarbeiter im Drittland genehmigt (Null-Subprozessor-Regelung).",
+                ],
+            ],
+        },
+    ]
+    return _assemble_doc(
+        context="Qiheng Mobility Europe GmbH · EU-Standardvertragsklauseln (Modul 2) & AVV (Beschluss EU 2021/914)",
+        cover_parts=cover,
+        first_h2="1. Vertragsgegenstand und Verbindliche Klausel-Optionen",
+        body_blocks=blocks,
+        foreign=True,
+    )
+
+
+# ==============================================================================
+# B1-04: Maßnahmen- und Abhilfeverfolgungsbericht (Compliance Remediation Tracker)
+# ==============================================================================
+def build_b1_04_abhilfeverfolgung() -> bytes:
+    cover = _build_cover_parts(
+        kicker="COMPLIANCE-ABHILFE- UND MASSNAHMENVERFOLGUNGSBERICHT",
+        title="Maßnahmen- und Abhilfeverfolgungsbericht zur Fahrzeug- und Datenschutz-Compliance",
+        subtitle="Lückenanalyse, technische Nachbesserungen und Abschlussverifikation vor Serienfreigabe in Deutschland",
+        meta_head=["Prüfungsmerkmal", "Statusübersicht"],
+        meta_rows=[
+            ["Projekt- & Dokumentenkennung", f"{DE_PROJECT_CODE} · CYSH-DE-2026-04 (Fassung v1.0)"],
+            ["Prüfungszeitraum", "15. Oktober 2026 bis 03. Dezember 2026 (Vorserien-Audit bis Serienfreigabe)"],
+            ["Identifizierte Abweichungen gesamt", "6 Prüfpunkte (davon ursprünglich 3 Hochrisiko-Befunde, 3 Mittelrisiko-Befunde)"],
+            ["Aktueller Abschlussstatus", "6 von 6 Maßnahmen vollständig umgesetzt, technisch abgenommen und durch DSB verifiziert (0 offene Hochrisiken)"],
+            ["Freigabeverantwortung", f"{DE_DPO} & Leitung Fahrzeug-Cybersicherheit München"],
+        ],
+        widths=[34, 66],
+    )
+    blocks: list[dict] = [
+        {
+            "t": "p",
+            "text": "Dieser Bericht dokumentiert im Sinne der Rechenschaftspflicht nach Art. 5 Abs. 2 und Art. 24 Abs. 1 DSGVO sämtliche im Rahmen des internen Vorserien-Audits der Baureihen QH-S9 und QH-E7 festgestellten Abweichungen gegenüber dem deutschen und europäischen Rechtsrahmen sowie deren nachweisbare technische und organisatorische Behebung.",
+        },
+        {"t": "h3", "text": "1.1 Vollständiges Abhilferegister (GAP-DE-01 bis GAP-DE-06)"},
+        {
+            "t": "table",
+            "head": ["Befund-ID & Rechtsnorm", "Ursprüngliche Feststellung (Risiko vorher)", "Umgesetzte Technische / Organisatorische Abhilfe", "Abnahmenachweis & Status"],
+            "widths": [17, 27, 33, 23],
+            "rows": [
+                [
+                    "GAP-DE-01\n§ 25 TDDDG &\nArt. 25 DSGVO",
+                    "Beim ersten Fahrzeugstart sendete das Telematikmodul bereits vor Abschluss des Einrichtungsassistenten Komfort-Diagnosepakete (Hoch)",
+                    "Firmware-Update TCU v4.2.8: Implementierung einer strikten Hardware-Sperre; vor aktivem Opt-in sind ausschließlich 112-eCall und KBA-Pflichtupdates freigeschaltet",
+                    "Abgenommen am 14.11.2026\nNetzwerk-Protokoll #TCU-884\n(Geschlossen)",
+                ],
+                [
+                    "GAP-DE-02\nArt. 44, 46 DSGVO &\nEDSA 01/2020",
+                    "Diagnoseprotokolle enthielten im Header noch die letzten 6 Ziffern der Klartext-FIN (Hoch)",
+                    "Vollständige Entfernung sämtlicher FIN-Teilstrings am Frankfurter Ingress-Gateway; Ersatz durch rotierende HMAC-SHA256-Sitzungstoken mit HSM-Schlüssel in DE",
+                    "Abgenommen am 19.11.2026\nKryptografie-Audit #HSM-209\n(Geschlossen)",
+                ],
+                [
+                    "GAP-DE-03\n§ 63a Abs. 4 StVG",
+                    "Automatisierte Löschroutine für den 6-Monats-Ereignisspeicher der Fahrassistenz war im EU-Treuhandspeicher nicht revisionssicher protokolliert (Hoch)",
+                    "Aktivierung eines täglichen kryptografisch signierten Löschjobs nach exakt 180 Kalendertagen bei Nichtvorliegen eines Unfallflags inkl. Prüfprotokoll",
+                    "Abgenommen am 22.11.2026\nLöschprüfbericht #STVG-112\n(Geschlossen)",
+                ],
+                [
+                    "GAP-DE-04\nArt. 3 & Art. 4\nData Act (EU)",
+                    "Selbstbedienungsportal für Fahrzeughalter bot Datenexport zunächst nur auf schriftliche Supportanfrage binnen 14 Tagen (Mittel)",
+                    "Freischaltung der Echtzeit-Exportschnittstelle im deutschen Kundenportal zur unentgeltlichen Bereitstellung maschinenlesbarer Fahrzeugdaten inkl. Werkstattfreigabe",
+                    "Abgenommen am 26.11.2026\nPortal-Abnahme #DA-041\n(Geschlossen)",
+                ],
+                [
+                    "GAP-DE-05\nArt. 33 DSGVO &\nUNECE R155",
+                    "Meldewege zwischen dem technischen vSOC und dem deutschen Datenschutzbeauftragten wiesen eine Übergabelücke am Wochenende auf (Mittel)",
+                    "Einrichtung einer 24/7-Rufbereitschaftskette mit automatisierter Alarmierung des Münchner DSB binnen 2 Stunden zur Wahrung der 72-Stunden-Frist beim BayLDA",
+                    "Abgenommen am 29.11.2026\nNotfall-Protokoll #INC-017\n(Geschlossen)",
+                ],
+                [
+                    "GAP-DE-06\n§ 38 Abs. 1 BDSG &\nArt. 37 Abs. 7 DSGVO",
+                    "Kontaktdaten des deutschen Datenschutzbeauftragten waren im Borddisplay erst auf dritter Menüebene auffindbar (Mittel)",
+                    "Direktverlinkung der DSB-Kontaktdaten auf der ersten Ebene des Datenschutz-Cockpits sowie Bestätigung der Meldung im Online-Portal des BayLDA",
+                    "Abgenommen am 01.12.2026\nBayLDA-Beleg #BY-9921\n(Geschlossen)",
+                ],
+            ],
+        },
+        {"t": "h2", "text": "2. Nachhaltigkeitssicherung und Kontinuierlicher Überwachungszyklus"},
+        {
+            "t": "item",
+            "n": 1,
+            "text": "**Verpflichtendes Release-Gate bei OTA-Updates:** Jede künftige Änderung am Telematik-Datenmodell oder an Steuergeräte-Diagnosefeldern durchläuft vor Freigabe im UNECE-R156-Prozess eine automatisierte Schema-Prüfung durch den Datenschutzbeauftragten in München.",
+        },
+        {
+            "t": "item",
+            "n": 2,
+            "text": "**Vierteljährliche Stichprobenprüfung der Stufe-3-Sitzungen:** Das Sicherheits-Team in Frankfurt überprüft vierteljährlich 100 % der angefallenen Fernwartungstickets auf Einhaltung der 4-Stunden-Sitzungsbegrenzung und dokumentiert das Ergebnis für die Geschäftsführung.",
+        },
+    ]
+    return _assemble_doc(
+        context="Qiheng Mobility Europe GmbH · Maßnahmen- und Abhilfeverfolgungsbericht (DE)",
+        cover_parts=cover,
+        first_h2="1. Methodik der Lückenanalyse und Verifiziertes Abhilferegister",
+        body_blocks=blocks,
+        foreign=True,
+    )
+
+
+# ==============================================================================
+# B1-05: Lokaler Marktzugangs- und Typgenehmigungs-Compliance-Leitfaden (DE)
+# ==============================================================================
+def build_b1_05_marktzugang() -> bytes:
+    cover = _build_cover_parts(
+        kicker="LEITFADEN ZUR LOKALEN MARKT- UND TYPGENEHMIGUNGS-COMPLIANCE IN DEUTSCHLAND",
+        title="Nachweisliste und Einreichungsleitfaden für Kraftfahrzeug-Zulassung, Funkrecht und Datenschutz",
+        subtitle="Behördliche Anforderungen gegenüber Kraftfahrt-Bundesamt (KBA), Bundesnetzagentur (BNetzA) und BayLDA",
+        meta_head=["Zulassungsbereich", "Behördliche Rahmenparameter"],
+        meta_rows=[
+            ["Projekt- & Dokumentenkennung", f"{DE_PROJECT_CODE} · CYSH-DE-2026-05 (Fassung v1.0)"],
+            ["Zielmarkt & Fahrzeugklasse", f"Bundesrepublik Deutschland · {DE_VEHICLES}"],
+            ["Zuständige Fachbehörden", "1. Kraftfahrt-Bundesamt (KBA) · 2. Bundesnetzagentur (BNetzA) · 3. Bayerisches Landesamt für Datenschutzaufsicht (BayLDA)"],
+            ["Gesetzliche Amtssprache", "Deutsch (§ 23 Verwaltungsverfahrensgesetz — VwVfG) für sämtliche Antrags- und Nachweisunterlagen"],
+            ["Bereitschaftsstatus der Nachweisakte", "Vollständig zusammengestellt (12 von 12 gesetzlichen Pflichtnachweisen liegen prüffähig vor)"],
+        ],
+        widths=[34, 66],
+    )
+    blocks: list[dict] = [
+        {
+            "t": "p",
+            "text": "Für das rechtmäßige Inverkehrbringen und den vernetzten Betrieb der Fahrzeugbaureihen QH-S9 und QH-E7 in der Bundesrepublik Deutschland greifen fahrzeugtechnische Typgenehmigungsvorschriften, funkrechtliche Marktüberwachungsnormen sowie datenschutzrechtliche Nachweispflichten ineinander. Dieser Leitfaden bündelt sämtliche vorzuhaltenden Pflichtdokumente und behördlichen Einreichungswege.",
+        },
+        {"t": "h3", "text": "1.1 Behördliche Pflichtnachweise und Einreichungsmatrix (Deutschland / EU)"},
+        {
+            "t": "table",
+            "head": ["Behörde", "Genehmigungs- / Prüfgegenstand", "Maßgebliche Rechtsnorm", "Einzureichende Nachweisunterlagen", "Status"],
+            "widths": [16, 22, 21, 26, 15],
+            "rows": [
+                [
+                    "Kraftfahrt-Bundesamt (KBA)",
+                    "Gesamtfahrzeug-Typgenehmigung & Allgemeine Sicherheit",
+                    "Verordnung (EU) 2018/858; Verordnung (EU) 2019/2144 (GSR); EG-FGV; § 1 StVG",
+                    "EU-CoC-Bescheinigung, Beschreibungsbogen Klasse M1, Prüfberichte Technischer Dienst",
+                    "Vorliegend",
+                ],
+                [
+                    "Kraftfahrt-Bundesamt (KBA)",
+                    "Cybersecurity Management System (CSMS) & Fahrzeugtyp-Prüfung",
+                    "UN-Regelung Nr. 155 [2021/387]",
+                    "CSMS-Konformitätszertifikat (3 Jahre gültig), TARA-Risikoanalyse der E/E-Architektur, vSOC-Nachweis",
+                    "Zertifiziert",
+                ],
+                [
+                    "Kraftfahrt-Bundesamt (KBA)",
+                    "Software Update Management System (SUMS) & RXSWIN",
+                    "UN-Regelung Nr. 156 [2021/388]",
+                    "SUMS-Konformitätszertifikat, Nachweis der Software-Kennung (RXSWIN) und kryptografischen Update-Integrität",
+                    "Zertifiziert",
+                ],
+                [
+                    "Kraftfahrt-Bundesamt (KBA)",
+                    "Automatisierte Spurhalte- & Fahrfunktionen + Ereignisspeicher",
+                    "§§ 1a, 1b, 63a StVG; AFGBV; UN-Regelung Nr. 157",
+                    "Systembeschreibung der Übergabeaufforderung, Nachweis des 6-Monats-Ereignisspeichers ohne Drittlandabfluss",
+                    "Verifiziert",
+                ],
+                [
+                    "Kraftfahrt-Bundesamt (KBA)",
+                    "Bordseitiges 112-Notrufsystem (eCall)",
+                    "Verordnung (EU) 2015/758",
+                    "Typgenehmigungsbogen für 112-eCall-Steuergerät inkl. Datenschutz-Trennnachweis nach Art. 6 VO 2015/758",
+                    "Zertifiziert",
+                ],
+                [
+                    "Bundesnetzagentur (BNetzA)",
+                    "Funkanlagen-Konformität (4G/5G-TCU, WLAN, Bluetooth, UWB, 77-GHz-Radar)",
+                    "Funkanlagengesetz (FuAG §§ 4, 19, 30); Richtlinie 2014/53/EU (RED); EMVG",
+                    "Deutschsprachige EU-Konformitätserklärung, Frequenzband- & Sendeleistungsprüfberichte, CE-Kennzeichnung im Handbuch",
+                    "Vorliegend",
+                ],
+                [
+                    "BayLDA (Ansbach)",
+                    "Benennung des Datenschutzbeauftragten & Rechenschaftsakte",
+                    "§ 38 BDSG; Art. 30, 35, 44, 46 DSGVO; § 25 TDDDG",
+                    "BayLDA-Online-Meldung des DSB sowie vollständige Prüfungsakte (Dokumente 01 bis 08 in deutscher Sprache)",
+                    "Hinterlegt",
+                ],
+            ],
+        },
+        {"t": "h2", "text": "2. Laufende Überwachungs-, Verlängerungs- und Meldefristen im Serienbetrieb"},
+        {
+            "t": "item",
+            "n": 1,
+            "text": "**Dreijähriger Erneuerungszyklus für CSMS und SUMS:** Die Managementsystem-Zertifikate nach UNECE R155 (Ziffer 6.8) und UNECE R156 (Ziffer 6.8) unterliegen jährlichen Überwachungsaudits und müssen spätestens 90 Tage vor Ablauf der dreijährigen Gültigkeitsdauer beim Kraftfahrt-Bundesamt zur Verlängerung eingereicht werden.",
+        },
+        {
+            "t": "item",
+            "n": 2,
+            "text": "**Marktüberwachungspflichten nach FuAG und ProdSG:** Bei Bekanntwerden funktechnischer Störungen oder sicherheitsrelevanter Produktrisiken sind unverzüglich das Kraftfahrt-Bundesamt bzw. die Bundesnetzagentur (§ 30 FuAG) in deutscher Sprache zu unterrichten.",
+        },
+    ]
+    return _assemble_doc(
+        context="Qiheng Mobility Europe GmbH · Leitfaden zur Lokalen Markt- & Typgenehmigungs-Compliance (DE)",
+        cover_parts=cover,
+        first_h2="1. Behördliche Zuständigkeitsordnung und Pflichtnachweis-Katalog",
+        body_blocks=blocks,
+        foreign=True,
+    )
+
+
+# ==============================================================================
+# B1-06: Datenschutz-Folgenabschätzung (DSFA / DPIA) — Art. 35 DSGVO & BDSG
+# ==============================================================================
+def build_b1_06_dsfa() -> bytes:
     cover = _build_cover_parts(
         kicker="DATENSCHUTZ-FOLGENABSCHÄTZUNG GEMÄSS ART. 35 DSGVO & BDSG",
         title="Datenschutz-Folgenabschätzung (DSFA) für Vernetzte Kraftfahrzeuge",
-        subtitle="Grenzüberschreitende Telemetrie-, Ferndiagnose- und Software-Update-Datenverarbeitung (Bundesrepublik Deutschland / Europäischer Wirtschaftsraum)",
+        subtitle="Grenzüberschreitende Telemetrie-, Ferndiagnose- und Software-Update-Datenverarbeitung in Deutschland",
         meta_head=["Prüfungsmerkmal", "Verbindliche Projektdaten"],
         meta_rows=[
-            ["Dokumentenkennung", "CYSH-DE-DSFA-2026-01 (Amtliche Referenzfassung Deutsch)"],
-            ["Verantwortlicher (EU-Vertreter)", "Qiheng Mobility Europe GmbH, München, Bundesrepublik Deutschland"],
-            ["Drittland-Auftragsverarbeiter", "Qiheng Automotive Connected Engineering Center (Technischer Fernwartungsdienst)"],
-            ["Betroffene Fahrzeugbaureihen", "Baureihe QH-S9 / QH-E7 (Klasse M1, vernetztes Elektrofahrzeug mit SAE-Level-2+/3-Fahrassistenz)"],
+            ["Projekt- & Dokumentenkennung", f"{DE_PROJECT_CODE} · CYSH-DE-2026-06 (Amtliche Referenzfassung Deutsch)"],
+            ["Verantwortlicher (EU-Vertreter)", DE_EXPORTER],
+            ["Drittland-Auftragsverarbeiter", DE_IMPORTER],
+            ["Betroffene Fahrzeugbaureihen", f"{DE_VEHICLES} · {DE_FLEET_SCALE}"],
             ["Maßgebliche Rechtsgrundlagen", "Art. 6, 28, 32, 35, 44, 46 DSGVO; §§ 1, 26, 38 BDSG; § 25 TDDDG; §§ 1, 1a, 1b, 63a StVG; UNECE R155 / R156; Verordnung (EU) 2023/2854 (Data Act)"],
             ["Zuständige Aufsichtsbehörden", "Bayerisches Landesamt für Datenschutzaufsicht (BayLDA) & Kraftfahrt-Bundesamt (KBA)"],
-            ["Bewertungsstand & Freigabe", "03. Dezember 2026 · Freigegeben nach Prüfung der Schutzmaßnahmen (Restrisiko: Niedrig)"],
+            ["Bewertungsstand & Freigabe", "03. Dezember 2026 · Freigegeben durch Dr. jur. Markus Weber (Restrisiko: Niedrig)"],
         ],
         widths=[34, 66],
     )
@@ -115,7 +674,7 @@ def build_b1_german_dsfa() -> bytes:
     blocks: list[dict] = [
         {
             "t": "p",
-            "text": "Diese Datenschutz-Folgenabschätzung (DSFA) dokumentiert gemäß Art. 35 Abs. 1 und Abs. 7 der Verordnung (EU) 2016/679 (Datenschutz-Grundverordnung — DSGVO) in Verbindung mit dem Bundesdatenschutzgesetz (BDSG), § 25 des Telekommunikation-Digitale-Dienste-Datenschutz-Gesetzes (TDDDG) sowie §§ 1a bis 1b des Straßenverkehrsgesetzes (StVG) die systematische Beschreibung, Notwendigkeits- und Verhältnismäßigkeitsprüfung sowie die technische Risikominderung für vernetzte Serienfahrzeuge auf dem deutschen Markt.",
+            "text": "Diese Datenschutz-Folgenabschätzung (DSFA) dokumentiert gemäß Art. 35 Abs. 1 und Abs. 7 der Verordnung (EU) 2016/679 (Datenschutz-Grundverordnung — DSGVO) in Verbindung mit dem Bundesdatenschutzgesetz (BDSG), § 25 des Telekommunikation-Digitale-Dienste-Datenschutz-Gesetzes (TDDDG) sowie §§ 1a bis 1b des Straßenverkehrsgesetzes (StVG) die systematische Beschreibung, Notwendigkeits- und Verhältnismäßigkeitsprüfung sowie die technische Risikominderung für 48.000 vernetzte Serienfahrzeuge auf dem deutschen Markt.",
         },
         {"t": "h3", "text": "1.1 Systematische Beschreibung der Fahrzeugdaten-Domänen und Verarbeitungszwecke"},
         {
@@ -126,8 +685,8 @@ def build_b1_german_dsfa() -> bytes:
                 [
                     "Betriebs- & Hochvolt-Telemetrie",
                     "Batterie-Zellspannung, Thermomanagement-Warnwerte, Inverter-Fehlercodes (OBD/UDS), Kilometerstand, pseudonymisierte Sitzungs-ID",
-                    "Art. 6 Abs. 1 lit. b und c DSGVO; § 25 Abs. 2 Nr. 2 TDDDG (technisch unbedingt erforderlich für Betriebssicherheit)",
-                    "Primärspeicher Frankfurt am Main (EU-Central); Rohprotokolle 90 Tage, Sicherheitsereignisse 3 Jahre",
+                    "Art. 6 Abs. 1 lit. b und a DSGVO; § 25 Abs. 1/2 TDDDG (Differenzierung nach Pflicht- vs. Komfortdiagnose)",
+                    "Primärspeicher Frankfurt am Main (EU-Central); Rohprotokolle 90 Tage",
                 ],
                 [
                     "Software-Update-Management (OTA)",
@@ -152,7 +711,7 @@ def build_b1_german_dsfa() -> bytes:
         {"t": "h2", "text": "2. Prüfung der Notwendigkeit, Verhältnismäßigkeit und Endgeräteschutz (§ 25 TDDDG)"},
         {
             "t": "p",
-            "text": "Vernetzte Kraftfahrzeuge gelten nach der Aufsichtspraxis der Konferenz der unabhängigen Datenschutzaufsichtsbehörden des Bundes und der Länder (DSK) als Endeinrichtungen im Sinne des § 25 TDDDG. Jeder Lese- oder Schreibzugriff auf den Fahrzeugspeicher über das eingebettete Mobilfunkmodul (4G/5G-Telematik-Steuergerät) unterliegt daher einer zweistufigen Rechtmäßigkeitsprüfung: erstens für den Endgerätezugriff nach § 25 TDDDG und zweitens für die nachgelagerte Verarbeitung personenbezogener Daten nach Art. 6 DSGVO.",
+            "text": "Vernetzte Kraftfahrzeuge gelten nach der Aufsichtspraxis der Konferenz der unabhängigen Datenschutzaufsichtsbehörden des Bundes und der Länder (DSK) als Endeinrichtungen im Sinne des § 25 TDDDG. Jeder Lese- oder Schreibzugriff auf den Fahrzeugspeicher über das eingebettete Mobilfunkmodul (4G/5G-Telematik-Steuergerät) unterliegt daher einer zweistufigen Rechtmäßigkeitsprüfung.",
         },
         {
             "t": "item",
@@ -162,12 +721,12 @@ def build_b1_german_dsfa() -> bytes:
         {
             "t": "item",
             "n": 2,
-            "text": "**Granulares Datenschutz-Cockpit im Zentraldisplay:** Fahrzeughalter und Fahrer können über das Bordmenü einzelne Datenkategorien (Komfort-Ferndiagnose, Routenoptimierung, Sprachassistent) getrennt aktivieren, pausieren oder mit einem Fingertipp widerrufen (Art. 7 Abs. 3 DSGVO sowie Datenzugangsrechte nach Art. 3 und Art. 4 der Verordnung (EU) 2023/2854 — Data Act).",
+            "text": "**Granulares Datenschutz-Cockpit im Zentraldisplay:** Fahrzeughalter und Fahrer können über das Bordmenü einzelne Datenkategorien getrennt aktivieren, pausieren oder mit einem Fingertipp widerrufen (Art. 7 Abs. 3 DSGVO sowie Datenzugangsrechte nach Art. 3 und Art. 4 der Verordnung (EU) 2023/2854 — Data Act).",
         },
         {
             "t": "item",
             "n": 3,
-            "text": "**Begrenzung grenzüberschreitender Fernwartungszugriffe:** Eine Einsichtnahme durch spezialisierte Entwicklungsingenieure außerhalb des Europäischen Wirtschaftsraums erfolgt ausschließlich im Eskalationsfall (Stufe-3-Fehlerdiagnose) im Wege eines zeitlich befristeten Remote-Screen-Zugriffs auf pseudonymisierte Fehlerprotokolle ohne Rohdatenabfluss.",
+            "text": "**Begrenzung grenzüberschreitender Fernwartungszugriffe:** Eine Einsichtnahme durch die 18 spezialisierten Entwicklungsingenieure außerhalb des Europäischen Wirtschaftsraums erfolgt ausschließlich im Eskalationsfall (max. 720 Stufe-3-Tickets/Jahr) über einen zeitlich befristeten Remote-Screen-Zugriff ohne Rohdatenabfluss.",
         },
         {"t": "h2", "text": "3. Risikobewertung und Technisch-Organisatorische Maßnahmen (Art. 32, 35 DSGVO)"},
         {
@@ -178,13 +737,13 @@ def build_b1_german_dsfa() -> bytes:
                 [
                     "R1: Re-Identifizierung von Bewegungsprofilen über FIN & GNSS-Spuren",
                     "Mittel / Hoch (Hohes Risiko)",
-                    "Dynamische Pseudonymisierung vor Verlassen des EU-Backends; räumliche Vergröberung von Standortkoordinaten auf 1 km Raster für Fehleranalysen; strikte Trennung der Identitätsdatenbank",
+                    "Dynamische Pseudonymisierung vor Verlassen des EU-Backends; Verzicht auf Übertragung präziser GNSS-Koordinaten in Diagnosetickets; strikte Trennung der Identitätsdatenbank",
                     "Gering / Niedrig (Akzeptabel)",
                 ],
                 [
                     "R2: Unbefugtes Auslesen des Fahrzeugspeichers ohne § 25 TDDDG-Grundlage",
                     "Mittel / Hoch (Hohes Risiko)",
-                    "Technischer Opt-in-Gatekeeper im Telematik-Steuergerät; ohne gültiges Einwilligungs-Flag werden ausschließlich gesetzlich vorgeschriebene eCall- und UNECE-R156-Sicherheitsmeldungen gesendet",
+                    "Technischer Opt-in-Gatekeeper im Telematik-Steuergerät; ohne gültiges Einwilligungs-Flag werden ausschließlich gesetzlich vorgeschriebene 112-eCall- und UNECE-R156-Meldungen gesendet",
                     "Sehr gering / Niedrig (Akzeptabel)",
                 ],
                 [
@@ -204,7 +763,7 @@ def build_b1_german_dsfa() -> bytes:
         {"t": "h2", "text": "4. Beteiligung des Datenschutzbeauftragten (§ 38 BDSG) und Ergebnis"},
         {
             "t": "p",
-            "text": "Gemäß Art. 35 Abs. 2 DSGVO und § 38 BDSG wurde der benannte Datenschutzbeauftragte der Qiheng Mobility Europe GmbH in die Erstellung dieser Datenschutz-Folgenabschätzung eingebunden. Da sämtliche identifizierten hohen Ausgangsrisiken durch nachweisbare technische Voreinstellungen (Privacy by Design und Privacy by Default gemäß Art. 25 DSGVO) wirksam auf ein niedriges Restrisiko gesenkt wurden, besteht keine Pflicht zur vorherigen Konsultation der Aufsichtsbehörde nach Art. 36 Abs. 1 DSGVO.",
+            "text": "Gemäß Art. 35 Abs. 2 DSGVO und § 38 BDSG wurde der benannte Datenschutzbeauftragte Dr. jur. Markus Weber in die Erstellung dieser Datenschutz-Folgenabschätzung eingebunden. Da sämtliche identifizierten hohen Ausgangsrisiken durch nachweisbare technische Voreinstellungen (Privacy by Design und Privacy by Default gemäß Art. 25 DSGVO) wirksam auf ein niedriges Restrisiko gesenkt wurden, besteht keine Pflicht zur vorherigen Konsultation des BayLDA nach Art. 36 Abs. 1 DSGVO.",
         },
         {"t": "h2", "text": "5. Verzeichnis maßgeblicher Rechtsquellen (Wortlaut-Auszüge)"},
         {
@@ -255,21 +814,88 @@ def build_b1_german_dsfa() -> bytes:
 
 
 # ==============================================================================
-# B1-2: German TIA — Transfer Impact Assessment under Art. 44/46 DSGVO & SCC
+# B1-07: Interessenabwägung — Legitimate Interest Assessment (LIA) gem. Art. 6 Abs. 1 lit. f DSGVO
 # ==============================================================================
-def build_b1_german_tia() -> bytes:
+def build_b1_07_lia() -> bytes:
+    cover = _build_cover_parts(
+        kicker="DOKUMENTATION DER INTERESSENABWÄGUNG GEMÄSS ART. 6 ABS. 1 LIT. F DSGVO",
+        title="Prüfung des Berechtigten Interesses (Legitimate Interest Assessment — LIA)",
+        subtitle="Dreistufige Abwägungsprüfung für Fahrzeug-Cybersicherheit (UNECE R155) und Hochvolt-Produktsicherheitsanalyse",
+        meta_head=["Prüfungsmerkmal", "Verbindliche Einordnung"],
+        meta_rows=[
+            ["Projekt- & Dokumentenkennung", f"{DE_PROJECT_CODE} · CYSH-DE-2026-07 (Fassung v1.0)"],
+            ["Verantwortlicher", DE_EXPORTER],
+            ["Geprüfter Verarbeitungszweck", "1. Erkennung von Netzwerk- und Fahrzeugbus-Angriffen (CSMS nach UNECE R155); 2. Auswertung bereits im EU-Backend vorliegender Hochvolt-Fehlersignale zur Rückrufprävention"],
+            ["Strikte Abgrenzung zu § 25 TDDDG", "Art. 6 Abs. 1 lit. f DSGVO wird ausschließlich für serverseitige Sicherheitsanalysen bzw. nach § 25 Abs. 2 Nr. 2 TDDDG zwingende Schutzprozesse herangezogen — niemals zur Umgehung der Endgeräte-Einwilligung für Komfortfunktionen"],
+            ["Ergebnis der Dreistufenprüfung", "Überwiegendes berechtigtes Sicherheitsinteresse bestätigt; jederzeitiges Widerspruchsrecht nach Art. 21 DSGVO eingerichtet"],
+        ],
+        widths=[34, 66],
+    )
+    blocks: list[dict] = [
+        {
+            "t": "p",
+            "text": "Nach ständiger Rechtsprechung des Gerichtshofs der Europäischen Union (EuGH) sowie den Leitlinien 1/2024 des Europäischen Datenschutzausschusses (EDSA) zu Art. 6 Abs. 1 lit. f DSGVO setzt die Berufung auf ein berechtigtes Interesse eine dokumentierte dreistufige Prüfung voraus: (1) Vorliegen eines rechtmäßigen, hinreichend konkretisierten Interesses, (2) Erforderlichkeit der Datenverarbeitung mangels milderer gleich geeigneter Mittel und (3) konkrete Abwägung mit den Grundrechten, Grundfreiheiten und vernünftigen Erwartungen der betroffenen Fahrzeughalter.",
+        },
+        {"t": "h3", "text": "1.1 Dreistufige Rechtmäßigkeitsprüfung im Einzelnen"},
+        {
+            "t": "table",
+            "head": ["Prüfstufe", "Rechtlicher Prüfungsmaßstab", "Subsumtion für die Baureihen QH-S9 & QH-E7"],
+            "widths": [22, 28, 50],
+            "rows": [
+                [
+                    "Stufe 1:\nBerechtigtes Interesse",
+                    "Rechtmäßiges, gegenwärtiges und klar bestimmtes Interesse (ErwGr. 47 & 49 DSGVO)",
+                    "1. Gewährleistung der Netz- und Informationssicherheit vernetzter Fahrzeuge (ausdrücklich anerkannt in Erwägungsgrund 49 DSGVO sowie gesetzlich gefordert durch UNECE R155 Ziffer 7.2).\n2. Frühzeitige Erkennung thermischer Zelldegradationen zur Abwehr von Leib- und Lebensgefahren sowie zur Erfüllung der Produktbeobachtungspflicht nach dem Produktsicherheitsgesetz (ProdSG).",
+                ],
+                [
+                    "Stufe 2:\nErforderlichkeit",
+                    "Kein milderes, gleichermaßen wirksames Mittel verfügbar; Beachtung der Datenminimierung (Art. 5 Abs. 1 lit. c DSGVO)",
+                    "Eine rein aggregierte Flottenstatistik reicht zur Isolierung eines konkret angegriffenen Telematik-Zertifikats oder einer fehlerhaften Hochvolt-Fertigungscharge nicht aus. Durch die sofortige HMAC-Pseudonymisierung am Frankfurter Gateway wird jedoch auf jegliche Klartext-Halteridentifikation verzichtet.",
+                ],
+                [
+                    "Stufe 3:\nInteressenabwägung",
+                    "Vernünftige Erwartungen der betroffenen Person (ErwGr. 47 Satz 4 DSGVO) & Eingriffsintensität",
+                    "Käufer eines modernen Elektrofahrzeugs erwarten vernünftigerweise, dass der Hersteller das Fahrzeug aktiv gegen Fernzugriffs-Manipulationen schützt und kritische Hochvolt-Defekte vor Eintritt eines Batterieschadens erkennt. Da weder Bewegungsprofile noch Innenraumdaten ausgewertet werden, überwiegen die Schutzinteressen der betroffenen Personen nicht.",
+                ],
+            ],
+        },
+        {"t": "h2", "text": "2. Negativabgrenzung und Gewährleistung des Widerspruchsrechts (Art. 21 DSGVO)"},
+        {
+            "t": "item",
+            "n": 1,
+            "text": "**Ausschluss für Werbung, Fahrer-Scoring und Komfortanalysen:** Art. 6 Abs. 1 lit. f DSGVO wird ausdrücklich nicht für personalisierte Angebote, nutzungsbasierte Versicherungstarife, Infotainment-Nutzungsanalysen oder Standortauswertungen herangezogen; hierfür gilt ausnahmslos das Erfordernis einer ausdrücklichen Einwilligung nach Art. 6 Abs. 1 lit. a DSGVO und § 25 Abs. 1 TDDDG.",
+        },
+        {
+            "t": "item",
+            "n": 2,
+            "text": "**Transparente Information und Widerspruchsverfahren (Art. 13 Abs. 1 lit. d & Art. 21 Abs. 1 DSGVO):** Fahrzeughalter werden in der deutschsprachigen Datenschutzerklärung gesondert und in hervorgehobener Form auf ihr jederzeitiges Widerspruchsrecht aus Gründen, die sich aus ihrer besonderen Situation ergeben, hingewiesen; Widersprüche können direkt über das Kundenportal oder per E-Mail an den Münchner Datenschutzbeauftragten erklärt werden.",
+        },
+    ]
+    return _assemble_doc(
+        context="Qiheng Mobility Europe GmbH · Interessenabwägung (LIA) gemäß Art. 6 Abs. 1 lit. f DSGVO",
+        cover_parts=cover,
+        first_h2="1. Rechtsgrundlage, Anwendungsbereich und Dreistufige Prüfung",
+        body_blocks=blocks,
+        foreign=True,
+    )
+
+
+# ==============================================================================
+# B1-08: Datentransfer-Folgenabschätzung (TIA) — Art. 44/46 DSGVO & Klausel 14 SCC
+# ==============================================================================
+def build_b1_08_tia() -> bytes:
     cover = _build_cover_parts(
         kicker="DATENTRANSFER-FOLGENABSCHÄTZUNG GEMÄSS KLAUSEL 14 EU-STANDARDVERTRAGSKLAUSELN",
         title="Datentransfer-Folgenabschätzung (Transfer Impact Assessment — TIA)",
-        subtitle="Rechtslageprüfung und ergänzende technische Schutzmaßnahmen nach Empfehlung 01/2020 des Europäischen Datenschutzausschusses (EDSA)",
+        subtitle="Rechtslageprüfung und ergänzende technische Schutzmaßnahmen nach Empfehlung 01/2020 des EDSA",
         meta_head=["Prüfungsabschnitt", "Feststellungen zum Drittlandtransfer"],
         meta_rows=[
-            ["Dokumentenkennung", "CYSH-DE-TIA-2026-02 (Amtliche Referenzfassung Deutsch)"],
-            ["Datenexporteur (EWR)", "Qiheng Mobility Europe GmbH, München, Bundesrepublik Deutschland"],
-            ["Datenimporteur (Drittland)", "Qiheng Automotive Connected Engineering Center (Stufe-3-Diagnoseunterstützung)"],
+            ["Projekt- & Dokumentenkennung", f"{DE_PROJECT_CODE} · CYSH-DE-2026-08 (Amtliche Referenzfassung Deutsch)"],
+            ["Datenexporteur (EWR)", DE_EXPORTER],
+            ["Datenimporteur (Drittland)", f"{DE_IMPORTER} (18 autorisierte Diagnoseingenieure)"],
             ["Transferinstrument", "Standardvertragsklauseln der Europäischen Kommission gemäß Durchführungsbeschluss (EU) 2021/914 — Modul 2 (Verantwortlicher an Auftragsverarbeiter)"],
-            ["Betroffene Datenkategorien", "Ausschließlich doppelt pseudonymisierte Steuergeräte-Diagnoseprotokolle (keine Klartext-FIN, keine Rohvideos, keine präzisen Wohnort-Koordinaten)"],
-            ["Gesamtergebnis der Prüfung", "Zulässig unter Anwendung wirksamer technischer Zusatzmaßnahmen (EU-Schlüsselshoheit & Split-Key-Architektur)"],
+            ["Betroffene Datenkategorien", "Ausschließlich doppelt pseudonymisierte Steuergeräte-Diagnoseprotokolle (max. 720 Stufe-3-Tickets/Jahr; 0 Klartext-FIN, 0 Rohvideos, 0 präzise Standortdaten)"],
+            ["Gesamtergebnis der Prüfung", "Zulässig unter Anwendung wirksamer technischer Zusatzmaßnahmen (EDSA-Anwendungsfall 2: EU-Schlüsselshoheit)"],
         ],
         widths=[34, 66],
     )
@@ -288,17 +914,17 @@ def build_b1_german_tia() -> bytes:
                 [
                     "Schritt 1",
                     "Vollständige Erfassung der Übermittlungskette (Know Your Transfers)",
-                    "Primärspeicherung erfolgt ausschließlich in Frankfurt am Main (DE). Nur bei ungelösten Hochvolt- oder Steuergeräte-Anomalien erfolgt ein lesender Fernzugriff auf pseudonymisierte Diagnosetickets; Unterauftragsvergaben im Drittland sind vertraglich ausgeschlossen.",
+                    "Primärspeicherung für sämtliche 48.000 Fahrzeuge erfolgt ausschließlich in Frankfurt am Main (DE). Nur bei ungelösten Hochvolt- oder Steuergeräte-Anomalien (max. 720 Tickets/Jahr) erfolgt ein lesender Fernzugriff auf pseudonymisierte Diagnosetickets; Unterauftragsvergaben im Drittland sind vertraglich ausgeschlossen.",
                 ],
                 [
                     "Schritt 2",
                     "Feststellung des Übermittlungsinstruments nach Kapitel V DSGVO",
-                    "Abschluss der unveränderten EU-Standardvertragsklauseln (Beschluss (EU) 2021/914, Modul 2) einschließlich Anhang I bis III mit deutschem Recht und Gerichtsstand München.",
+                    "Abschluss der unveränderten EU-Standardvertragsklauseln (Beschluss (EU) 2021/914, Modul 2, siehe Dokument 03) einschließlich Anhang I bis III mit deutschem Recht und Gerichtsstand München.",
                 ],
                 [
                     "Schritt 3",
                     "Bewertung der Rechtslage und Behördenzugriffsbefugnisse im Drittland",
-                    "Nationale Sicherheits- und Datenschutzgesetze des Drittlands sehen Mitwirkungspflichten bei gesetzmäßigen Sicherheitsuntersuchungen vor; für rein pseudonymisierte technische Steuergeräte-Fehlercodes besteht jedoch weder ein nachrichtendienstlicher Massenabruf noch eine Entschlüsselungsmöglichkeit ohne den in Deutschland verwahrten Zuordnungsschlüssel.",
+                    "Nationale Sicherheits- und Datenschutzgesetze des Drittlands sehen Mitwirkungspflichten bei gesetzmäßigen Sicherheitsuntersuchungen vor; für rein pseudonymisierte technische Steuergeräte-Fehlercodes besteht jedoch weder ein nachrichtendienstlicher Massenabruf noch eine Re-Identifizierungsmöglichkeit ohne den in Deutschland verwahrten Zuordnungsschlüssel.",
                 ],
                 [
                     "Schritt 4",
@@ -308,7 +934,7 @@ def build_b1_german_tia() -> bytes:
                 [
                     "Schritt 5",
                     "Formelle Verfahrensschritte und Dokumentation",
-                    "Unterzeichnung des Anhangs II der Standardvertragsklauseln, Freigabe durch den deutschen Datenschutzbeauftragten (§ 38 BDSG) und Hinterlegung im Verzeichnis von Verarbeitungstätigkeiten gemäß Art. 30 DSGVO.",
+                    "Unterzeichnung des Anhangs II der Standardvertragsklauseln, Freigabe durch den deutschen Datenschutzbeauftragten Dr. jur. Markus Weber (§ 38 BDSG) und Hinterlegung im Verzeichnis von Verarbeitungstätigkeiten gemäß Art. 30 DSGVO (Dokument 01).",
                 ],
                 [
                     "Schritt 6",
@@ -369,7 +995,7 @@ def build_b2_architecture_and_versioning() -> bytes:
             ["适用系统", "车研数合汽车数据跨境合规服务平台（云端多租户订阅版 / 车企本地私有化部署版）"],
             ["核心覆盖规模", "全球 46 个法域 · 452 部现行有效法规 · 311 项汽车技术标准 · 17,513 个图谱实体 · 17,473 条带溯源关系"],
             ["专题回应重点", "1. 系统四层总体技术架构；2. 管理端自有资源与企业自配模型接口双轨隔离；3. 法规更新后简报与报告“定向增量修订 + 人工审核锁定”防漂移机制"],
-            ["编制与核验日期", "2026 年 12 月 03 日"],
+            ["编制与核验日期", "2026 年 12 月 04 日"],
         ],
         widths=[30, 70],
     )
@@ -515,7 +1141,7 @@ def build_b3_deliverables_mapping() -> bytes:
             ["对标依据文件", "《任务一技术要求与考核指标清单》《五国试点实施计划书》及历次项目例会纪要"],
             ["正式交付根目录", "当前版本_20261119（下辖 00 至 06 共七大标准化正式交付子目录）"],
             ["核心核验结论", "任务书要求的所有考核数量指标、准确度指标、知识图谱独立交付件、合规文书生成引擎及测试技术文档已 100% 齐套就绪"],
-            ["编制与核验日期", "2026 年 12 月 03 日"],
+            ["编制与核验日期", "2026 年 12 月 04 日"],
         ],
         widths=[30, 70],
     )
@@ -564,7 +1190,7 @@ def build_b3_deliverables_mapping() -> bytes:
                 [
                     "合规评估文书与多语种输出",
                     "支持按发出国与接收国自动研判路径并生成合规评估文书模板与成稿",
-                    "完整支持 8 类法定合规评估文书及八维咨询报告生成，覆盖中文、英文及 15 种属地国官方语言（共 17 语种，外文正式稿零未译中文残留），含最新德语专项评估样稿",
+                    "完整支持 8 类法定合规评估文书及八维咨询报告生成，覆盖中文、英文及 15 种属地国官方语言（共 17 语种，外文正式稿零未译中文残留），含全套 8 类德语正式评估样稿",
                     "超额达成",
                 ],
                 [
@@ -640,7 +1266,7 @@ def build_b3_deliverables_mapping() -> bytes:
                 ],
                 [
                     "04_业务生成结果",
-                    "九大典型跨境路线成稿集、五国合规简报、海外属地官方原表套打样张、欧盟标准合规样板、两大场景八类文件全套展示样板及《07_德语合规评估专项样稿》",
+                    "九大典型跨境路线成稿集、五国合规简报、海外属地官方原表套打样张、欧盟标准合规样板、两大场景八类文件全套展示样板及《07_德语合规评估专项样稿》（全套 8 类德语正式评估文件）",
                     "外文正式稿零中文残留，官方原表指纹锁定",
                 ],
                 [
@@ -659,7 +1285,7 @@ def build_b3_deliverables_mapping() -> bytes:
         {
             "t": "item",
             "n": 2,
-            "text": "**核验合规评估模板生成引擎与多语种成稿：** 登录企业编辑者账号进入「合规评估」，任选发出国与接收国（如中国发往德国或摩洛哥），查看自动判定的法定路径与必备文书清单，在线切换德语、法语、阿拉伯语或英语预览并导出正式版文档，或直接审阅 `04_业务生成结果/07_德语合规评估专项样稿`。",
+            "text": "**核验合规评估模板生成引擎与多语种成稿：** 登录企业编辑者账号进入「合规评估」，任选发出国与接收国（如中国发往德国或摩洛哥），查看自动判定的法定路径与必备文书清单，在线切换德语、法语、阿拉伯语或英语预览并导出正式版文档，或直接审阅 `04_业务生成结果/07_德语合规评估专项样稿` 全套 8 类德语正式评估文件。",
         },
         {
             "t": "item",
@@ -690,7 +1316,7 @@ def build_b4_hardware_budget_and_playbook() -> bytes:
             ["适用对象", "商务拓展团队、售前解决方案架构师、项目交付负责人"],
             ["覆盖部署形态", "公有云企业订阅服务（企业自配模型密钥） / 车企本地机房轻量私有化部署 / 车企全离线算力一体机部署"],
             ["核心商业原则", "平台应用底座轻量化交付；业务端模型调用配额由车企自主配置掌控；敏感数据先行经车企默认脱敏词库本地脱敏"],
-            ["编制与核验日期", "2026 年 12 月 03 日"],
+            ["编制与核验日期", "2026 年 12 月 04 日"],
         ],
         widths=[30, 70],
     )
@@ -886,22 +1512,63 @@ def verify_and_render_pdf(
 def main() -> None:
     DIR_03.mkdir(parents=True, exist_ok=True)
     DIR_04_DE.mkdir(parents=True, exist_ok=True)
+    # Remove any legacy 2-file German stems so DIR_04_DE contains the exact 8-category full set (16 files)
+    for old_file in DIR_04_DE.iterdir():
+        if old_file.is_file():
+            old_file.unlink()
+
     png_dir = Path(
-        r"C:\Users\zshan\.gemini\antigravity\brain\5f5c95f2-607f-44ff-869e-83d9abd36e24\scratch\deliverables_1203_png"
+        r"C:\Users\zshan\.gemini\antigravity\brain\5f5c95f2-607f-44ff-869e-83d9abd36e24\scratch\deliverables_1204_de8_png"
     )
     png_dir.mkdir(parents=True, exist_ok=True)
 
     specs = [
         (
-            "B1_DE_DSFA",
-            DIR_04_DE / "01_DSFA_Vernetzte_Fahrzeuge_DE_Flottenleitstelle",
-            build_b1_german_dsfa(),
+            "B1_01_DE_MELDEBOGEN",
+            DIR_04_DE / "01_德语版_跨境数据传输合规申报概览表_Meldebogen",
+            build_b1_01_meldebogen(),
             True,
         ),
         (
-            "B1_DE_TIA",
-            DIR_04_DE / "02_Datentransfer_Folgenabschaetzung_TIA_DE",
-            build_b1_german_tia(),
+            "B1_02_DE_RISIKOBEWERTUNG",
+            DIR_04_DE / "02_德语版_汽车数据跨境风险自评估报告_Risikobewertung",
+            build_b1_02_risikobewertung(),
+            True,
+        ),
+        (
+            "B1_03_DE_EU_SCC_AVV",
+            DIR_04_DE / "03_德语版_个人信息与车载数据跨境标准合同_EU_SCC_AVV",
+            build_b1_03_eu_scc_avv(),
+            True,
+        ),
+        (
+            "B1_04_DE_ABHILFE",
+            DIR_04_DE / "04_德语版_合规问题整改跟踪报告_Abhilfeverfolgung",
+            build_b1_04_abhilfeverfolgung(),
+            True,
+        ),
+        (
+            "B1_05_DE_MARKTZUGANG",
+            DIR_04_DE / "05_德语版_德国属地市场合规材料清单及申报说明_Marktzugang",
+            build_b1_05_marktzugang(),
+            True,
+        ),
+        (
+            "B1_06_DE_DSFA",
+            DIR_04_DE / "06_德语版_数据保护影响评估报告_DSFA",
+            build_b1_06_dsfa(),
+            True,
+        ),
+        (
+            "B1_07_DE_LIA",
+            DIR_04_DE / "07_德语版_合法利益三步测试评估报告_LIA",
+            build_b1_07_lia(),
+            True,
+        ),
+        (
+            "B1_08_DE_TIA",
+            DIR_04_DE / "08_德语版_数据跨境传输影响评估报告_TIA",
+            build_b1_08_tia(),
             True,
         ),
         (
