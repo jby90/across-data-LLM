@@ -860,6 +860,24 @@ async def build_english_doc_blocks(
                         arr = _valid_slot_strings(chunk, llm_res.data.get("strings") if isinstance(llm_res.data, dict) else None)
                         if arr is None:
                             raise LlmUnavailableError("English slot count mismatch or empty/None slot")
+                        if org is not None and getattr(org, "name", None):
+                            from app.iam.service import strip_trial_org_suffix
+
+                            raw_on = str(org.name).strip()
+                            base_on = strip_trial_org_suffix(raw_on)
+                            zh_aliases = sorted(
+                                {a for a in (raw_on, base_on, comp_raw) if a and len(a) >= 2 and _CJK_RE.search(a)},
+                                key=len,
+                                reverse=True,
+                            )
+                            if zh_aliases:
+                                cleaned_arr: list[str] = []
+                                for item_s in arr:
+                                    for za in zh_aliases:
+                                        if za in item_s:
+                                            item_s = item_s.replace(za, "Designated Automotive Data Controller")
+                                    cleaned_arr.append(item_s)
+                                arr = cleaned_arr
                         return arr, int(llm_res.total_tokens or 0)
 
                     merged_out: list[str] = []
@@ -903,17 +921,21 @@ async def build_english_doc_blocks(
         cite_tr = translated_slots[len(core_slots) :]
         for idx_c, txt_c in zip(non_latin_cite_indices, cite_tr, strict=False):
             tr_cite_map[idx_c] = txt_c
-        en_core = _apply_translated_slots(core_zh_blocks, core_tr)
-        # Keep the top executive summary banner 100% SSOT-consistent with LLM-translated body cells (Redline 4.2)
         slot_lookup = {
             src_s.strip(): tr_s.strip()
             for src_s, tr_s in zip(core_slots, core_tr, strict=False)
             if src_s.strip() and tr_s.strip()
         }
+        _en_bare_corps = {"co., ltd.", "ltd.", "inc.", "corp.", "llc", "plc", "gmbh", "s.a.", "s.a.r.l."}
         if comp_raw and slot_lookup.get(comp_raw):
             cand_comp = strip_and_translate_cjk(slot_lookup[comp_raw], fallback="").strip()
-            if len(cand_comp) >= 5:
+            if len(cand_comp) >= 5 and cand_comp.lower() not in _en_bare_corps:
                 comp_en = cand_comp
+        core_tr = [
+            comp_en if strip_and_translate_cjk(s, fallback="").strip().lower() in _en_bare_corps else s
+            for s in core_tr
+        ]
+        en_core = _apply_translated_slots(core_zh_blocks, core_tr)
         if scn_raw and slot_lookup.get(scn_raw):
             cand_scn = strip_and_translate_cjk(slot_lookup[scn_raw], fallback="").strip()
             if len(cand_scn) >= 5:

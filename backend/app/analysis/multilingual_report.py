@@ -254,7 +254,7 @@ _JA_WORD_FIXES: tuple[tuple[str, str], ...] = (
     ("加密", "暗号化"),
     ("数据", "データ"),
     ("信息", "情報"),
-    ("合规", "コンプライアンス"),
+    ("合规", "法令遵守"),
     ("隐私", "プライバシー"),
     ("本公司的", "当社の"),
     ("他的", "当該主体の"),
@@ -270,7 +270,8 @@ _JA_EXEMPT_KANJI_SUFFIXES = (
     "株式会社", "有限会社", "合同会社",
     "保護法", "安全法", "事業法", "車両法", "契約弁法", "管理条例", "管理規定", "管理規程",
     "評価弁法", "流動規定", "人民共和国", "評価報告書", "標準契約条項", "型式認証",
-    "保護委員会", "監督機関", "安全管理措置", "損害賠償責任",
+    "保護委員会", "監督機関", "安全管理措置", "損害賠償責任", "個人情報", "免責事項",
+    "保護措置", "登録番号",
 )
 _ZH_GRAMMAR_IN_JA_RE = re.compile(
     r"他的|她的|它的|我们的|你们的|他们的|本公司的|不在那里|向外国|向境外|不得向|禁止向"
@@ -510,15 +511,181 @@ def has_untranslated_chinese_leak(text: str, lang: str) -> list[str]:
     return _HAN_AND_CJK_PUNCT_RE.findall(text)
 
 
+_NATIVE_HYBRID_FIXES: dict[str, tuple[tuple[re.Pattern[str], str], ...]] = {
+    "de": (
+        (re.compile(r"\bRemote-Screen-Zugriff(e|en|s)?\b", re.I), r"Bildschirm-Fernzugriff\1"),
+        (re.compile(r"\bRemote-Screen-Access\b", re.I), "Bildschirm-Fernzugriff"),
+        (
+            re.compile(r"\bPrivacy by Design\s+(?:und|and|/)\s+(?:Privacy by )?Default\b", re.I),
+            "Datenschutz durch Technikgestaltung und durch datenschutzfreundliche Voreinstellungen",
+        ),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "Datenschutz durch Technikgestaltung"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "datenschutzfreundliche Voreinstellungen"),
+        (re.compile(r"\bKill-Switch\b", re.I), "Notabschaltmechanismus"),
+        (re.compile(r"\bZero-Download\b", re.I), "ohne lokalen Datenabzug"),
+        (re.compile(r"\bEdge-Filtering\b", re.I), "fahrzeugseitige Vorfilterung"),
+        (re.compile(r"\bRelease-Gate\b", re.I), "Freigabeschranke"),
+        (re.compile(r"\bIngress-Gateway\b", re.I), "Eingangsknoten"),
+        (re.compile(r"\bEDSA Use Case\s+(\d+)\b", re.I), r"EDSA-Anwendungsfall \1"),
+        (re.compile(r"\bGovernance-Dokumentation\b", re.I), "Steuerungs- und Prüfdokumentation"),
+        (re.compile(r"\bGovernance-Profil\b", re.I), "Steuerungs- und Prüfprofil"),
+        (re.compile(r"\bCloud-Plattform(en)?\b", re.I), r"Rechenzentrums-Plattform\1"),
+        (re.compile(r"\bCloud-Anbindung\b", re.I), "Rechenzentrums-Anbindung"),
+        (re.compile(r"\bmit der Cloud\b", re.I), "mit dem Rechenzentrum"),
+        (re.compile(r"\bvon GmbH\b"), "des benannten Verantwortlichen für Fahrzeugdaten"),
+        (re.compile(r"\bAutomotive-Daten\b"), "Fahrzeugdaten"),
+        (re.compile(r"\bAutomotive-Telematik\b"), "Fahrzeugtelematik"),
+        (re.compile(r"\bAutomotive-Compliance\b"), "Fahrzeug-Rechtskonformität"),
+    ),
+    "fr": (
+        (re.compile(r"\bRemote-Screen(?:-Access)?\b", re.I), "accès distant à l'écran"),
+        (
+            re.compile(r"\bPrivacy by Design\s+(?:et|and|/)\s+(?:Privacy by )?Default\b", re.I),
+            "protection des données dès la conception et par défaut",
+        ),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "protection des données dès la conception"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "protection des données par défaut"),
+        (re.compile(r"\bKill-Switch\b", re.I), "mécanisme d'arrêt d'urgence"),
+        (re.compile(r"\bZero-Download\b", re.I), "sans téléchargement local"),
+        (re.compile(r"\bEdge-Filtering\b", re.I), "filtrage local à bord du véhicule"),
+        (re.compile(r"\bvéhicule-cloud\b", re.I), "véhicule-nuage"),
+    ),
+    "es": (
+        (re.compile(r"\bRemote-Screen(?:-Access)?\b", re.I), "acceso remoto a pantalla"),
+        (
+            re.compile(r"\bPrivacy by Design\s+(?:y|and|/)\s+(?:Privacy by )?Default\b", re.I),
+            "protección de datos desde el diseño y por defecto",
+        ),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "protección de datos desde el diseño"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "protección de datos por defecto"),
+        (re.compile(r"\bKill-Switch\b", re.I), "mecanismo de desconexión de emergencia"),
+        (re.compile(r"\bZero-Download\b", re.I), "sin descarga local"),
+    ),
+    "pt": (
+        (re.compile(r"\bRemote-Screen(?:-Access)?\b", re.I), "acesso remoto ao ecrã"),
+        (
+            re.compile(r"\bPrivacy by Design\s+(?:e|and|/)\s+(?:Privacy by )?Default\b", re.I),
+            "proteção de dados desde a conceção e por defeito",
+        ),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "proteção de dados desde a conceção"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "proteção de dados por defeito"),
+        (re.compile(r"\bKill-Switch\b", re.I), "mecanismo de corte de emergência"),
+        (re.compile(r"\bZero-Download\b", re.I), "sem transferência local"),
+    ),
+    "it": (
+        (re.compile(r"\bRemote-Screen(?:-Access)?\b", re.I), "accesso remoto allo schermo"),
+        (
+            re.compile(r"\bPrivacy by Design\s+(?:e|and|/)\s+(?:Privacy by )?Default\b", re.I),
+            "protezione dei dati fin dalla progettazione e per impostazione predefinita",
+        ),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "protezione dei dati fin dalla progettazione"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "protezione dei dati per impostazione predefinita"),
+        (re.compile(r"\bKill-Switch\b", re.I), "meccanismo di arresto di emergenza"),
+        (re.compile(r"\bZero-Download\b", re.I), "senza scaricamento locale"),
+        (re.compile(r"\bRemediation tecnica\b"), "Adeguamento tecnico"),
+        (re.compile(r"\bremediation tecnica\b"), "adeguamento tecnico"),
+        (re.compile(r"\bdella remediation\b", re.I), "dell'adeguamento"),
+        (re.compile(r"\bpipeline veicolo-cloud\b", re.I), "catena di flusso tra veicolo e piattaforma remota"),
+    ),
+    "nl": (
+        (re.compile(r"\bRemote-Screen(?:-Access)?\b", re.I), "schermtoegang op afstand"),
+        (
+            re.compile(r"\bPrivacy by Design\s+(?:en|and|/)\s+(?:Privacy by )?Default\b", re.I),
+            "gegevensbescherming door ontwerp en door standaardinstellingen",
+        ),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "gegevensbescherming door ontwerp"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "gegevensbescherming door standaardinstellingen"),
+        (re.compile(r"\bKill-Switch\b", re.I), "nooduitschakelmechanisme"),
+        (re.compile(r"\bZero-Download\b", re.I), "zonder lokale gegevensopslag"),
+        (re.compile(r"\bconnected voertuig(en)?\b", re.I), r"verbonden voertuig\1"),
+        (re.compile(r"\bautomotive telemetrie\b", re.I), "voertuigtelemetrie"),
+        (re.compile(r"\bautomotive-gegevens\b", re.I), "voertuiggegevens"),
+    ),
+    "pl": (
+        (re.compile(r"\bRemote-Screen(?:-Access)?\b", re.I), "zdalny dostęp do ekranu"),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "ochrona danych w fazie projektowania"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "domyślna ochrona danych"),
+        (re.compile(r"\bKill-Switch\b", re.I), "mechanizm awaryjnego odcięcia"),
+        (re.compile(r"\bZero-Download\b", re.I), "bez lokalnego pobierania danych"),
+    ),
+    "tr": (
+        (re.compile(r"\bRemote-Screen(?:-Access)?\b", re.I), "uzaktan ekran erişimi"),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "tasarımdan itibaren veri koruma"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "varsayılan olarak veri koruma"),
+        (re.compile(r"\bKill-Switch\b", re.I), "acil durdurma mekanizması"),
+        (re.compile(r"\bZero-Download\b", re.I), "yerel veri indirmesiz erişim"),
+    ),
+    "id": (
+        (re.compile(r"\bRemote-Screen(?:-Access)?\b", re.I), "akses layar jarak jauh"),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "pelindungan data sejak perancangan"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "pelindungan data secara bawaan"),
+        (re.compile(r"\bKill-Switch\b", re.I), "mekanisme pemutus darurat"),
+        (re.compile(r"\bZero-Download\b", re.I), "tanpa pengunduhan lokal"),
+    ),
+    "ru": (
+        (re.compile(r"допуска к homologation", re.I), "допуска и одобрения типа транспортного средства"),
+        (re.compile(r"\bRemote-Screen(?:-Access)?\b", re.I), "удалённый экранный доступ"),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "защита данных на этапе проектирования"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "защита данных по умолчанию"),
+        (re.compile(r"\bKill-Switch\b", re.I), "механизм аварийного отключения"),
+        (re.compile(r"\bZero-Download\b", re.I), "без локальной выгрузки данных"),
+    ),
+    "ar": (
+        (re.compile(r"\bRemote-Screen(?:-Access)?\b", re.I), "الوصول عن بُعد إلى الشاشة"),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "حماية البيانات منذ التصميم"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "حماية البيانات بشكل افتراضي"),
+        (re.compile(r"\bKill-Switch\b", re.I), "آلية الإيقاف الطارئ"),
+        (re.compile(r"\bZero-Download\b", re.I), "دون تنزيل محلي للبيانات"),
+    ),
+    "ja": (
+        (re.compile(r"リモート[・\-]?スクリーン(?:[・\-]?アクセス)?|\bRemote-Screen(?:-Access)?\b", re.I), "遠隔画面閲覧アクセス"),
+        (re.compile(r"キル[・\-]?スイッチ|\bKill-Switch\b", re.I), "緊急遮断機構"),
+        (re.compile(r"ゼロ[・\-]?ダウンロード|\bZero-Download\b", re.I), "ローカル保存を伴わない閲覧"),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "設計段階からのデータ保護"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "標準設定によるデータ保護"),
+    ),
+    "ko": (
+        (re.compile(r"리모트\s*스크린(?:\s*액세스|\s*접근)?|\bRemote-Screen(?:-Access)?\b", re.I), "원격 화면 열람 접근"),
+        (re.compile(r"킬\s*스위치|\bKill-Switch\b", re.I), "긴급 차단 장치"),
+        (re.compile(r"제로\s*다운로드|\bZero-Download\b", re.I), "로컬 다운로드 없는 열람"),
+        (re.compile(r"컴플라이언스"), "법규 준수"),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "설계 단계부터의 개인정보 보호"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "기본 설정에 의한 개인정보 보호"),
+    ),
+    "th": (
+        (re.compile(r"\bRemote-Screen(?:-Access)?\b", re.I), "การเข้าถึงหน้าจอระยะไกล"),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "การคุ้มครองข้อมูลตั้งแต่การออกแบบ"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "การคุ้มครองข้อมูลโดยค่าเริ่มต้น"),
+        (re.compile(r"\bKill-Switch\b", re.I), "กลไกตัดการเชื่อมต่อฉุกเฉิน"),
+        (re.compile(r"\bZero-Download\b", re.I), "โดยไม่มีการดาวน์โหลดลงเครื่อง"),
+    ),
+    "vi": (
+        (re.compile(r"\bRemote-Screen(?:-Access)?\b", re.I), "truy cập màn hình từ xa"),
+        (re.compile(r"\bPrivacy by Design\b", re.I), "bảo vệ dữ liệu ngay từ khâu thiết kế"),
+        (re.compile(r"\bPrivacy by Default\b", re.I), "bảo vệ dữ liệu mặc định"),
+        (re.compile(r"\bKill-Switch\b", re.I), "cơ chế ngắt khẩn cấp"),
+        (re.compile(r"\bZero-Download\b", re.I), "không tải dữ liệu về máy cục bộ"),
+    ),
+}
+
+
+def _normalize_native_terminology(s: str, lang: str) -> str:
+    """Deterministically rewrite English-hybrid legal/technical compounds into pure native regulatory prose."""
+    for pat, repl in _NATIVE_HYBRID_FIXES.get(lang, ()):
+        s = pat.sub(repl, s)
+    return s
+
+
 def clean_and_gate_target_text(text: Any, lang: str, fallback: str = "—") -> str:
     """Deterministically translate known Chinese phrases/countries into ``lang`` and enforce the
-    target language's zero-untranslated-Chinese gate + Thai/Arabic script shaping."""
+    target language's zero-untranslated-Chinese gate + native terminology normalization + Thai/Arabic script shaping."""
     if text is None:
         return fallback
     s = _CTRL_RE.sub("", str(text)).strip()
     s = re.sub(r"_{0,2}CYSH_SECRET_[A-Za-z0-9_.\-]*_{0,2}", "", s, flags=re.IGNORECASE).strip()
     if not s:
         return fallback
+    s = _normalize_native_terminology(s, lang)
 
     if lang == "ja" and _JA_KANA_RE.search(s) and not has_untranslated_chinese_leak(s, "ja"):
         return _sanitize_japanese_text(s, fallback=fallback)
@@ -532,6 +699,7 @@ def clean_and_gate_target_text(text: Any, lang: str, fallback: str = "—") -> s
     for zh_k, tr_v in lex["_sorted_phrases"]:
         if zh_k in s:
             s = s.replace(zh_k, f"{sep}{tr_v}{sep}")
+    s = _normalize_native_terminology(s, lang)
 
     if lang == "ja":
         s = re.sub(r"等\s*(\d+)\s*项", r"（ほか\1項目）", s)
@@ -813,6 +981,92 @@ def _build_multilingual_citation_table(
     ]
 
 
+_ANTI_HYBRID_TERMINOLOGY_RULES: dict[str, str] = {
+    "de": (
+        "NEVER use English-German hybrid loanwords (Denglisch) such as 'Remote-Screen-Zugriff', 'Automotive-Daten', "
+        "'Automotive-Compliance', 'Privacy by Design/Default', 'Kill-Switch', 'Zero-Download', 'Edge-Filtering', "
+        "'Release-Gate', 'Ingress-Gateway', 'EU-Backend', or 'EDSA Use Case'. Always use pure, idiomatic German "
+        "administrative and legal compounds (e.g., 'Bildschirm-Fernzugriff', 'Fahrzeugdaten' / 'Kraftfahrzeugdaten', "
+        "'Rechtskonformität', 'Datenschutz durch Technikgestaltung und durch datenschutzfreundliche Voreinstellungen', "
+        "'Notabschaltmechanismus', 'ohne lokalen Datenabzug', 'fahrzeugseitige Vorfilterung', 'Freigabeschranke', "
+        "'Eingangsknoten', 'europäisches Rechenzentrum', 'EDSA-Anwendungsfall')."
+    ),
+    "fr": (
+        "NEVER use Franglais or raw English loanwords such as 'Remote-Screen-Access', 'cloud', 'Privacy by Design/Default', "
+        "'Kill-Switch', 'Zero-Download', 'Edge-Filtering', 'Release-Gate', or 'Remediation'. Always use pure official "
+        "CNIL/French legal terminology (e.g., 'accès distant à l’écran', 'informatique en nuage', 'protection des données "
+        "dès la conception et par défaut', 'mécanisme d’arrêt d’urgence', 'sans téléchargement local', 'mise en conformité')."
+    ),
+    "es": (
+        "NEVER use Spanglish or raw English loanwords such as 'Remote-Screen', 'Cloud', 'Privacy by Design/Default', "
+        "'Kill-Switch', 'Zero-Download', 'Compliance', or 'Remediation'. Always use pure official Spanish regulatory "
+        "terminology (e.g., 'acceso remoto a pantalla', 'computación en la nube', 'protección de datos desde el diseño y "
+        "por defecto', 'mecanismo de desconexión de emergencia', 'sin descarga local', 'cumplimiento normativo')."
+    ),
+    "pt": (
+        "NEVER use raw English loanwords such as 'Remote-Screen', 'Cloud', 'Cockpit', 'Privacy by Design/Default', "
+        "'Kill-Switch', 'Zero-Download', or 'Compliance'. Always use pure official Portuguese regulatory terminology "
+        "(e.g., 'acesso remoto ao ecrã', 'computação em nuvem', 'habitáculo', 'proteção de dados desde a conceção e por "
+        "defeito', 'mecanismo de corte de emergência', 'sem transferência local', 'conformidade regulamentar')."
+    ),
+    "it": (
+        "NEVER use Itanglese or raw English loanwords such as 'Remediation', 'pipeline', 'gate', 'cloud', 'Remote-Screen', "
+        "'Privacy by Design/Default', 'Kill-Switch', or 'Zero-Download'. Always use pure official Garante/Italian legal "
+        "terminology (e.g., 'adeguamento', 'catena di flusso', 'vincolo di autorizzazione', 'piattaforma remota', "
+        "'accesso remoto allo schermo', 'protezione dei dati fin dalla progettazione e per impostazione predefinita')."
+    ),
+    "nl": (
+        "NEVER use English-Dutch hybrids (Steenkolenengels) such as 'connected voertuig', 'automotive', 'disclaimer', "
+        "'compliance-audit', 'Remote-Screen', 'Privacy by Design/Default', 'Kill-Switch', or 'Zero-Download'. Always use "
+        "pure official Dutch (Autoriteit Persoonsgegevens / RDW) legal terminology (e.g., 'verbonden voertuig', "
+        "'voertuiggegevens', 'juridische vrijwaring', 'nalevingsaudit', 'schermtoegang op afstand', 'nooduitschakelmechanisme')."
+    ),
+    "pl": (
+        "NEVER use English-Polish hybrids such as 'Remote-Screen', 'Automotive', 'Compliance', 'Privacy by Design/Default', "
+        "'Kill-Switch', or 'Zero-Download'. Always use pure official Polish (UODO) statutory terminology (e.g., "
+        "'zdalny dostęp do ekranu', 'dane pojazdu', 'zgodność z przepisami', 'mechanizm awaryjnego odcięcia')."
+    ),
+    "tr": (
+        "NEVER use English-Turkish hybrids such as 'Remote-Screen', 'Compliance', 'Privacy by Design/Default', "
+        "'Kill-Switch', or 'Zero-Download'. Always use pure official Turkish (KVKK) statutory terminology (e.g., "
+        "'uzaktan ekran erişimi', 'mevzuata uyum', 'tasarımdan itibaren ve varsayılan olarak veri koruma', 'acil durdurma mekanizması')."
+    ),
+    "id": (
+        "NEVER use English-Indonesian hybrids such as 'Remote-Screen', 'Cloud', 'baseline', 'Privacy by Design/Default', "
+        "'Kill-Switch', or 'Zero-Download'. Always use pure official Bahasa Indonesia (UU PDP) terminology (e.g., "
+        "'akses layar jarak jauh', 'komputasi awan', 'acuan dasar', 'mekanisme pemutus darurat', 'tanpa pengunduhan lokal')."
+    ),
+    "ru": (
+        "NEVER leave untranslated English words in Latin script (such as 'homologation', 'Remote-Screen', 'Cloud', "
+        "'Compliance', 'Privacy by Design/Default', 'Kill-Switch', 'Zero-Download'). Write 100% in authoritative Russian "
+        "statutory terminology (e.g., 'одобрение типа транспортного средства', 'удалённый экранный доступ', 'механизм аварийного отключения')."
+    ),
+    "ar": (
+        "NEVER leave untranslated English prose words (such as 'Remote-Screen', 'Cloud', 'Compliance', 'Privacy by Design/Default', "
+        "'Kill-Switch', 'Zero-Download'). Write in authoritative Modern Standard Arabic regulatory terminology (e.g., "
+        "'الوصول عن بُعد إلى الشاشة', 'الحوسبة السحابية', 'الامتثال التنظيمي', 'آلية الإيقاف الطارئ')."
+    ),
+    "ja": (
+        "NEVER use awkward English-katakana hybrids (such as 'リモートスクリーン', 'キルスイッチ', 'ゼロダウンロード', "
+        "'コンプライアンスギャップ') when established Japanese legal/administrative terms exist; use authoritative PPC/MLIT "
+        "terminology (e.g., '遠隔画面閲覧アクセス', '緊急遮断機構', 'ローカル保存を伴わない閲覧', '法令遵守')."
+    ),
+    "ko": (
+        "NEVER use awkward Konglish transliterations (such as '리모트 스크린', '킬스위치', '제로 다운로드', '컴플라이언스') "
+        "when established Korean PIPA statutory terms exist; use authoritative Korean legal terminology (e.g., "
+        "'원격 화면 열람 접근', '긴급 차단 장치', '로컬 다운로드 없는 열람', '법규 준수')."
+    ),
+    "th": (
+        "NEVER leave untranslated English prose words (such as 'Remote-Screen', 'Compliance', 'Privacy by Design/Default', "
+        "'Kill-Switch', 'Zero-Download'); use authoritative Thai PDPA legal terminology."
+    ),
+    "vi": (
+        "NEVER leave untranslated English prose words (such as 'Remote-Screen', 'Cloud', 'Compliance', 'Privacy by Design/Default', "
+        "'Kill-Switch', 'Zero-Download'); use authoritative Vietnamese legal terminology under Decree 13/2023/NĐ-CP."
+    ),
+}
+
+
 def _system_prompt_for_lang(lang: str) -> str:
     lex = load_lang_lexicon(lang)
     lang_en = lex["name_en"]
@@ -830,6 +1084,10 @@ def _system_prompt_for_lang(lang: str) -> str:
             f"Translate every heading, legal argument, vehicle feature, enterprise description, and table cell "
             f"into authoritative, idiomatic {lang_en} ({native}) regulatory counsel style."
         )
+    anti_hybrid_rule = _ANTI_HYBRID_TERMINOLOGY_RULES.get(
+        lang,
+        f"Avoid unnecessary English loanwords or hybrid English-{lang_en} compounds when established official {lang_en} statutory or technical terms exist.",
+    )
     return (
         f"You are Senior {lang_en} ({native}) Automotive Data Privacy & Homologation Counsel translating a structured "
         f"automotive cross-border data compliance document into formal {lang_en} ({native}).\n"
@@ -837,9 +1095,11 @@ def _system_prompt_for_lang(lang: str) -> str:
         f"1. Input is JSON {{\"slots\": {{\"0\": \"...\", \"1\": \"...\"}}}}. Output STRICTLY valid JSON "
         f"{{\"slots\": {{\"0\": \"...\", \"1\": \"...\"}}}} preserving every exact string key \"0\", \"1\", etc.\n"
         f"2. {script_rule}\n"
-        f"3. Preserve every numeric figure, timeframe, monetary threshold, article number, URL, email, and any redaction "
-        f"token matching '__CYSH_SECRET_...__' character-for-character.\n"
-        f"4. Where the source text says '【待补充】' or '暂不确定', write '{supp}'."
+        f"3. Preserve every numeric figure, timeframe, monetary threshold, article number, URL, email, standard code "
+        f"(e.g. TLS 1.3, AES-256, ISO/SAE 21434, UNECE R155/R156, VIN, CAN, GNSS, OTA), registered proper corporate name, "
+        f"and any redaction token matching '__CYSH_SECRET_...__' character-for-character.\n"
+        f"4. Where the source text says '【待补充】' or '暂不确定', write '{supp}'.\n"
+        f"5. Pure Native Terminology (No English-Hybrid Jargon): {anti_hybrid_rule}"
     )
 
 
@@ -901,7 +1161,7 @@ async def build_multilingual_doc_blocks(
         else default_ctrl
     )
     _bare_corps = {
-        "co., ltd.", "ltd.", "mbh", "gmbh", "s.p.a.", "s.a.", "b.v.", "n.v.",
+        "co., ltd.", "ltd.", "mbh", "gmbh", "s.p.a.", "s.a.", "s.a.r.l.", "b.v.", "n.v.",
         "sociedad anónima", "sociedade anónima", "spółka akcyjna", "anonim şirket",
         "perusahaan terbuka", "株式会社", "주식회사", "пао", "ооо", "ش.م.م", "شركة مساهمة",
     }
@@ -1011,12 +1271,33 @@ async def build_multilingual_doc_blocks(
                         )
                         if non_empty_indices and matched_non_empty < len(non_empty_indices):
                             raise LlmUnavailableError(f"Multilingual ({lang}) keyed slots incomplete ({matched_non_empty}/{len(non_empty_indices)})")
+                        org_zh_aliases: list[str] = []
+                        if org is not None and getattr(org, "name", None):
+                            from app.iam.service import strip_trial_org_suffix
+
+                            raw_oname = str(org.name).strip()
+                            base_oname = strip_trial_org_suffix(raw_oname)
+                            for cand_alias in (raw_oname, base_oname):
+                                if cand_alias and len(cand_alias) >= 2 and _HAN_ONLY_RE.search(cand_alias) and cand_alias not in org_zh_aliases:
+                                    org_zh_aliases.append(cand_alias)
+                        if comp_raw and len(comp_raw) >= 2 and _HAN_ONLY_RE.search(comp_raw) and comp_raw not in org_zh_aliases:
+                            org_zh_aliases.append(comp_raw)
+                        org_zh_aliases.sort(key=len, reverse=True)
+
                         part_out: list[str] = []
                         for idx_k, orig_s in enumerate(chunk):
                             cand_s = str(slot_map.get(str(idx_k)) or "").strip()
+                            for zh_alias in org_zh_aliases:
+                                if zh_alias in cand_s:
+                                    cand_s = cand_s.replace(zh_alias, default_ctrl)
                             if cand_s and has_untranslated_chinese_leak(cand_s, lang):
                                 cand_s = clean_and_gate_target_text(cand_s, lang, fallback="")
-                            part_out.append(cand_s if cand_s else (clean_and_gate_target_text(orig_s, lang) if str(orig_s).strip() else ""))
+                            if cand_s.strip().lower() in _bare_corps:
+                                cand_s = default_ctrl
+                            fb_s = clean_and_gate_target_text(orig_s, lang) if str(orig_s).strip() else ""
+                            if fb_s.strip().lower() in _bare_corps:
+                                fb_s = default_ctrl
+                            part_out.append(cand_s if cand_s else fb_s)
                         return part_out, tok
 
                     merged_out: list[str] = []
@@ -1079,11 +1360,14 @@ async def build_multilingual_doc_blocks(
             preferred_scn = core_lookup.get(scn_raw) or (meta_tr[1] if len(meta_tr) == 2 else "")
             if preferred_scn.strip():
                 scn_tr = clean_and_gate_target_text(preferred_scn, lang, fallback=scn_tr)
+        core_tr = [comp_tr if s.strip().lower() in _bare_corps else s for s in core_tr]
         out_core = _apply_multilingual_slots(core_zh_blocks, core_tr, lang)
     else:
         det_slots: list[str] = []
         for idx_s, raw_s in enumerate(core_slots):
             conv = clean_and_gate_target_text(raw_s, lang, fallback="")
+            if conv.strip().lower() in _bare_corps:
+                conv = comp_tr
             if not conv and raw_s.strip():
                 conv = clean_and_gate_target_text(
                     fb_ctrl_tpl.format(idx=idx_s + 1, src=src_tr, rcp=rcp_tr),

@@ -438,6 +438,20 @@ def _build_messages(
             f"characters in parentheses after a Latin/Arabic name, and use ASCII parentheses `()`.\n"
         )
     )
+    anti_hybrid_clause = (
+        ""
+        if lang_code == "en"
+        else (
+            f"6. Pure Native Administrative Terminology: NEVER coin or leave English-hybrid loanwords "
+            f"(such as Denglisch/Franglais/Itanglese/Steenkolenengels/Konglish/Japanglish compounds like "
+            f"'Remote-Screen-...', 'Kill-Switch', 'Zero-Download', 'Edge-Filtering', 'Privacy by Design/Default', "
+            f"'Automotive-Compliance', 'Remediation', 'Pipeline', or untranslated Latin English words in non-Latin scripts) "
+            f"when an established official {lang_en} statutory or administrative term exists (e.g. in German use "
+            f"'Bildschirm-Fernzugriff', 'Kraftfahrzeug-', 'Rechtskonformität', 'Notabschaltmechanismus'; in French use "
+            f"'accès distant à l’écran', 'informatique en nuage', 'mise en conformité'; in Russian/Arabic/Japanese/Korean/Thai/Vietnamese "
+            f"use pure official national legal terminology), while keeping ISO/UNECE technical codes and registered proper company names intact.\n"
+        )
+    )
     sys_prompt = (
         f"You are a senior legal and regulatory filing translator preparing an official administrative "
         f"application letter in formal {lang_en} for direct submission to a government authority"
@@ -456,7 +470,8 @@ def _build_messages(
         f"character-for-character (use Western digits 0-9 for codes and numbers).\n"
         f"5. Use authentic ministerial/regulatory filing register (e.g. for English: 'Pursuant to [Statute], the Applicant respectfully submits this application for prior approval/registration...'; "
         f"for French: 'Conformément aux dispositions de..., le demandeur a l’honneur de soumettre la présente demande...'; "
-        f"for Arabic: 'وفقاً لأحكام... يتقدم مقدم الطلب بهذا الطلب الرسمي...'), precise automotive/telecom/data-protection terminology, and formal undertaking phrasing suitable for an executed corporate filing."
+        f"for Arabic: 'وفقاً لأحكام... يتقدم مقدم الطلب بهذا الطلب الرسمي...'), precise automotive/telecom/data-protection terminology, and formal undertaking phrasing suitable for an executed corporate filing.\n"
+        f"{anti_hybrid_clause}"
     )
     user_payload: dict[str, Any] = {
         "target_language": lang_en,
@@ -519,6 +534,32 @@ async def _translate_block_slice(
             continue
 
         candidate = copy.deepcopy(raw_blocks)
+        if lang_code != "en":
+            from app.analysis.multilingual_report import _normalize_native_terminology
+
+            for blk in candidate:
+                if isinstance(blk, dict):
+                    kind_b = blk.get("type")
+                    if kind_b in ("title", "heading", "paragraph") and isinstance(blk.get("text"), str):
+                        blk["text"] = _normalize_native_terminology(blk["text"], lang_code)
+                    elif kind_b == "list" and isinstance(blk.get("items"), list):
+                        blk["items"] = [
+                            _normalize_native_terminology(x, lang_code) if isinstance(x, str) else x
+                            for x in blk["items"]
+                        ]
+                    elif kind_b == "table":
+                        if isinstance(blk.get("head"), list):
+                            blk["head"] = [
+                                _normalize_native_terminology(x, lang_code) if isinstance(x, str) else x
+                                for x in blk["head"]
+                            ]
+                        if isinstance(blk.get("rows"), list):
+                            for r_idx, row in enumerate(blk["rows"]):
+                                if isinstance(row, list):
+                                    blk["rows"][r_idx] = [
+                                        _normalize_native_terminology(x, lang_code) if isinstance(x, str) else x
+                                        for x in row
+                                    ]
         if lang_code != "ja":
             for blk in candidate:
                 if isinstance(blk, dict):

@@ -316,3 +316,52 @@ async def test_all_15_host_languages_routes_exports_cache_and_rbac(client, seed,
             s, t_obj, "dpia", zh_sample, {}, [], lang="fr", draft=True, force_llm=True
         )
         assert b2 == b1
+
+
+def test_all_15_lexicons_and_normalizer_purge_english_hybrid_loanwords():
+    """Redline 5.1 & 10.1: All 15 host-country lexicons + deterministic post-translation normalizer
+    must purge English-hybrid loanwords (e.g. Denglisch 'Remote-Screen-Zugriff' -> 'Bildschirm-Fernzugriff')
+    while keeping split lexicons and multilingual_lexicon.json 100% synchronized."""
+    import json
+    import re
+
+    from app.analysis.multilingual_report import LEXICON_PATH, _system_prompt_for_lang
+
+    banned_latin = re.compile(
+        r"\b(?:Remote-Screen|Automotive|Compliance|Remediation|Kill-Switch|Zero-Download|Edge-Filtering|Release-Gate|Ingress-Gateway|Pipeline|Baseline|Co\.,?\s*Ltd)\b",
+        re.I,
+    )
+    merged = json.loads(LEXICON_PATH.read_text(encoding="utf-8"))
+    release_lang_lexicon_cache()
+
+    for lg in HOST_REPORT_LANGS:
+        split_data = json.loads((LEXICON_PATH.parent / "lexicons" / f"{lg}.json").read_text(encoding="utf-8"))
+        assert merged.get(lg) == split_data, f"Lexicon drift detected for {lg}"
+        sys_p = _system_prompt_for_lang(lg)
+        assert "Pure Native Terminology" in sys_p
+
+        for sec in ("doc_titles", "dimension_titles", "ui_labels", "countries", "phrases"):
+            for k, v in (split_data.get(sec) or {}).items():
+                val = v[0] if (sec == "doc_titles" and isinstance(v, list)) else str(v)
+                assert has_untranslated_chinese_leak(val, lg) == [], (lg, sec, k, val)
+                assert not banned_latin.search(val), f"Hybrid loanword leaked in {lg}.{sec}[{k!r}]: {val}"
+                if lg == "ru":
+                    assert "homologation" not in val.lower()
+
+    # Deterministic normalizer across representative languages
+    assert "Bildschirm-Fernzugriff" in clean_and_gate_target_text(
+        "Befristeter Remote-Screen-Zugriff mit Privacy by Default und Kill-Switch.", "de"
+    )
+    assert "Remote-Screen-Zugriff" not in clean_and_gate_target_text("Remote-Screen-Zugriff", "de")
+    assert "Notabschaltmechanismus" in clean_and_gate_target_text("Technischer Kill-Switch aktiv.", "de")
+    assert "accès distant à l'écran" in clean_and_gate_target_text("Session via Remote-Screen-Access.", "fr")
+    assert "verbonden voertuig" in clean_and_gate_target_text("Intelligent connected voertuig.", "nl")
+    assert "Adeguamento tecnico" in clean_and_gate_target_text("Remediation tecnica del sistema.", "it")
+    assert "одобрения типа" in clean_and_gate_target_text("Юрисдикция допуска к homologation", "ru")
+    assert "遠隔画面閲覧アクセス" in clean_and_gate_target_text("一時的なリモート・スクリーン・アクセスを実施する。", "ja")
+    assert "원격 화면 열람 접근" in clean_and_gate_target_text("제한된 리모트 스크린 접근 및 컴플라이언스 검증.", "ko")
+    assert "Steuerungs- und Prüfdokumentation" in clean_and_gate_target_text("Governance-Dokumentation der Bewertung", "de")
+    assert "des benannten Verantwortlichen für Fahrzeugdaten" in clean_and_gate_target_text(
+        "Geschäftstätigkeit von GmbH in China", "de"
+    )
+
