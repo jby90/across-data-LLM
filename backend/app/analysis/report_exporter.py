@@ -356,7 +356,7 @@ def _rich_runs(
                 prev_char = chunk[-1]
             cite_txt = m.group(1)
             if prev_char and not prev_char.isspace() and prev_char != "[":
-                out.append(_w_run(cite_txt, False, max(16, size - 4), color, superscript=True, rtl=False))
+                out.append(_w_run(cite_txt, False, max(20, size - 2), color, superscript=True, rtl=False))
             else:
                 out.append(_w_run(cite_txt, bold or is_bold, size, color, rtl=rtl))
             prev_char = cite_txt[-1]
