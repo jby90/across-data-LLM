@@ -429,10 +429,10 @@ def _write_styled_workbook(
     domain_summary: list[tuple[str, str, str, int]],
 ) -> None:
     wb = openpyxl.Workbook()
-    header_fill = PatternFill(start_color="EFEFEF", end_color="EFEFEF", fill_type="solid")
+    header_fill = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
     header_font = Font(name="Microsoft YaHei", size=11, bold=True, color="000000")
     body_font = Font(name="Microsoft YaHei", size=10, bold=False, color="000000")
-    thin_side = Side(style="thin", color="BFBFBF")
+    thin_side = Side(style="thin", color="000000")
     cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
 
     def populate(ws, headers: list[str], rows: list[list[Any]], widths: list[int]) -> None:

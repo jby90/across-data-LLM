@@ -440,3 +440,13 @@ def test_material_plan_has_one_row_per_material():
     ]
     assert [p["name"] for p in tidy_plan(plan)] == ["数据安全技术证书和认可文件", "数据保护负责人指定信息"]
     assert tidy_plan(plan)[1]["kind"] == "info"
+
+
+def test_tidy_brackets_strips_dangling_fullwidth_list_ordinals_before_ellipsis():
+    from app.knowledge.whitepaper import _tidy_brackets
+
+    raw = "(c) 满足第 2 款规定的各项要求。\n2。 ……"
+    assert _tidy_brackets(raw) == "(c) 满足第 2 款规定的各项要求。 ……"
+    assert _tidy_brackets("第一款规定。\n8。\n9。……") == "第一款规定。……"
+    assert _tidy_brackets("第一款规定。\n▼B\n2。……") == "第一款规定。……"
+    assert _tidy_brackets("该申诉按以下规则处理：\n1。……") == "该申诉按以下规则处理……"
