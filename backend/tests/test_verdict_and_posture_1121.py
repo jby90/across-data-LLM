@@ -529,3 +529,69 @@ def test_export_metadata_sanitization_docx_and_pdf():
     assert b"004C0069006200720065" not in cleaned_lo  # LibreOffice stripped
     assert b"InternalUser" not in cleaned_lo
     assert b"Microsoft Word" not in cleaned_lo
+
+
+def test_exempt_route_and_zero_high_risk_blocking_phrasing_have_no_contradictions():
+    from types import SimpleNamespace
+
+    from app.analysis import doc_sections, verdict_rules
+    from app.analysis.english_report import strip_cn_domestic_form_preamble
+
+    # 1. Exempt CN outbound text mentions "免于申报安全评估、订立标准合同和认证": must NEVER match standard_contract
+    exempt_route = {
+        "route": "exempt",
+        "text": "数据从中国发出：当年累计向境外提供不满 10 万人个人信息，免于申报安全评估、订立标准合同和认证。",
+    }
+    proc = verdict_rules._short_route_proc("exempt", exempt_route["text"], "中国")
+    assert "标准合同" not in proc
+    assert "安全评估" not in proc
+    assert "内控台账" in proc
+
+    # Even when route dict only carries text (no route key), exempt must win over substring "订立标准合同"
+    proc_text_only = verdict_rules._short_route_proc("", exempt_route["text"], "中国")
+    assert "标准合同" not in proc_text_only
+    assert "内控台账" in proc_text_only
+
+    # 2. Zero unmitigated high risks + missing required items > 0 must NEVER output "0项高风险...未压降"
+    vals = {
+        "source_country": "中国",
+        "recipient_country": "德国",
+        "scenario": "远程诊断与OTA",
+        "risk_rating": '[{"risk":"跨境链路泄密","likelihood":"中","severity":"中","measures":"双向TLS加密"}]',
+    }
+    for dcode in ("risk_report", "dpia", "lia", "tia", "remediation"):
+        v = verdict_rules.compute_doc_verdict(dcode, vals, exempt_route, missing_count=2)
+        assert v is not None
+        assert "0项高风险" not in v["text"]
+        assert "0 项高风险" not in v["text"]
+        assert "0项未化解" not in v["text"]
+        assert "0 项未化解" not in v["text"]
+        assert "0项高侵害" not in v["text"]
+        assert "2" in v["text"]
+
+    # 3. verdict_decision_blocks on exempt route marks filing as non-mandatory & avoids "0 项未压降高风险"
+    fake_task = SimpleNamespace(country_code="DE", facts_json={})
+    for dcode in ("dpia", "lia", "tia", "risk_report"):
+        blks = doc_sections.verdict_decision_blocks(fake_task, dcode, vals, exempt_route, missing_count=2)
+        blob = str(blks)
+        assert "■ 适用必办" not in blob
+        assert "0 项未压降" not in blob
+        assert "0 项未受控" not in blob
+        assert "0 项未整改" not in blob
+
+    # 4. strip_cn_domestic_form_preamble removes CAC cover/stamp & FangSong Chinese-only instructions
+    sample_blocks = [
+        {"type": "title", "text": "个人信息保护影响评估报告"},
+        {"type": "paragraph", "text": "（出境版）"},
+        {"type": "paragraph", "text": "个人信息处理者名称：测试车企（盖章）"},
+        {"type": "paragraph", "text": "年   月   日"},
+        {"type": "paragraph", "text": "说明："},
+        {"type": "paragraph", "text": "（一）备案标准合同时需提供本报告；"},
+        {"type": "paragraph", "text": "（四）评估报告必须使用中文撰写，正文字体四号“仿宋”；"},
+        {"type": "heading", "text": "一、出境活动整体情况"},
+        {"type": "paragraph", "text": "实质业务评估正文保留。"},
+        {"type": "paragraph", "text": "4.申报表严格按照模板填写，必须使用中文填写，字体四号“仿宋”。"},
+    ]
+    stripped = strip_cn_domestic_form_preamble(sample_blocks)
+    texts = [b["text"] for b in stripped]
+    assert texts == ["个人信息保护影响评估报告", "一、出境活动整体情况", "实质业务评估正文保留。"]

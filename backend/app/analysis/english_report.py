@@ -450,6 +450,7 @@ PHRASE_DICT_EN: tuple[tuple[str, str], ...] = (
     ("数据出境安全评估", "CAC Outbound Data Security Assessment"),
     ("个人信息出境标准合同备案", "PRC Standard Contract Filing"),
     ("免予申报安全评估、订立标准合同、通过认证", "Statutory Exemption Route"),
+    ("免于申报安全评估、订立标准合同和认证", "Statutory Exemption Route"),
     ("正式申报递交前人工核签清单", "Pre-Submission Manual Sign-Off Checklist"),
     ("出境路径判断待补", "Outbound Transfer Route Determination Pending"),
     ("签署标准合同条款并采取加密措施", "Execute Standard Contractual Clauses (SCCs) and implement encryption safeguards"),
@@ -733,6 +734,42 @@ def _allow_live_llm_now(org: Any = None) -> bool:
     return local_hour >= 22 or local_hour < 8
 
 
+_CN_COVER_DATE_RE = re.compile(
+    r"^[0-9〇零一二三四五六七八九十\s]*年[\s0-9一二三四五六七八九十]*月[\s0-9一二三四五六七八九十]*日$"
+)
+_CN_COVER_STAMP_RE = re.compile(r"处理者名称[：:].*[（(]盖章[）)]$")
+_CN_GUIDE_BULLET_RE = re.compile(r"^[（(][一二三四五六七八九十]+[）)]")
+_CN_DOMESTIC_FONT_RULE_RE = re.compile(
+    r"必须使用中文(?:撰写|填写)|字体[三四五小]*号[“\"']?(?:仿宋|黑体|楷体)"
+)
+
+
+def strip_cn_domestic_form_preamble(zh_blocks: list[dict]) -> list[dict]:
+    """Strip Chinese-only CAC cover stamp lines and FangSong font/filing format notes prior to foreign translation."""
+    out: list[dict] = []
+    seen_body_start = False
+    in_cn_guide_notes = False
+    for b in zh_blocks:
+        btype = b.get("type")
+        txt = str(b.get("text") or "").strip()
+        if btype in ("heading", "subheading", "table"):
+            seen_body_start = True
+            in_cn_guide_notes = False
+        if btype == "paragraph":
+            if _CN_DOMESTIC_FONT_RULE_RE.search(txt):
+                continue
+            if not seen_body_start:
+                if txt in ("（出境版）", "(出境版)") or _CN_COVER_DATE_RE.fullmatch(txt) or _CN_COVER_STAMP_RE.search(txt):
+                    continue
+                if txt in ("说明：", "说明:"):
+                    in_cn_guide_notes = True
+                    continue
+                if in_cn_guide_notes and _CN_GUIDE_BULLET_RE.match(txt):
+                    continue
+        out.append(b)
+    return out
+
+
 async def build_english_doc_blocks(
     session: AsyncSession,
     task: AnalysisTask,
@@ -770,10 +807,10 @@ async def build_english_doc_blocks(
     if comp_en.strip().lower() in {"co., ltd.", "ltd.", "inc.", "corp.", "llc", "plc", "gmbh", "s.a."} or len(comp_en.strip()) < 5:
         comp_en = "Designated Automotive Data Controller"
 
-    # Strip trailing Chinese reference table from zh_blocks so we replace it with verbatim foreign/English citations
+    # Strip Chinese-only domestic filing cover/stamp & FangSong font instructions + trailing Chinese citation table
     core_zh_blocks: list[dict] = []
     skip_tail = False
-    for b in zh_blocks:
+    for b in strip_cn_domestic_form_preamble(zh_blocks):
         if b.get("type") == "heading" and any(k in str(b.get("text") or "") for k in ("参考条文", "法规依据", "所依据的条文")):
             skip_tail = True
             continue

@@ -432,15 +432,18 @@ async function save() {
     ElMessage.success(current.value.ready ? '必填项已全部填完，可以导出官方表格' : `已保存，还有 ${current.value.missing.length} 项必填未填`)
   } catch (e) { ElMessage.error((e as Error).message) } finally { saving.value = false }
 }
-async function exportPdf() {
+async function exportFormFile(fmt: 'docx' | 'pdf') {
   if (!current.value || !downloadable.value) return
   if (dirty.value) await save()
   exporting.value = true
   try {
     const realId = await ensureMaterializedId()
-    const needAnnex = annexItemsCount.value > 0
-    let res = await fetch(`/api/forms/instances/${realId}/export.pdf${needAnnex ? '?annex=true' : ''}`, { headers: { Authorization: `Bearer ${api.token()}` } })
-    if (res.status === 409 && !needAnnex && current.value.form.kind !== 'docx') {
+    const needAnnex = fmt === 'pdf' && annexItemsCount.value > 0
+    const ep = fmt === 'docx'
+      ? `/api/forms/instances/${realId}/export.docx`
+      : `/api/forms/instances/${realId}/export.pdf${needAnnex ? '?annex=true' : ''}`
+    let res = await fetch(ep, { headers: { Authorization: `Bearer ${api.token()}` } })
+    if (fmt === 'pdf' && res.status === 409 && !needAnnex && current.value.form.kind !== 'docx') {
       const errBody = await res.clone().json().catch(() => ({ detail: '' }))
       if (String(errBody.detail || '').includes('放不进官方表格栏位') && !String(errBody.detail || '').includes('法文或英文')) {
         res = await fetch(`/api/forms/instances/${realId}/export.pdf?annex=true`, { headers: { Authorization: `Bearer ${api.token()}` } })
@@ -453,11 +456,14 @@ async function exportPdf() {
     }
     const url = URL.createObjectURL(await res.blob())
     const a = document.createElement('a')
-    a.href = url; a.download = serverFilename(res, `${current.value.form.name_zh}.${current.value.form.kind === 'docx' ? 'docx' : 'pdf'}`)
+    a.href = url; a.download = serverFilename(res, `${current.value.form.name_zh}.${fmt}`)
     document.body.appendChild(a); a.click(); a.remove()
     window.setTimeout(() => URL.revokeObjectURL(url), 30000)
-    ElMessage.success(annexItemsCount.value > 0 ? '已导出官方表格（超长栏目已自动生成附页续表合并至末尾），请核对后签章' : '已导出官方表格，请核对后打印签字盖章')
+    ElMessage.success(fmt === 'pdf' && annexItemsCount.value > 0 ? '已导出官方表格（超长栏目已自动生成附页续表合并至末尾），请核对后签章' : '已导出官方表格，请核对后打印签字盖章')
   } catch (e) { ElMessage.error((e as Error).message) } finally { exporting.value = false }
+}
+async function exportPdf() {
+  await exportFormFile(current.value?.form.kind === 'docx' ? 'docx' : 'pdf')
 }
 const backTarget = computed(() => {
   const back = typeof route.query.back === 'string' ? route.query.back : ''
@@ -571,7 +577,7 @@ watch(instanceId, (id) => {
         <article v-for="f in catalog" :key="f.code" class="card" data-testid="form-catalog">
           <div class="main">
             <strong>{{ f.name_zh }}</strong>
-            <span>{{ COUNTRIES[f.country] }} · {{ DIRECTION[f.direction] }} · {{ f.authority_zh }} · {{ versionText(f.version) }}</span>
+            <span>{{ [COUNTRIES[f.country], DIRECTION[f.direction], f.authority_zh, versionText(f.version)].filter(Boolean).join(' · ') }}</span>
             <small>依据法规：{{ f.legal_basis_zh }}。{{ f.timing_zh }}。</small>
             <small class="warn">办理前提：{{ f.prerequisite_zh }}</small>
           </div>
@@ -586,7 +592,7 @@ watch(instanceId, (id) => {
         <div>
           <el-button link data-testid="form-back" @click="backToReport">{{ backButtonText }}</el-button>
           <h1>{{ current.form.name_zh }}</h1>
-          <p>{{ current.form.authority_zh }} · {{ versionText(current.form.version) }} · 依据法规：{{ current.form.legal_basis_zh }}</p>
+          <p>{{ [current.form.authority_zh, versionText(current.form.version), `依据法规：${current.form.legal_basis_zh}`].filter(Boolean).join(' · ') }}</p>
         </div>
       </header>
       <el-alert v-if="!editable" type="info" :closable="false" show-icon title="只读查看模式：可查阅本企业已填项内容，不能新建或修改。" style="margin-bottom: 10px" />
@@ -614,6 +620,17 @@ watch(instanceId, (id) => {
               data-testid="form-export"
               @click="exportPdf"
             >导出{{ current.form.kind === 'docx' ? ' Word' : ' PDF' }}</el-button>
+          </span>
+        </el-tooltip>
+        <el-tooltip v-if="current.form.kind === 'docx'" :disabled="downloadable" content="当前只读账号未开通导出权限" placement="top">
+          <span>
+            <el-button
+              size="small"
+              :disabled="!downloadable"
+              :loading="exporting"
+              data-testid="form-export-pdf"
+              @click="exportFormFile('pdf')"
+            >导出 PDF</el-button>
           </span>
         </el-tooltip>
       </div>

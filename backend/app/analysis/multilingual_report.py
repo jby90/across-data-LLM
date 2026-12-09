@@ -1168,9 +1168,11 @@ async def build_multilingual_doc_blocks(
     if comp_tr.strip().lower() in _bare_corps or (lang != "ja" and len(comp_tr.strip()) < 8):
         comp_tr = default_ctrl
 
+    from app.analysis.english_report import strip_cn_domestic_form_preamble
+
     core_zh_blocks: list[dict] = []
     skip_tail = False
-    for b in zh_blocks:
+    for b in strip_cn_domestic_form_preamble(zh_blocks):
         if b.get("type") == "heading" and any(k in str(b.get("text") or "") for k in ("参考条文", "法规依据", "所依据的条文")):
             skip_tail = True
             continue

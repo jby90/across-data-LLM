@@ -108,9 +108,17 @@ def _clean(v):
     return v
 
 
+_SCRAPED_NAV_TITLE_RE = re.compile(
+    r"^(?:Index\s*:\s*[—–\-]?\s*First\s*:?|(?:Index|Contents|Table\s+of\s+Contents)\s*:?\s*)$",
+    re.IGNORECASE,
+)
+
+
 def _clean_orig_title(raw_orig: str) -> str:
     orig = re.sub(r"\s*[（(]议会版[）)]", "", str(raw_orig or "").strip()).strip()
     orig = _AR_DUAL_PAREN.sub(r"\1", orig).strip()
+    if _SCRAPED_NAV_TITLE_RE.match(orig):
+        return ""
     return orig
 
 

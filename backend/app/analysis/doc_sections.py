@@ -996,10 +996,19 @@ def verdict_decision_blocks(
 
     r_kind = route.get("route") or ""
     r_text = (route.get("text") or "").strip()
-    needs_filing = r_kind in ("security_assessment", "standard_contract", "exception") or bool(
-        re.search(r"安全评估|标准合同|备案|事先授权|许可|批准|申报", r_text)
+    is_exempt_route = r_kind == "exempt" or "免予" in r_text or "免于" in r_text
+    needs_filing = not is_exempt_route and (
+        r_kind in ("security_assessment", "standard_contract", "exception")
+        or bool(re.search(r"安全评估|标准合同|备案|事先授权|许可|批准|申报", r_text))
     )
     blocked = missing_count > 0 or high_left > 0
+
+    def _blocked_reason(missing_phrase: str, risk_phrase: str, tail: str) -> str:
+        if missing_count > 0 and high_left > 0:
+            return f"当前尚有 {missing_count} 项{missing_phrase}且存在 {high_left} 项{risk_phrase}{tail}"
+        if missing_count > 0:
+            return f"当前高风险事项已为 0 项，尚有 {missing_count} 项{missing_phrase}{tail}"
+        return f"当前尚存 {high_left} 项{risk_phrase}{tail}"
 
     reject_mark = "■ 暂缓放行（待消除阻断项）" if blocked else "□ 不适用"
     filing_mark = "■ 适用必办" if needs_filing else "□ 按需核验"
@@ -1008,7 +1017,7 @@ def verdict_decision_blocks(
 
     if code == "lia":
         reject_reason = (
-            f"当前尚有 {missing_count} 项权衡要素待核实或存在未化解高侵害风险；未完成三步平衡补证前不得援引合法利益开展处理。"
+            _blocked_reason("权衡要素待核实", "未化解高侵害风险", "；未完成三步平衡补证前不得援引合法利益开展处理。")
             if blocked
             else "企业所主张的运行安全与履约协同利益真实合法，且未触及法律绝对禁止性红线，无需否决该处理活动。"
         )
@@ -1036,7 +1045,7 @@ def verdict_decision_blocks(
         )
     elif code == "tia":
         reject_reason = (
-            f"当前尚有 {missing_count} 项跨境链路要素待核实或存在 {high_left} 项未受控法域冲突风险，暂缓启动向{rcp_zh}的数据传输。"
+            _blocked_reason("跨境链路要素待核实", "未受控法域冲突高风险", f"，暂缓启动向{rcp_zh}的数据传输。")
             if blocked
             else f"经核查{rcp_zh}数据保护法制与本项目主权密钥隔离架构，未发现导致跨境传输工具彻底失效的系统性法律障碍。"
         )
@@ -1065,7 +1074,7 @@ def verdict_decision_blocks(
         )
     elif code == "risk_report":
         reject_reason = (
-            f"当前尚有 {missing_count} 项申报自评要素待补齐或存在 {high_left} 项未整改高风险隐患，完成闭环清零前严禁出境放行。"
+            _blocked_reason("申报自评要素待补齐", "未整改高风险隐患", "，完成闭环清零前严禁出境放行。")
             if blocked
             else "本次拟出境业务合法正当、不触碰国家安全与测绘禁区红线，且初评识别隐患均已落实工程化阻断，无需终止出境申报。"
         )
@@ -1099,7 +1108,7 @@ def verdict_decision_blocks(
         )
     else:
         reject_reason = (
-            f"当前尚有 {missing_count} 项核心业务事实待补齐或存在 {high_left} 项未压降高风险事项；在补齐缺口并将高风险压降至中、低区间前，不得直接启动跨境传输。"
+            _blocked_reason("核心业务事实待补齐", "未压降高风险事项", "；在补齐缺口并将高风险压降至中、低区间前，不得直接启动跨境传输。")
             if blocked
             else "经核查，本项目不存在违背法定禁止性规定或穷尽防控措施后仍无法压降的极高固有风险，无需驳回终止业务方案。"
         )

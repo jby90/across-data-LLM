@@ -450,3 +450,15 @@ def test_tidy_brackets_strips_dangling_fullwidth_list_ordinals_before_ellipsis()
     assert _tidy_brackets("第一款规定。\n8。\n9。……") == "第一款规定。……"
     assert _tidy_brackets("第一款规定。\n▼B\n2。……") == "第一款规定。……"
     assert _tidy_brackets("该申诉按以下规则处理：\n1。……") == "该申诉按以下规则处理……"
+
+
+def test_clean_orig_title_strips_scraped_navigation_noise():
+    from app.knowledge.whitepaper import _clean_orig_title
+
+    assert _clean_orig_title("Index: — First:") == ""
+    assert _clean_orig_title("Index: - First") == ""
+    assert _clean_orig_title("Table of Contents:") == ""
+    assert (
+        _clean_orig_title("Implementing Regulation of the Personal Data Protection Law")
+        == "Implementing Regulation of the Personal Data Protection Law"
+    )

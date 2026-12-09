@@ -87,6 +87,19 @@ const loading = ref(false)
 const busy = ref('')
 const edits = reactive<Record<string, string>>({})
 const startForm = reactive({ source: '', recipient: '', functions: [] as string[], scenes: [] as string[], text: '', vehicle: '', company: '' })
+function resetStartForm() {
+  startForm.source = ''
+  startForm.recipient = ''
+  startForm.functions = []
+  startForm.scenes = []
+  startForm.text = ''
+  startForm.vehicle = ''
+  startForm.company = ''
+}
+function startNewProject() {
+  resetStartForm()
+  void router.push({ query: {} })
+}
 const editingRoute = ref(false)
 const routeDraft = reactive({
   source_country: '',
@@ -388,7 +401,7 @@ async function openPreviewForeign(d: DocView, lg: 'en' | HostReportLang) {
         ? `/api/analysis/tasks/${project.value.id}/documents/${d.code}/preview-en?draft=${d.state !== 'ready'}`
         : `/api/analysis/tasks/${project.value.id}/documents/${d.code}/preview-i18n?lang=${lg}&draft=${d.state !== 'ready'}`
     const res = await api.get<{ name: string; kind: 'edited' | 'official_docx' | 'standard'; blocks: PreviewBlock[] }>(ep)
-    previewTitle.value = `${d.name} · ${res.name || lgLabel}`
+    previewTitle.value = `${d.name}（${lgLabel}预览）`
     previewKind.value = res.kind
     previewBlocks.value = res.blocks || []
   } catch (e) {
@@ -474,7 +487,7 @@ async function downloadOfficial(f: { code: string; kind?: string }) {
   if (!project.value || !downloadable.value) return
   busy.value = `of-${f.code}`
   const ext = isDocxOfficialForm(f) ? 'docx' : 'pdf'
-  try { await fetchFile(`/api/analysis/doc-projects/${project.value.id}/official-forms/${f.code}/export.pdf`, `${f.code}.${ext}`) }
+  try { await fetchFile(`/api/analysis/doc-projects/${project.value.id}/official-forms/${f.code}/export.${ext}`, `${f.code}.${ext}`) }
   catch (e) { ElMessage.error((e as Error).message) } finally { busy.value = '' }
 }
 // 申报表一栏：发出国有官方表格时，申报表就是官方原表（不另给通用申报表）；数据从中国发出时申报表是网信办 Word 原件
@@ -612,6 +625,17 @@ const pendingVersionSeal = ref(false)
 let versionSealTimer: number | undefined
 const previewKind = ref<'edited' | 'official_docx' | 'standard'>('standard')
 const previewBlocks = ref<PreviewBlock[]>([])
+const currentPreviewDoc = computed(() =>
+  project.value && previewCode.value ? project.value.documents.find((x) => x.code === previewCode.value) || null : null,
+)
+const previewNeedsPaperFirst = computed(() =>
+  Boolean(
+    !previewEditMode.value &&
+      previewKind.value !== 'edited' &&
+      currentPreviewDoc.value?.narrative &&
+      currentPreviewDoc.value.state === 'needs_paper',
+  ),
+)
 const displayedPreviewBlocks = computed(() =>
   viewingVersionNo.value !== null && viewingVersionBlocks.value.length ? viewingVersionBlocks.value : previewBlocks.value,
 )
@@ -1517,7 +1541,7 @@ function jumpFromCompare(id: string) {
         <div class="side-top">
           <strong>合规文件项目</strong>
           <span class="side-top-actions">
-            <el-button v-if="editable" size="small" data-testid="doc-new" @click="router.push({ query: {} })">+ 新建</el-button>
+            <el-button v-if="editable" size="small" data-testid="doc-new" @click="startNewProject">+ 新建</el-button>
             <button v-if="!isNew" type="button" class="cy-rail-toggle" title="收起项目列表" aria-label="收起项目列表" data-testid="doc-rail-close" @click="railCollapsed = true">
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
             </button>
@@ -1556,27 +1580,27 @@ function jumpFromCompare(id: string) {
         <!-- 开始 -->
         <section v-if="isNew && editable" class="start" data-testid="doc-start">
           <h2>生成合规文件</h2>
-          <el-form label-position="top" class="start-form">
+          <el-form label-position="top" class="start-form" @submit.prevent>
             <div class="row2">
               <el-form-item label="数据发出国">
-                <el-select v-model="startForm.source" filterable allow-create default-first-option placeholder="请选择，或直接输入国家名称" data-testid="doc-source">
+                <el-select v-model="startForm.source" filterable allow-create default-first-option placeholder="请选择，或直接输入国家名称" data-testid="doc-source" @keydown.enter.stop>
                   <el-option v-for="c in options.countries" :key="c" :label="c" :value="c" />
                 </el-select>
               </el-form-item>
               <el-form-item label="数据接收国">
-                <el-select v-model="startForm.recipient" filterable allow-create default-first-option placeholder="请选择，或直接输入国家名称" data-testid="doc-recipient">
+                <el-select v-model="startForm.recipient" filterable allow-create default-first-option placeholder="请选择，或直接输入国家名称" data-testid="doc-recipient" @keydown.enter.stop>
                   <el-option v-for="c in options.countries" :key="c" :label="c" :value="c" />
                 </el-select>
               </el-form-item>
             </div>
             <div class="row2">
               <el-form-item label="车辆数据主要用途（可多选，支持直接输入添加自定义场景）">
-                <el-select v-model="startForm.functions" multiple filterable allow-create default-first-option clearable placeholder="请选择一个或多个预设场景，或输入新场景回车添加" data-testid="doc-function" @blur="(e: FocusEvent) => commitAllowCreateBlur(startForm.functions, e)">
+                <el-select v-model="startForm.functions" multiple filterable allow-create default-first-option clearable placeholder="请选择一个或多个预设场景，或输入新场景回车添加" data-testid="doc-function" @keydown.enter.stop @blur="(e: FocusEvent) => commitAllowCreateBlur(startForm.functions, e)">
                   <el-option v-for="f in options.functions" :key="f.key" :label="f.label" :value="f.key" />
                 </el-select>
               </el-form-item>
               <el-form-item label="业务阶段（可多选，支持直接输入添加）">
-                <el-select v-model="startForm.scenes" multiple filterable allow-create default-first-option clearable placeholder="请选择业务阶段，或输入自定义阶段回车添加" data-testid="doc-scene" @blur="(e: FocusEvent) => commitAllowCreateBlur(startForm.scenes, e)">
+                <el-select v-model="startForm.scenes" multiple filterable allow-create default-first-option clearable placeholder="请选择业务阶段，或输入自定义阶段回车添加" data-testid="doc-scene" @keydown.enter.stop @blur="(e: FocusEvent) => commitAllowCreateBlur(startForm.scenes, e)">
                   <el-option v-for="s in options.scenes" :key="s.key" :label="s.label" :value="s.key" />
                 </el-select>
               </el-form-item>
@@ -2216,7 +2240,11 @@ function jumpFromCompare(id: string) {
           <el-tag size="small" :type="previewKind === 'edited' ? 'warning' : previewKind === 'official_docx' ? 'success' : 'info'">{{ previewKind === 'edited' ? '在线修订版' : previewKind === 'official_docx' ? '法定申报表填报预览' : '标准合规报告预览' }}</el-tag>
           <span class="muted">{{ previewSubtitle }}</span>
           <span v-if="!previewIsEdpbEn && !previewForeignLang && !previewAidKind" class="preview-meta-actions">
-            <el-button v-if="editable && !locked" size="small" :type="previewEditMode ? 'primary' : 'default'" plain data-testid="doc-preview-edit-toggle" @click="previewEditMode = !previewEditMode">{{ previewEditMode ? '退出修改' : '在线修改' }}</el-button>
+            <el-tooltip :disabled="!previewNeedsPaperFirst" content="请先点击“生成论述”生成完整正文后再在线修改" placement="bottom">
+              <span>
+                <el-button v-if="editable && !locked" size="small" :type="previewEditMode ? 'primary' : 'default'" plain :disabled="previewNeedsPaperFirst" data-testid="doc-preview-edit-toggle" @click="previewEditMode = !previewEditMode">{{ previewEditMode ? '退出修改' : '在线修改' }}</el-button>
+              </span>
+            </el-tooltip>
             <el-button v-if="previewVersions.length" size="small" plain data-testid="doc-preview-versions-toggle" @click="showVersionHistory = !showVersionHistory">{{ showVersionHistory ? '收起历史版本' : `历史版本（${previewVersions.length} 版）` }}</el-button>
             <el-button v-if="previewEdits.length" size="small" plain data-testid="doc-preview-history-toggle" @click="showEditHistory = !showEditHistory">{{ showEditHistory ? '收起修改记录' : `修改记录（${previewEdits.length} 处）` }}</el-button>
             <el-button v-if="editable && !locked && previewKind === 'edited'" size="small" type="warning" plain :loading="previewSaving" data-testid="doc-preview-reset" @click="resetPreviewEdits">恢复自动生成版</el-button>

@@ -306,17 +306,28 @@ def _fill_tokens(template_str: str, ctx: dict[str, Any]) -> str:
     }
     for k, v in mapping.items():
         out = out.replace(k, v)
+    high_left = int(ctx.get("high_left") or 0)
+    missing_count = int(ctx.get("missing_count") or 0)
+    if high_left == 0 and missing_count > 0:
+        out = re.sub(
+            r"(?:尚有|存在|尚存|仍有)\s*0\s*项(?:未化解)?高(?:风险事项|侵害风险)"
+            r"(?:未压降至可控范围|未消除|未受控|尚未完成闭环降级)?\s*[（(](待补[^）)]+?)[）)]",
+            r"未化解高风险为 0 项，尚有\1",
+            out,
+        )
+    elif high_left > 0 and missing_count == 0:
+        out = re.sub(r"\s*[（(]待补[^）)]*?(?<!\d)0\s*项[）)]", "", out)
     return out
 
 
 def _short_route_proc(r_kind: str, r_text: str, src_zh: str) -> str:
     """Convert verbose route explanation sentences into a clean noun phrase for 【法定前置程序】."""
+    if r_kind == "exempt" or "免予" in r_text or "免于" in r_text:
+        return "企业数据出境内控台账留存"
     if r_kind == "security_assessment" or "申报数据出境安全评估" in r_text:
         return "网信部门数据出境安全评估申报"
     if r_kind == "standard_contract" or "订立标准合同" in r_text or "标准合同备案" in r_text:
         return "个人信息出境标准合同订立与备案（或个人信息保护认证）"
-    if r_kind == "exempt" or "免予" in r_text or "免于" in r_text:
-        return "企业数据出境内控台账留存"
     cleaned = re.sub(r"^[^：:]{2,16}[：:]\s*", "", r_text).strip().rstrip("。；;")
     if cleaned and len(cleaned) <= 42 and "待判定" not in cleaned:
         return cleaned

@@ -2247,18 +2247,28 @@ async def build_overview(session: AsyncSession, task: AnalysisTask, state_then: 
             questions["credit_code"]["question"] = "企业商业登记号或法定识别码是多少？"
     # 题目旁的依据卡片：所依据的法条（按数据发出国取，链到法规知识库）
     is_non_cn_route = bool(source and country_of(source) != "CN")
+    src_label = LIBRARY_NAMES.get(country_of(source) or "", source or "数据发出国") if is_non_cn_route else "中国"
+    rcp_label = LIBRARY_NAMES.get(country_of(recipient) or "", recipient or "数据接收国") if recipient else "数据接收国"
     non_cn_hints = {
         "credit_code": "填写企业在注册地主管机关登记的商业登记号或法定识别码。",
         "is_cii": "按数据发出国法律判断是否属于关键基础设施运营方或特定受监管主体；不属于的选“否”。",
         "important_data": "按数据发出国法规判断是否涉及当地单独列管的特定业务或高敏管制数据。",
+        "data_flow": f"按顺序写：车端采集 → 车内暂存 → 加密上传 → {src_label}本地平台 → {rcp_label}接收方，每一步写明地点与处理主体。",
     }
     non_cn_examples = {
         "entity_type": "外商独资企业",
-        "registered_place": "新加坡纬壹科技城",
+        "registered_place": f"{src_label}主要运营城市",
         "office_place": "同注册地",
         "credit_code": "202418920K（当地商业登记号）",
         "is_cii": "否（不属于当地法定关键基础设施运营主体）",
         "law_compliance": "近两年在当地经营中严格遵守个人数据保护与电信管理法规，无监管处罚或调查记录。",
+        "scenario_summary": f"在{src_label}运营的网联车辆将脱敏运行参数与故障码经加密链路同步至{rcp_label}研发与技术支持节点，用于远程诊断与安全维护。",
+        "storage_chain": f"先存放在{src_label}本地车联网区域节点机房；经双向加密跨境专线传输至{rcp_label}接收方受控机房。",
+        "legal_doc_terms": f"保存地点：{rcp_label}受控机房；期限 2 年，到期自动删除；未经书面授权不得再向第三国转移；违约承担赔偿责任；按{src_label}适用法律解决争议。",
+        "governing_law": f"适用{src_label}数据保护法律，提交双方约定的国际仲裁机构或有管辖权法院解决",
+        "data_flow": f"车端采集 → 车内暂存 24 小时 → 经蜂窝网络加密上传 → {src_label}本地车联网节点（源端脱敏） → 跨境加密专线 → {rcp_label}研发或运维中心",
+        "cross_border_mechanism": f"{rcp_label}，境外接收方企业全称；依据{src_label}适用法规签署标准数据传输条款或办理主管机关事先授权",
+        "supplementary_measures": f"端到端加密，假名化映射密钥由{src_label}本地实体独立保管；上传前将车辆识别号替换为不可逆假名",
     }
     non_cn_choices = {
         "entity_type": ["本地内资企业", "外商独资企业", "合资企业", "跨国集团分支机构", "其他"],
