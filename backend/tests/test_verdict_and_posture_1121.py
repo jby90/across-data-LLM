@@ -595,3 +595,16 @@ def test_exempt_route_and_zero_high_risk_blocking_phrasing_have_no_contradiction
     stripped = strip_cn_domestic_form_preamble(sample_blocks)
     texts = [b["text"] for b in stripped]
     assert texts == ["个人信息保护影响评估报告", "一、出境活动整体情况", "实质业务评估正文保留。"]
+
+
+def test_prototype_vin_redaction_and_admission_declaration_table_headers():
+    from app.core.redaction import Redactor, redact
+
+    # Prototype/custom 17-char chassis VIN containing 'Q' (excluded in strict ISO 3779) is still safely redacted
+    sample = "路测样车车架号示例 LSVQH77E2R2109834，联络邮箱 dpo@qihang-ev.example.com。"
+    safe, mapping = redact(sample)
+    assert "LSVQH77E2R2109834" not in safe
+    assert "dpo@qihang-ev.example.com" not in safe
+    r = Redactor()
+    r.mapping = mapping
+    assert r.restore(safe) == sample

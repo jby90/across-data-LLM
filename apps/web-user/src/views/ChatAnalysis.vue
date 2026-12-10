@@ -2032,11 +2032,16 @@ onUnmounted(() => {
 .viewer-note { margin: 0; padding: 12px 20px; color: #64748b; font-size: 13px; border-top: 1px solid #e2e8f0; }
 .composer {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 12px 18px;
   background: #fff;
   border-top: 1px solid #e2e8f0;
   align-items: flex-end;
+}
+.composer :deep(.el-textarea) {
+  flex: 1 1 320px;
+  min-width: 260px;
 }
 .dual {
   display: grid;

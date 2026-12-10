@@ -643,7 +643,7 @@ const previewHasOutline = computed(
   () => previewBlocks.value.filter((b) => (b.type === 'heading' || b.type === 'subheading') && (b.text || '').trim()).length >= 2,
 )
 const previewSubtitle = computed(() => {
-  if (previewEditMode.value) return '点击任意正文段落或表格单元格即可直接修订，保存后自动同步至下载文件'
+  if (previewEditMode.value) return '点击任意正文段落或表格单元格修改后按「保存修改」，即自动存版并同步至下载文件'
   if (previewHasOutline.value) {
     if (previewForeignLang.value) return '左侧目录支持一键跳至各章节；支持直接核对各项内容并导出对应语种正式文件'
     return previewAidKind.value
@@ -1594,12 +1594,12 @@ function jumpFromCompare(id: string) {
               </el-form-item>
             </div>
             <div class="row2">
-              <el-form-item label="车辆数据主要用途（可多选，支持直接输入添加自定义场景）">
+              <el-form-item label="车辆数据主要用途（可多选，支持回车添加）">
                 <el-select v-model="startForm.functions" multiple filterable allow-create default-first-option clearable placeholder="请选择一个或多个预设场景，或输入新场景回车添加" data-testid="doc-function" @keydown.enter.stop @blur="(e: FocusEvent) => commitAllowCreateBlur(startForm.functions, e)">
                   <el-option v-for="f in options.functions" :key="f.key" :label="f.label" :value="f.key" />
                 </el-select>
               </el-form-item>
-              <el-form-item label="业务阶段（可多选，支持直接输入添加）">
+              <el-form-item label="业务阶段（可多选，支持回车添加）">
                 <el-select v-model="startForm.scenes" multiple filterable allow-create default-first-option clearable placeholder="请选择业务阶段，或输入自定义阶段回车添加" data-testid="doc-scene" @keydown.enter.stop @blur="(e: FocusEvent) => commitAllowCreateBlur(startForm.scenes, e)">
                   <el-option v-for="s in options.scenes" :key="s.key" :label="s.label" :value="s.key" />
                 </el-select>

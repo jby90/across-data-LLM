@@ -468,7 +468,7 @@ SYSTEM_DOC_EN = (
     "You are Senior International Automotive Data Privacy & Homologation Counsel translating a structured Chinese "
     "automotive cross-border data compliance document into authoritative, idiomatic regulatory English.\n"
     "Hard rules:\n"
-    "1. Output STRICTLY valid JSON: {\"strings\": [\"...\"]} with the exact same array length and order as the input array.\n"
+    "1. Output STRICTLY valid JSON: {\"slots\": {\"0\": \"...\", \"1\": \"...\"}} preserving EVERY input string key from '0' to 'N-1'.\n"
     "2. ZERO Chinese characters or CJK punctuation may appear anywhere in the output. Translate all headings, "
     "legal arguments, enterprise descriptions, vehicle features, and table cells into crisp regulatory English "
     "(GDPR / ISO 21434 / UNECE R155 / PIPL international counsel style).\n"
@@ -829,9 +829,9 @@ async def build_english_doc_blocks(
             cite_zh_slots.append(str(c.get("quote_zh") or oq or "")[:360])
 
     slots = [*core_slots, *cite_zh_slots]
-    sig_payload = json.dumps({"v": 2, "code": code, "draft": draft, "slots": slots}, ensure_ascii=False, sort_keys=True)
+    sig_payload = json.dumps({"v": 3, "code": code, "draft": draft, "slots": slots}, ensure_ascii=False, sort_keys=True)
     sig_hash = hashlib.sha256(sig_payload.encode("utf-8")).hexdigest()
-    cache_code = f"{code[:20]}__en_v2"
+    cache_code = f"{code[:20]}__en_v3"
 
     cached = await session.scalar(
         select(DocumentNarrative).where(
@@ -878,25 +878,45 @@ async def build_english_doc_blocks(
                             else st.llm_model
                         )
                     )
-                    # Chunk into batches of at most 45 strings and translate concurrently (up to 4)
-                    # so first-time English preview/export finishes in ~15-25s instead of timing out (Redline 2.1)
-                    batch_size = 45
+                    # Keyed JSON batches of at most 22 slots prevent array-length drift & output token truncation on 40-page DPIAs
+                    batch_size = 22
                     en_chunks = [slots[start : start + batch_size] for start in range(0, len(slots), batch_size)]
                     en_sem = asyncio.Semaphore(4)
 
                     async def _tr_en_chunk(chunk: list[str]) -> tuple[list[str], int]:
+                        keyed_in = {str(idx_k): val_k for idx_k, val_k in enumerate(chunk)}
                         async with en_sem:
                             llm_res = await call_llm_json(
                                 [
                                     {"role": "system", "content": SYSTEM_DOC_EN},
-                                    {"role": "user", "content": json.dumps({"strings": chunk}, ensure_ascii=False)},
+                                    {"role": "user", "content": json.dumps({"slots": keyed_in}, ensure_ascii=False)},
                                 ],
                                 max_tokens=8192,
                                 model=eff_model,
                             )
-                        arr = _valid_slot_strings(chunk, llm_res.data.get("strings") if isinstance(llm_res.data, dict) else None)
+                        raw_data = llm_res.data if isinstance(llm_res.data, dict) else {}
+                        arr = _valid_slot_strings(chunk, raw_data.get("strings"))
                         if arr is None:
-                            raise LlmUnavailableError("English slot count mismatch or empty/None slot")
+                            slot_map = raw_data.get("slots") if isinstance(raw_data.get("slots"), dict) else raw_data
+                            if not isinstance(slot_map, dict):
+                                raise LlmUnavailableError("English keyed slot map invalid")
+                            non_empty_idx = [i for i, s in enumerate(chunk) if str(s).strip()]
+                            matched_cnt = sum(
+                                1 for i in non_empty_idx if str(i) in slot_map and str(slot_map.get(str(i)) or "").strip()
+                            )
+                            if non_empty_idx and matched_cnt < max(1, int(len(non_empty_idx) * 0.8)):
+                                raise LlmUnavailableError(f"English keyed slots incomplete ({matched_cnt}/{len(non_empty_idx)})")
+                            arr = []
+                            for idx_k, orig_s in enumerate(chunk):
+                                if not str(orig_s).strip():
+                                    arr.append("")
+                                    continue
+                                cand_s = str(slot_map.get(str(idx_k)) or "").strip()
+                                if cand_s and _CJK_RE.search(cand_s):
+                                    cand_s = strip_and_translate_cjk(cand_s, fallback="")
+                                if not cand_s:
+                                    cand_s = strip_and_translate_cjk(orig_s, fallback="—")
+                                arr.append(cand_s)
                         if org is not None and getattr(org, "name", None):
                             from app.iam.service import strip_trial_org_suffix
 

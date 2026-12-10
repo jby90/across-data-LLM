@@ -394,8 +394,20 @@ async def _carry_company_info(session: AsyncSession, task: AnalysisTask, org_id:
     ).all()
     facts = dict(task.facts_json or {})
     cur_src = country_of(facts.get(DOC_FACT_PREFIX + "source_country"))
+    cur_company = str(facts.get(DOC_FACT_PREFIX + "company_name") or "").strip()
+
+    def _compatible_entity(prev: AnalysisTask) -> bool:
+        pf = prev.facts_json or {}
+        prev_src = country_of(pf.get(DOC_FACT_PREFIX + "source_country"))
+        prev_comp = str(pf.get(DOC_FACT_PREFIX + "company_name") or "").strip()
+        if cur_company and prev_comp and cur_company != prev_comp:
+            return False
+        if cur_src and prev_src and (cur_src == "CN") != (prev_src == "CN"):
+            return False
+        return True
+
     earlier = sorted(
-        earlier_all,
+        [e for e in earlier_all if _compatible_entity(e)],
         key=lambda e: 0 if cur_src and country_of((e.facts_json or {}).get(DOC_FACT_PREFIX + "source_country")) == cur_src else 1,
     )
     wanted = sorted(CARRY_KEYS)

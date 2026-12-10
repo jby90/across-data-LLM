@@ -326,7 +326,7 @@ async def render_project(
         n += 1
     out.blocks.append({"type": "heading", "text": f"{_chinese_no(n)}、声明"})
     out.blocks.append({"type": "paragraph", "text": "申请人保证本申请书及随附材料内容真实、完整、有效，如有不实，愿意承担相应法律责任。"})
-    out.blocks.append({"type": "table", "head": ["", ""], "rows": [["申请人（盖章）", ""], ["法定代表人或授权代表（签字）", ""], ["日期", "　　　　年　　月　　日"]]})
+    out.blocks.append({"type": "table", "head": ["签章事项", "签字或盖章"], "rows": [["申请人（盖章）", ""], ["法定代表人或授权代表（签字）", ""], ["日期", "　　　　年　　月　　日"]]})
 
     # ===== ②办理指引：给企业自己看的，去哪交、怎么准备、递交清单、办理路线、所依据的条文 =====
     out.blocks.append({"type": "pagebreak"})

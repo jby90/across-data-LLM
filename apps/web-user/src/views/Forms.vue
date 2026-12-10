@@ -7,7 +7,7 @@ const editable = _computed(() => _canEdit(_auth.user))
 const downloadable = _computed(() => _canExport(_auth.user))
 import { serverFilename, localTime, COUNTRY_NAMES } from '@cyshuhe/shared'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import FormMatrix, { type Meta as MatrixMeta, type RowValue } from '../components/FormMatrix.vue'
@@ -70,6 +70,7 @@ async function ensureMaterializedId(): Promise<string> {
   current.value = made
   try {
     await router.replace({ name: 'form', params: { id: made.id }, query: route.query })
+    await nextTick()
   } finally {
     materializingId = ''
   }
@@ -553,7 +554,10 @@ async function undoFormProposals(items: CopilotProposal[]) {
 
 onMounted(() => (instanceId.value ? loadOne() : loadList()))
 watch(instanceId, (id) => {
-  if (id && id === materializingId) return
+  if (id && id === materializingId) {
+    materializingId = ''
+    return
+  }
   return id ? loadOne() : loadList()
 })
 </script>
@@ -779,14 +783,14 @@ h2 small { font-weight: 400; color: var(--el-text-color-secondary); font-size: 1
 .hist-arr { color: #94a3b8; }
 .hist-new { color: #0f766e; font-weight: 600; word-break: break-word; }
 .form-bar { position: sticky; top: 68px; z-index: 18; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0 0; padding: 10px 16px; background: #fff; border: 1px solid var(--cy-line); border-radius: 10px; box-shadow: 0 4px 12px rgba(15, 23, 42, .06); }
-.form-bar-main { flex: 1; font-size: 14px; font-weight: 600; }
+.form-bar-main { flex: 1 1 220px; min-width: 220px; font-size: 14px; font-weight: 600; }
 .form-bar .el-button + .el-button { margin-left: 0; }
 .help-i { display: inline-block; margin-top: 4px; font-size: 13px; color: var(--el-color-primary); cursor: help; border-bottom: 1px dashed var(--el-color-primary-light-5); }
 .alert-more { font-size: 13px; color: var(--cy-text-2); }
 .progress { margin: 14px 0 0; display: flex; gap: 18px; align-items: center; color: var(--el-text-color-regular); }
 .section { background: white; border: 1px solid var(--el-border-color-light); border-radius: 12px; padding: 4px 22px 14px; margin-top: 14px; }
-.unsaved { margin-left: 10px; color: var(--el-color-primary); font-size: 13px; }
-.annex-pill { margin-left: 10px; padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; font-size: 13px; font-weight: 400; }
+.unsaved { display: inline-block; white-space: nowrap; margin-left: 10px; color: var(--el-color-primary); font-size: 13px; }
+.annex-pill { display: inline-block; white-space: nowrap; margin-left: 10px; padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; font-size: 13px; font-weight: 400; }
 .annex-hint { color: #1d4ed8; font-size: 13px; line-height: 1.55; }
 .fold { border: none; margin: 4px 0; } .fold :deep(.el-collapse-item__header) { font-size: 14px; }
 .field { display: grid; grid-template-columns: 300px 1fr; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--el-border-color-extra-light); }

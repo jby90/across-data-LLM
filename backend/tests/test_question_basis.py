@@ -78,3 +78,29 @@ async def test_carried_values_say_where_they_came_from_until_the_user_changes_th
     qs = {q["key"]: q for q in after["questions"]}
     assert qs["credit_code"]["carried"] is None and qs["scenario_summary"]["carried"] is None
     assert qs["scenario_summary"]["value"] == "故障码经专线回传上海"  # 自己写的不再被业务场景盖掉
+
+
+async def test_overseas_subsidiary_project_does_not_carry_domestic_chinese_company_fields(client, seed):
+    auth = bearer(await login(client, "user", "a-member@example.com"))
+    cn_proj = await _make(
+        client, auth, source="中国", recipient="法国", function="ota_diagnostics", company_name="启航智行汽车科技股份有限公司"
+    )
+    await client.put(
+        f"{BASE}/{cn_proj['id']}/answers",
+        headers=auth,
+        json={"answers": {"credit_code": "91310114MA1GT8927K", "registered_place": "上海市嘉定区"}},
+    )
+    th_proj = await _make(
+        client,
+        auth,
+        source="泰国",
+        recipient="新加坡",
+        function="ota_diagnostics",
+        company_name="Qihang Mobility (Thailand) Co., Ltd.",
+    )
+    qs_th = {q["key"]: q for q in th_proj["questions"]}
+    if "credit_code" in qs_th:
+        assert qs_th["credit_code"]["value"] == ""
+        assert qs_th["credit_code"]["carried"] is None
+    if "registered_place" in qs_th:
+        assert qs_th["registered_place"]["value"] == ""

@@ -180,9 +180,10 @@ class Redactor:
             (
                 "VIN",
                 re.compile(
-                    r"(?<![A-Za-z0-9])(?=[A-HJ-NPR-Z0-9]{17}(?![A-Za-z0-9]))"
-                    r"(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])(?=[A-HJ-NPR-Z0-9]*\d)"
-                    r"[A-HJ-NPR-Z0-9]{17}"
+                    r"(?<![A-Za-z0-9_])(?:"
+                    r"(?=[A-HJ-NPR-Z0-9]{17}(?![A-Za-z0-9_]))(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])(?=[A-HJ-NPR-Z0-9]*\d)[A-HJ-NPR-Z0-9]{17}"
+                    r"|(?=[A-Z0-9]{17}(?![A-Za-z0-9_]))(?=(?:[A-Z0-9]*\d){4})[A-Z]{2,6}[A-Z0-9]{11,15}"
+                    r")"
                 ),
             ),
             (
