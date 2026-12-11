@@ -14,7 +14,6 @@ needed, so the form can carry Chinese company names as well as the form's own la
 from __future__ import annotations
 
 import ctypes
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -28,27 +27,13 @@ _FONTS_DIR = Path(__file__).resolve().parents[1] / "analysis" / "fonts"
 
 def _resolve_regular_font_path() -> Path:
     for cand in (
-        Path("/usr/local/share/fonts/cyshuhe/NotoSansSC-Regular.ttf"),
+        _FONTS_DIR / "sourcehansans" / "SourceHanSansCN-Medium.ttf",
+        Path("/usr/local/share/fonts/cyshuhe/SourceHanSansCN-Medium.ttf"),
         _FONTS_DIR / "SourceHanSansCN-Medium.ttf",
     ):
         if cand.exists():
             return cand
-    var_ttf = _FONTS_DIR / "notosanssc" / "NotoSansSC[wght].ttf"
-    cached = Path(tempfile.gettempdir()) / "cyshuhe-fonts-cache" / "NotoSansSC-Regular-400.ttf"
-    if cached.exists() and cached.stat().st_size > 1_000_000:
-        return cached
-    try:
-        from app.analysis.fonts.build_static_faces import build_static_faces
-
-        out_dir = cached.parent
-        build_static_faces(var_ttf.parent, out_dir)
-        reg = out_dir / "NotoSansSC-Regular.ttf"
-        if reg.exists():
-            reg.replace(cached)
-            return cached
-    except Exception:
-        pass
-    return var_ttf
+    return _FONTS_DIR / "sourcehansans" / "SourceHanSansCN-Medium.ttf"
 
 
 FONT_PATH = _resolve_regular_font_path()

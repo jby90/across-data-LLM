@@ -324,7 +324,7 @@ def render_digest_html(
     )
     return (
         '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"></head>'
-        '<body style="margin:0;padding:20px;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,\'Microsoft YaHei\',sans-serif;">'
+        '<body style="margin:0;padding:20px;background:#f8fafc;font-family:\'Source Han Sans SC\',\'Source Han Sans CN\',\'思源黑体\',sans-serif;">'
         '<div style="max-width:720px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:22px 26px;">'
         f'<h1 style="margin:0 0 8px;font-size:19px;font-weight:600;color:#0f172a;">{html.escape(subject)}</h1>'
         f'<p style="margin:0 0 16px;font-size:13px;color:#64748b;">统计范围：{html.escape(period_label)}'

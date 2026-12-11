@@ -99,7 +99,7 @@ def _reset_sect_page_start(body) -> None:
 def _clean_cac_footer_xml() -> bytes:
     rpr = (
         "<w:rPr>"
-        '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="仿宋" w:cs="Times New Roman"/>'
+        '<w:rFonts w:ascii="Source Han Sans SC" w:hAnsi="Source Han Sans SC" w:eastAsia="Source Han Sans SC" w:cs="Source Han Sans SC"/>'
         '<w:sz w:val="21"/><w:szCs w:val="21"/>'
         "</w:rPr>"
     )
@@ -823,14 +823,26 @@ def cn_declaration(values: dict[str, str]) -> FillResult:
 
 
 _FONT_MAP = {
-    "仿宋_GB2312": "仿宋",
-    "楷体_GB2312": "楷体",
-    "方正小标宋简体": "华文中宋",
+    "仿宋_GB2312": "Source Han Sans SC",
+    "仿宋": "Source Han Sans SC",
+    "楷体_GB2312": "Source Han Sans SC",
+    "楷体": "Source Han Sans SC",
+    "方正小标宋简体": "Source Han Sans SC",
+    "华文中宋": "Source Han Sans SC",
+    "黑体": "Source Han Sans SC",
+    "宋体": "Source Han Sans SC",
+    "SimSun": "Source Han Sans SC",
+    "SimHei": "Source Han Sans SC",
+    "Microsoft YaHei": "Source Han Sans SC",
+    "微软雅黑": "Source Han Sans SC",
+    "Times New Roman": "Source Han Sans SC",
+    "Calibri": "Source Han Sans SC",
+    "Arial": "Source Han Sans SC",
 }
 
 
 def _normalize_doc_fonts(body) -> None:
-    """Map legacy GB2312 / missing font names to standard Windows/Office Chinese official-document fonts."""
+    """Map legacy GB2312 / proprietary office font names to client-provided Source Han Sans SC."""
     for rf in body.iter(W + "rFonts"):
         for attr in (W + "eastAsia", W + "ascii", W + "hAnsi", W + "cs"):
             cur = rf.get(attr)
@@ -838,7 +850,7 @@ def _normalize_doc_fonts(body) -> None:
                 rf.set(attr, _FONT_MAP[cur])
 
 
-def _set_font_family(rpr, east_asia: str, latin: str = "Times New Roman") -> None:
+def _set_font_family(rpr, east_asia: str, latin: str = "Source Han Sans SC") -> None:
     if rpr is None:
         return
     rf = rpr.find(W + "rFonts")
@@ -950,7 +962,7 @@ def _para_like(guide, text: str):
     jc.set(W + "val", "both")
     plain_props = _plain(_run_props(guide))
     props = plain_props if plain_props is not None else ET.Element(W + "rPr")
-    _set_font_family(props, "仿宋")
+    _set_font_family(props, "Source Han Sans SC")
     _set_font_size(props, "28")
     _set_bold(props, False)
     clean_txt = _clean_xml_str(text)
@@ -973,7 +985,7 @@ def _cac_cell_runs(text: str, *, bold: bool = False) -> str:
     from app.analysis.rich_text import parse_bold
 
     cite_re = re.compile(r"((?:\[\d+\])+)")
-    rfonts = "<w:rFonts w:ascii='Times New Roman' w:hAnsi='Times New Roman' w:eastAsia='仿宋' w:cs='Times New Roman'/>"
+    rfonts = "<w:rFonts w:ascii='Source Han Sans SC' w:hAnsi='Source Han Sans SC' w:eastAsia='Source Han Sans SC' w:cs='Source Han Sans SC'/>"
 
     def _one_run(seg_txt: str, is_b: bool, *, sup: bool = False) -> str:
         b_tag = "<w:b/><w:bCs/>" if is_b else ""
@@ -1202,15 +1214,15 @@ def fill_narrative_form(template: bytes, start_title: str, end_title: str, answe
             continue
         if re.match(r"^[一二三四五六七八九十]+、", txt):
             seen_major = True
-            _style_official_para(el, east_asia="黑体", sz="28", bold=True, keep_next=True)
+            _style_official_para(el, east_asia="Source Han Sans SC", sz="28", bold=True, keep_next=True)
         elif seen_major and re.match(r"^（[一二三四五六七八九十]+）", txt) and len(txt) <= 40:
-            _style_official_para(el, east_asia="楷体", sz="28", bold=True, keep_next=True)
+            _style_official_para(el, east_asia="Source Han Sans SC", sz="28", bold=True, keep_next=True)
         elif seen_major:
             if re.match(r"^(?:\d+\.|（\d+）)", txt):
                 _strip_trailing_semicolon(el)
-                _style_official_para(el, east_asia="仿宋", sz="28", bold=True, keep_next=True)
+                _style_official_para(el, east_asia="Source Han Sans SC", sz="28", bold=True, keep_next=True)
             else:
-                _style_official_para(el, east_asia="仿宋", sz="28", bold=False, keep_next=txt.endswith(("：", ":")))
+                _style_official_para(el, east_asia="Source Han Sans SC", sz="28", bold=False, keep_next=txt.endswith(("：", ":")))
 
     for prompt, text in answers:
         if not text:
@@ -1220,7 +1232,7 @@ def fill_narrative_form(template: bytes, start_title: str, end_title: str, answe
             result.missing_labels.append(prompt)
             continue
         _strip_trailing_semicolon(target)
-        _style_official_para(target, east_asia="仿宋", sz="28", bold=True, keep_next=True)
+        _style_official_para(target, east_asia="Source Han Sans SC", sz="28", bold=True, keep_next=True)
         at = list(body).index(target) + 1
         paras = _paras_like(target, text)
         for idx, p_el in enumerate(paras):
@@ -1243,7 +1255,7 @@ def fill_narrative_form(template: bytes, start_title: str, end_title: str, answe
         seal_text = "（盖章）" if has_seal else ""
         total_len = len(label.strip()) + len(clean_val) + (4 if has_seal else 0)
         cover_sz = _cover_font_size(total_len)
-        _set_font_family(base_rpr, "仿宋")
+        _set_font_family(base_rpr, "Source Han Sans SC")
         _set_font_size(base_rpr, cover_sz)
         _set_bold(base_rpr, True)
         for child in list(para):
@@ -1254,7 +1266,7 @@ def fill_narrative_form(template: bytes, start_title: str, end_title: str, answe
         t = ET.SubElement(r, W + "t")
         t.text = f"{label.strip()}{clean_val}{seal_text}"
         t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
-        _style_official_para(para, east_asia="仿宋", sz=cover_sz, bold=True, center=True)
+        _style_official_para(para, east_asia="Source Han Sans SC", sz=cover_sz, bold=True, center=True)
         result.filled.append(label)
 
     if cover_date:
@@ -1270,7 +1282,7 @@ def fill_narrative_form(template: bytes, start_title: str, end_title: str, answe
             t = ET.SubElement(r, W + "t")
             t.text = _clean_xml_str(_format_cn_cover_date(cover_date))
             t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
-            _style_official_para(date_para, east_asia="仿宋", sz=cover_sz, bold=True, center=True)
+            _style_official_para(date_para, east_asia="Source Han Sans SC", sz=cover_sz, bold=True, center=True)
             result.filled.append("年月日")
 
     if table_items:
@@ -1282,9 +1294,9 @@ def fill_narrative_form(template: bytes, start_title: str, end_title: str, answe
             num_props = _nr if _nr is not None else ET.Element(W + "rPr")
             _tr = _plain(_run_props(template_row))
             txt_props = _tr if _tr is not None else ET.Element(W + "rPr")
-            _set_font_family(num_props, "仿宋")
+            _set_font_family(num_props, "Source Han Sans SC")
             _set_font_size(num_props, "21")
-            _set_font_family(txt_props, "仿宋")
+            _set_font_family(txt_props, "Source Han Sans SC")
             _set_font_size(txt_props, "21")
             for row in rows[1:]:
                 table.remove(row)
@@ -1637,7 +1649,7 @@ def cn_standard_contract(values: dict[str, str], blank: str = "") -> FillResult:
     def _p_xml(
         text: str,
         *,
-        font: str = "仿宋",
+        font: str = "Source Han Sans SC",
         sz: int = 28,
         bold: bool = False,
         center: bool = False,
@@ -1655,7 +1667,7 @@ def cn_standard_contract(values: dict[str, str], blank: str = "") -> FillResult:
             if (indent and not center)
             else "<w:ind w:firstLine='0' w:firstLineChars='0'/>"
         )
-        rfonts = f"<w:rFonts w:ascii='Times New Roman' w:hAnsi='Times New Roman' w:eastAsia='{font}' w:cs='Times New Roman'/>"
+        rfonts = f"<w:rFonts w:ascii='{font}' w:hAnsi='{font}' w:eastAsia='{font}' w:cs='{font}'/>"
         safe = _esc(_clean_xml_str(text))
         return (
             f"<w:p><w:pPr>{kn_xml}<w:spacing w:before='{before}' w:after='{after}' w:line='{line}' w:lineRule='exact'/>"
@@ -1668,7 +1680,7 @@ def cn_standard_contract(values: dict[str, str], blank: str = "") -> FillResult:
         shd = f"<w:shd w:val='clear' w:color='auto' w:fill='{shade}'/>" if shade else ""
         cell_sz = 24 if borders else 21
         paras = "".join(
-            _p_xml(ln, font="仿宋", sz=cell_sz, bold=bold, center=False, indent=False, after=40, line=400)
+            _p_xml(ln, font="Source Han Sans SC", sz=cell_sz, bold=bold, center=False, indent=False, after=40, line=400)
             for ln in (lines or [""])
         )
         bdr = ""

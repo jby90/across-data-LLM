@@ -27,6 +27,7 @@ let observer: ResizeObserver | null = null
 function buildOption(): echarts.EChartsOption {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   return {
+    textStyle: { fontFamily: "'CyshuheSiYuan', 'Source Han Sans SC', 'Source Han Sans CN', sans-serif" },
     animation: !reducedMotion,
     animationDuration: 240,
     animationDurationUpdate: 180,

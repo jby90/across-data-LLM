@@ -1,10 +1,32 @@
 {
-  "font": "Source Han Sans CN Medium",
-  "license": "Apache-2.0",
-  "source": "auto-data-cross-web/public/fonts/source-han-sans/source-han-sans-cn-medium.woff2",
-  "source_sha256": "9e171f4785c70764620bf3a927b83ea14997305b6382facc841b770f69e2686f",
-  "output_sha256": "fa660569365f4918de26fb47ee97b268eff321448f3a41b358b8dbdee7644b43",
-  "output_bytes": 8091284,
-  "operation": "WOFF2 decompression only; glyph outlines unchanged; preserve original font timestamps",
-  "copyright_and_embedded_license": "Copyright ?2014 Adobe Systems Incorporated  Licensed under the Apache License, Version 2.0 (the \"License\"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0.html  Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.  \nCopyright © 2014 Adobe Systems Incorporated\r\nLicensed under the Apache License, Version 2.0 (the \"License\"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0.html\r\nUnless required by applicable law or agreed to in writing, software distributed under the License is distributed on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License."
+  "font_pack": "甲方提供思源黑体字库包（Source Han Sans）",
+  "files": [
+    {
+      "file": "sourcehansans/SourceHanSansSC-Normal.otf",
+      "family": "Source Han Sans SC",
+      "style": "Normal (350)",
+      "license": "Apache-2.0",
+      "sha256": "36eb5329cfd4850e8b514b6a2184da169f319fc349b60f23462ab23a5b622d14",
+      "bytes": 17862884,
+      "modified": false
+    },
+    {
+      "file": "sourcehansans/SourceHanSansCN-Medium.ttf",
+      "family": "Source Han Sans CN",
+      "style": "Medium (500)",
+      "license": "Apache-2.0",
+      "sha256": "04d8680bd5c0f0b1b50b67a13bc34241a8fca987810408962660ed019bcace0e",
+      "bytes": 8137048,
+      "modified": false
+    },
+    {
+      "file": "sourcehansans/SourceHanSansCN-Bold.otf",
+      "family": "Source Han Sans CN",
+      "style": "Bold (700)",
+      "license": "OFL-1.1",
+      "sha256": "0972537ef0238ccf5b3b055caffc15b69e314ac676b0b9bac8e5649d76e2f03a",
+      "bytes": 9036076,
+      "modified": false
+    }
+  ]
 }

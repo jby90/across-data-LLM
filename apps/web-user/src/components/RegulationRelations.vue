@@ -184,6 +184,7 @@ function draw() {
   })
   chart.setOption(
     {
+      textStyle: { fontFamily: "'CyshuheSiYuan', 'Source Han Sans SC', 'Source Han Sans CN', sans-serif" },
       animation: !reducedMotion,
       tooltip: {
         renderMode: 'richText',

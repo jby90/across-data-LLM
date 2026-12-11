@@ -416,9 +416,10 @@ def _insert_note_below_table(body: ET.Element, tbl: ET.Element, label_prefix: st
     def _make_rpr(*, bold: bool) -> ET.Element:
         rpr = ET.Element(W + "rPr")
         rf = ET.SubElement(rpr, W + "rFonts")
-        rf.set(W + "ascii", "Calibri")
-        rf.set(W + "hAnsi", "Calibri")
-        rf.set(W + "cs", "Calibri")
+        rf.set(W + "ascii", "Source Han Sans SC")
+        rf.set(W + "hAnsi", "Source Han Sans SC")
+        rf.set(W + "eastAsia", "Source Han Sans SC")
+        rf.set(W + "cs", "Source Han Sans SC")
         if bold:
             ET.SubElement(rpr, W + "b")
             ET.SubElement(rpr, W + "bCs")

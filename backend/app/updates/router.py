@@ -1126,8 +1126,8 @@ async def export_updates_sla_report(_: AdminDep, session: SessionDep) -> Respons
     thin = Side(style="thin", color="000000")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
     head_fill = PatternFill("solid", fgColor="FFFFFF")
-    head_font = Font(name="Microsoft YaHei", size=11, bold=True, color="000000")
-    body_font = Font(name="Microsoft YaHei", size=10, color="000000")
+    head_font = Font(name="Source Han Sans SC", size=11, bold=True, color="000000")
+    body_font = Font(name="Source Han Sans SC", size=10, color="000000")
 
     for col_i, h in enumerate(["指标维度", "核心考核口径", "当前统计值", "达标率 / 状态"], 1):
         write_safe_xlsx_cell(ws, 1, col_i, h)

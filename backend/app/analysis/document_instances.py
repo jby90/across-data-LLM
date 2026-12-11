@@ -244,7 +244,7 @@ def build_xlsx(
     horiz = "right" if rtl else "left"
     wrap = Alignment(horizontal=horiz, wrap_text=True, vertical="top", readingOrder=2 if rtl else 0)
     head_align = Alignment(horizontal=horiz, wrap_text=True, vertical="center", readingOrder=2 if rtl else 0)
-    font_family = "Arial" if (foreign or rtl) else "Microsoft YaHei"
+    font_family = "Source Han Sans SC"
     title_font = Font(name=font_family, bold=True, size=14, color="000000")
     h1_font = Font(name=font_family, bold=True, size=12, color="000000")
     h2_font = Font(name=font_family, bold=True, size=11, color="000000")

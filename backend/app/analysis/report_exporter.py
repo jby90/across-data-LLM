@@ -254,7 +254,7 @@ PARTIAL_NOTICE = (
 )
 
 
-FONTS = "<w:rFonts w:ascii='Calibri' w:hAnsi='Calibri' w:eastAsia='Microsoft YaHei' w:cs='Arial'/>"
+FONTS = "<w:rFonts w:ascii='Source Han Sans SC' w:hAnsi='Source Han Sans SC' w:eastAsia='Source Han Sans SC' w:cs='Source Han Sans SC'/>"
 PAGE_TEXT_WIDTH = 9026  # A4 去掉左右各 2.54cm 页边距后的可用宽度（twip）
 
 

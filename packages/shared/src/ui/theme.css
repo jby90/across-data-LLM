@@ -1,6 +1,6 @@
-/* Self-hosted OFL web font subsets; imported by each frontend. No font CDN. */
+/* Self-hosted Source Han Sans (思源黑体) WOFF2 slices + Arabic fallback. No font CDN. */
 :root {
-  --cy-font: 'Inter', 'Noto Sans SC', 'Noto Naskh Arabic', sans-serif;
+  --cy-font: 'CyshuheSiYuan', 'Source Han Sans SC', 'Source Han Sans CN', '思源黑体', '思源黑体 CN', 'Noto Naskh Arabic', sans-serif;
   --cy-ink: #20323f;
   --cy-muted: #64748b;
   --cy-blue: #315fe8;

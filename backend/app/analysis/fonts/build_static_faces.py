@@ -1,6 +1,7 @@
-"""Instantiate static Regular (400) and Bold (700) TTF faces from bundled OFL-1.1
-variable fonts during Docker build so headless LibreOffice renders Regular/Bold
-multi-script weights without modifying SHA-256-verified files in app/analysis/fonts/."""
+"""Install unmodified client Source Han Sans fonts + instantiate static Regular (400)
+and Bold (700) TTF faces for extended non-CJK script fallbacks during Docker build so
+headless LibreOffice renders Source Han Sans (Normal/Medium/Bold) and all multi-script
+languages without modifying SHA-256-verified files in app/analysis/fonts/."""
 
 from __future__ import annotations
 
@@ -11,8 +12,8 @@ import sys
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
+# Extended non-CJK script fallbacks (Arabic, Korean, Thai, Bengali, Hebrew)
 FAMILIES = (
-    ("notosanssc", "NotoSansSC[wght].ttf", "Noto Sans SC", "NotoSansSC"),
     ("notosanskr", "NotoSansKR[wght].ttf", "Noto Sans KR", "NotoSansKR"),
     ("notosansthai", "NotoSansThai[wdth,wght].ttf", "Noto Sans Thai", "NotoSansThai"),
     ("notosansbengali", "NotoSansBengali[wdth,wght].ttf", "Noto Sans Bengali", "NotoSansBengali"),
@@ -57,7 +58,22 @@ def _instantiate_one(
 
 def build_static_faces(src_dir: pathlib.Path, out_dir: pathlib.Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
-    root = src_dir.parent if src_dir.name == "notosanssc" else src_dir
+    root = src_dir.parent if src_dir.name in ("notosanssc", "sourcehansans") else src_dir
+
+    # Copy unmodified client Source Han Sans fonts & licenses into /usr/local/share/fonts/cyshuhe
+    shs = root / "sourcehansans"
+    if shs.exists():
+        for fn in (
+            "SourceHanSansSC-Normal.otf",
+            "SourceHanSansCN-Medium.ttf",
+            "SourceHanSansCN-Bold.otf",
+            "LICENSE-APACHE-2.0.txt",
+            "OFL.txt",
+        ):
+            src_f = shs / fn
+            if src_f.exists():
+                shutil.copy2(src_f, out_dir / fn)
+
     for subdir, fn, fam_name, ps_stem in FAMILIES:
         ttf = root / subdir / fn
         ofl = root / subdir / "OFL.txt"
@@ -72,7 +88,7 @@ if __name__ == "__main__":
     s_dir = pathlib.Path(sys.argv[1])
     o_dir = pathlib.Path(sys.argv[2])
     build_static_faces(s_dir, o_dir)
-    if s_dir.name in ("notosanssc", "fonts"):
+    if s_dir.name in ("notosanssc", "sourcehansans", "fonts"):
         shutil.rmtree(s_dir.parent, ignore_errors=True)
     else:
         shutil.rmtree(s_dir, ignore_errors=True)

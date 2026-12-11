@@ -1,90 +1,79 @@
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
 <fontconfig>
-  <!-- Registered OFL-1.1 / permissive open-source fonts for WeasyPrint & LibreOffice PDF export. -->
+  <!-- Client-provided Source Han Sans (思源黑体) primary fonts + multi-script open-source fallbacks. -->
   <dir>/usr/local/share/fonts/cyshuhe</dir>
-  <dir prefix="relative">inter</dir>
-  <dir prefix="relative">notosanssc</dir>
+  <dir prefix="relative">sourcehansans</dir>
   <dir prefix="relative">notosanskr</dir>
   <dir prefix="relative">notosansthai</dir>
   <dir prefix="relative">notosansbengali</dir>
   <dir prefix="relative">notosanshebrew</dir>
   <dir prefix="relative">notonaskharabic</dir>
   <dir>/usr/share/fonts</dir>
+
+  <!-- Unify common CJK & Latin office font names onto Source Han Sans SC (Normal / Medium / Bold). -->
   <alias>
-    <family>Microsoft YaHei</family>
+    <family>Source Han Sans SC</family>
     <prefer>
-      <family>Noto Sans SC</family>
+      <family>Source Han Sans SC Normal</family>
+      <family>Source Han Sans CN</family>
       <family>Noto Sans KR</family>
       <family>Noto Sans Thai</family>
       <family>Noto Sans Bengali</family>
       <family>Noto Sans Hebrew</family>
       <family>Noto Naskh Arabic</family>
+      <family>DejaVu Sans</family>
     </prefer>
   </alias>
   <alias>
-    <family>Times New Roman</family>
-    <prefer><family>Liberation Serif</family></prefer>
+    <family>Source Han Sans CN</family>
+    <prefer>
+      <family>Source Han Sans SC</family>
+      <family>Source Han Sans CN Medium</family>
+      <family>Source Han Sans CN Bold</family>
+      <family>Noto Sans KR</family>
+      <family>Noto Sans Thai</family>
+      <family>Noto Sans Bengali</family>
+      <family>Noto Sans Hebrew</family>
+      <family>Noto Naskh Arabic</family>
+      <family>DejaVu Sans</family>
+    </prefer>
   </alias>
-  <alias>
-    <family>Arial</family>
-    <prefer><family>Liberation Sans</family></prefer>
-  </alias>
-  <alias>
-    <family>Calibri</family>
-    <prefer><family>Liberation Sans</family></prefer>
-  </alias>
-  <alias>
-    <family>Segoe UI Symbol</family>
-    <prefer><family>DejaVu Sans</family></prefer>
-  </alias>
-  <alias>
-    <family>Wingdings</family>
-    <prefer><family>DejaVu Sans</family></prefer>
-  </alias>
-  <alias>
-    <family>Wingdings 2</family>
-    <prefer><family>DejaVu Sans</family></prefer>
-  </alias>
-  <alias>
-    <family>Symbol</family>
-    <prefer><family>DejaVu Sans</family></prefer>
-  </alias>
-  <alias>
-    <family>仿宋_GB2312</family>
-    <prefer><family>Noto Sans SC</family></prefer>
-  </alias>
-  <alias>
-    <family>仿宋</family>
-    <prefer><family>Noto Sans SC</family></prefer>
-  </alias>
-  <alias>
-    <family>宋体</family>
-    <prefer><family>Noto Sans SC</family></prefer>
-  </alias>
-  <alias>
-    <family>SimSun</family>
-    <prefer><family>Noto Sans SC</family></prefer>
-  </alias>
-  <alias>
-    <family>楷体_GB2312</family>
-    <prefer><family>Noto Sans SC</family></prefer>
-  </alias>
-  <alias>
-    <family>楷体</family>
-    <prefer><family>Noto Sans SC</family></prefer>
-  </alias>
-  <alias>
-    <family>方正小标宋简体</family>
-    <prefer><family>Noto Sans SC</family></prefer>
-  </alias>
-  <alias>
-    <family>黑体</family>
-    <prefer><family>Noto Sans SC</family></prefer>
-  </alias>
-  <alias>
-    <family>SimHei</family>
-    <prefer><family>Noto Sans SC</family></prefer>
-  </alias>
+  <alias><family>思源黑体</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>思源黑体 CN</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>Microsoft YaHei</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>微软雅黑</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>Times New Roman</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>Arial</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>Calibri</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>仿宋_GB2312</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>仿宋</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>宋体</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>SimSun</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>楷体_GB2312</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>楷体</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>方正小标宋简体</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>黑体</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+  <alias><family>SimHei</family><prefer><family>Source Han Sans SC</family></prefer></alias>
+
+  <!-- Pair Source Han Sans Bold (700) & Medium (500) cleanly with Source Han Sans SC Normal (350) -->
+  <match target="pattern">
+    <test name="family" qual="any"><string>Source Han Sans SC</string></test>
+    <test name="weight" compare="more_eq"><int>180</int></test>
+    <edit name="family" mode="prepend" binding="strong"><string>Source Han Sans CN Bold</string></edit>
+  </match>
+  <match target="pattern">
+    <test name="family" qual="any"><string>Source Han Sans SC</string></test>
+    <test name="weight" compare="more_eq"><int>100</int></test>
+    <test name="weight" compare="less"><int>180</int></test>
+    <edit name="family" mode="prepend" binding="strong"><string>Source Han Sans CN Medium</string></edit>
+  </match>
+
+  <!-- Preserve standard Unicode checkbox/symbol glyph coverage (U+2610/U+2611/U+2713/U+2022) -->
+  <alias><family>Segoe UI Symbol</family><prefer><family>DejaVu Sans</family></prefer></alias>
+  <alias><family>Wingdings</family><prefer><family>DejaVu Sans</family></prefer></alias>
+  <alias><family>Wingdings 2</family><prefer><family>DejaVu Sans</family></prefer></alias>
+  <alias><family>Symbol</family><prefer><family>DejaVu Sans</family></prefer></alias>
+
   <cachedir prefix="xdg">fontconfig</cachedir>
 </fontconfig>

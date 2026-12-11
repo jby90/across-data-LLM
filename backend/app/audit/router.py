@@ -178,7 +178,7 @@ async def export_xlsx(
     ws.title = "审计记录"
     head = ["时间", "人员", "邮箱", "角色", "来源地址", "类型", "动作", "说明", "结果", "修改前", "修改后", "记录校验码"]
     for j, h in enumerate(head, 1):
-        write_safe_xlsx_cell(ws, 1, j, h).font = Font(bold=True)
+        write_safe_xlsx_cell(ws, 1, j, h).font = Font(name="Source Han Sans SC", bold=True)
 
     for i, r in enumerate(rows, 2):
         act = display_action(r.category, r.action, r.method, r.path)

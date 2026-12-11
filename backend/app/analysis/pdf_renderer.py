@@ -30,7 +30,7 @@ def verified_fonts():
             raise ValueError("字体路径越界")
         if hashlib.sha256(path.read_bytes()).hexdigest() != item["sha256"]:
             raise ValueError("随包字体校验失败")
-        if path.suffix == ".ttf":
+        if path.suffix.lower() in (".ttf", ".otf"):
             fonts[item["family"]] = path.as_uri()
     return fonts
 
@@ -382,19 +382,24 @@ def report_html(
     body_html = "".join(body_parts)
     html_lang = ("he" if re.search(r"[\u0590-\u05ff]", body_html) else "ar") if rtl else "zh-CN"
     active_fonts = _active_fonts_for_html(fonts, body_html)
-    css_fonts = "\n".join(
-        f"@font-face{{font-family:'{name}';src:url('{uri}');font-weight:100 900}}"
-        for name, uri in active_fonts.items()
-    )
+    css_rules: list[str] = []
+    for name, uri in active_fonts.items():
+        if name == "notosanssc":
+            css_rules.append(f"@font-face{{font-family:'SourceHanSans';src:url('{uri}');font-weight:100 599}}")
+        elif name == "inter":
+            css_rules.append(f"@font-face{{font-family:'SourceHanSans';src:url('{uri}');font-weight:600 900}}")
+        else:
+            css_rules.append(f"@font-face{{font-family:'{name}';src:url('{uri}');font-weight:100 900}}")
+    css_fonts = "\n".join(css_rules)
     ext_stack = ",".join(k for k in active_fonts if k not in _CORE_FONT_FAMILIES)
-    font_stack = f"inter,notosanssc,{ext_stack + ',' if ext_stack else ''}notonaskharabic,sans-serif"
+    font_stack = f"SourceHanSans,{ext_stack + ',' if ext_stack else ''}notonaskharabic,sans-serif"
     head_parts = [
         f"<!doctype html><html lang='{html_lang}'><meta charset='utf-8'><style>",
         css_fonts,
         f"""
         @page {{size:A4; margin:28mm 18mm 22mm;
           {top_slot} {{content:element(reportHeader)}}
-          @bottom-center {{content:counter(page) ' / ' counter(pages);font-size:10pt;color:#000000}}}}
+          @bottom-center {{content:counter(page) ' / ' counter(pages);font-family:{font_stack};font-size:10pt;color:#000000}}}}
         body{{font-family:{font_stack};
           font-size:10.5pt;color:#000000;line-height:1.5;hyphens:none}}
         body.rtl-doc{{direction:rtl;text-align:right}}
