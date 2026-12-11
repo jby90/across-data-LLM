@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -99,8 +100,15 @@ _LABEL = {"obligation": "义务", "prohibition": "禁止", "permission": "许可
 _GARBLED = re.compile(r"(?:^|\s)[ً-ٟ]")  # 前面是空白的孤立变音符号：文本层抽取损坏的痕迹
 
 
+_SCRIPT_DIGITS = str.maketrans(
+    "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹০১২৩৪৫৬৭৮৯๐๑๒๓๔๕๖๗৮๙",
+    "0123456789012345678901234567890123456789",
+)
+
+
 def _squash(text: str) -> str:
-    return re.sub(r"\s+", "", text or "").casefold()
+    norm = unicodedata.normalize("NFKC", text or "").translate(_SCRIPT_DIGITS)
+    return re.sub(r"\s+", "", norm).casefold()
 
 
 def _letters(text: str) -> int:

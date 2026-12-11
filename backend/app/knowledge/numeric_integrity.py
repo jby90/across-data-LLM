@@ -469,5 +469,7 @@ def is_numeric_only(text: str) -> bool:
     rest = _STANDALONE_CURRENCY.sub(" ", _CONTACT.sub(" ", cleaned_stubs))
     if not any(ch.isalnum() for ch in rest):
         return False  # 只有符号/标点：不是“数字片段”，保持原判断
-    words = re.findall(r"[^\W\d_]+", rest)
+    # 剥离组合音标符(Mn/Mc)后再分词，避免孟加拉语/印地语/泰语等实词被元音符号切碎成单字母碎片
+    collapsed = "".join(ch for ch in rest if unicodedata.category(ch) not in ("Mn", "Mc"))
+    words = re.findall(r"[^\W\d_]+", collapsed)
     return not any(len(w) >= _MIN_WORD_LETTERS for w in words)

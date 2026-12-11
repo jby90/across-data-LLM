@@ -49,6 +49,7 @@ class ClauseSample:
     clause_number: str | None
     text: str
     translated: bool  # 已有合格译文
+    section_path: str | None = None
 
 
 @dataclass
@@ -164,10 +165,19 @@ def assess(
         bad = sum(1 for c in clauses if (r := _readable_ratio([c.text], language)) is not None and r < MIN_READABLE)
         problems.append(f"有 {bad} 段文字可能识别错了")
 
-    numbers = [n for c in clauses for n in article_numbers_covered(c.clause_number)]
+    _in_annex = re.compile(
+        r"^(?:(?:THE\s+)?(?:(?:FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH)\s+)?SCHEDULE|ANNEX|APPENDIX|JADUAL)\b",
+        re.IGNORECASE,
+    )
+    body_clauses = [c for c in clauses if not (c.section_path and _in_annex.match(c.section_path.strip()))]
+    body_numbers = [n for c in body_clauses for n in article_numbers_covered(c.clause_number)]
+    all_numbers = [n for c in clauses for n in article_numbers_covered(c.clause_number)]
+    use_body = len(body_clauses) < len(clauses) and len(body_numbers) >= 5
+    numbers = body_numbers if use_body else all_numbers
+    num_scope = body_clauses if use_body else clauses
     decimal_clauses = sum(
         1
-        for c in clauses
+        for c in num_scope
         if c.clause_number and re.match(r"^\d+\.\d+", c.clause_number.strip())
     )
     continuity = None
@@ -304,14 +314,15 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
                 Clause.original_text,
                 Clause.ordinal,
                 Clause.page_start,
+                Clause.section_path,
             )
             .where(Clause.version_id.in_(ver_ids))
             .order_by(Clause.version_id, Clause.ordinal)
         )
     ).all()
     by_ver: dict = {}
-    for cid, vid, n, t, o, pg in all_clause_rows:
-        by_ver.setdefault(vid, []).append((n, t, o, pg, cid in qualified_ids))
+    for cid, vid, n, t, o, pg, sp in all_clause_rows:
+        by_ver.setdefault(vid, []).append((n, t, o, pg, cid in qualified_ids, sp))
     del all_clause_rows, qualified_ids
 
     def _compute_cards_sync() -> list[dict]:
@@ -331,7 +342,7 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
         ) in doc_snapshots:
             rows = by_ver.get(ver_id, [])
             inside = scoped(intake_sc, ver_id)
-            flags = None if inside is None else [o in inside for _, _, o, _, _ in rows]
+            flags = None if inside is None else [o in inside for _, _, o, _, _, _ in rows]
             def _is_exempt(ver_u, ord_i: int, txt_s: str) -> bool:
                 k = (ver_u, ord_i, hash(txt_s))
                 hit_ex = _EXEMPT_FRAG_CACHE.get(k)
@@ -349,8 +360,8 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
 
             card = assess(
                 [
-                    ClauseSample(n, t, bool(c) or _is_exempt(ver_id, o, t))
-                    for n, t, o, _, c in rows
+                    ClauseSample(n, t, bool(c) or _is_exempt(ver_id, o, t), sp)
+                    for n, t, o, _, c, sp in rows
                 ],
                 lang_val,
                 needs_translation=not lang_val.lower().startswith("zh"),
@@ -358,12 +369,12 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
                 in_scope=flags,
             )
             if flags is not None:
-                done = sum(1 for (_, _, _, _, c), keep in zip(rows, flags, strict=True) if keep and c)
+                done = sum(1 for (_, _, _, _, c, _), keep in zip(rows, flags, strict=True) if keep and c)
                 card.scope_note += f"，已有中文 {done} 条"
             bad_pages = (
                 [
                     pg
-                    for _, t, _, pg, _ in rows
+                    for _, t, _, pg, _, _ in rows
                     if pg and (r := _readable_ratio([t], lang_val)) is not None and r < MIN_READABLE
                 ]
                 if card.readable is not None and card.readable < MIN_READABLE

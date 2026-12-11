@@ -29,11 +29,12 @@ _NAV_TOKENS = re.compile(
     r"\b0?\d-\d{2}-\d{4}\s+(?:Copyright\s+Belgisch\s+Staatsblad|比利时国家公报版权所有)|"
     r"议会服务秘书处\s*(?:最近一次修订载于《联邦官方公报》\s*\d{2}-\d{2}-\d{4}\s*)?(?:\d{1,4}\s+de\s+\d{1,4})?|"
     r"(?:最近一次修订|新条例)载于《联邦官方公报》\s*\d{2}-\d{2}-\d{4}(?:\s*\d{1,4}\s+de\s+\d{1,4})?|"
+    r"\(\s*GU\s+n\.\s*\d+\s+del\s+\d{1,2}-\d{1,2}-\d{4}(?:\s*-\s*Suppl\.\s*Ordinario\s*n\.\s*\d+)?\s*\)|"
     r"(?:在\s*LiDO\s*中显示关系|创建永久链接|显示(?:立法|法规)?技术信息[….\s]*|打印该(?:规章|法规)(?:组成)?部分|保存该(?:规章|法规)(?:组成)?部分)\s*|"
     r"R\d+\s+\d{1,2}/\d{1,2}/\d{2,4}\s+《[^》\n]{2,40}》\s*\d{4}\s+生效[^。\n]{0,45}第\s*\d+\s*页\s+经首都领地议会法律顾问授权(?:[^\n。]{0,40}www\.legislation\.act\.gov\.au\s*查阅)?\s*|"
     r"Authorised\s+by\s+the\s+ACT\s+Parliamentary\s+Counsel[^\n]*|"
     r"(?:^|\s)(?:Go\s+){4,}Go\b|"
-    r"【\s*字体[:：]?\s*大\s*中\s*小\s*】|【\s*打印\s*】|【\s*关闭\s*】",
+    r"【\s*字体[:：]?\s*大\s*中\s*小\s*】|【\s*打印\s*】|【\s*关闭\s*】|법령보기\s*화면",
     re.IGNORECASE,
 )
 _NAV_LINE = re.compile(
@@ -88,9 +89,9 @@ _STATUTORY_CLAUSE_LINE_RE = re.compile(
 )
 _ADDRESS = re.compile(r"大道|大街|大楼|街\s*\d|路\s*\d|\d+\s*号楼|层\b|第\s*\d+\s*层|邮编|B\.?P\.?\s*\d|Avenue|Angle|Rue|Immeuble|Hay\s|Bd\.?|boulevard", re.IGNORECASE)
 
-_FR_ORD = r"(?:[\dIVXLC]+[a-z]?|1er|1[eè]re|Ier|IIe|premier|premi[eè]re|deuxi[eè]me|troisi[eè]me|quatri[eè]me|cinqui[eè]me|sixi[eè]me|septi[eè]me|huiti[eè]me|neuvi[eè]me|dixi[eè]me|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|pr[ée]liminaire|unique|primero|primera|segundo|segunda|tercero|tercera|cuarto|cuarta|quinto|quinta|primo|prima|secondo|seconda|terzo|terza|sexto|sexta|s[ée]ptimo|s[ée]ptima|octavo|octava|noveno|novena|d[ée]cimo|d[ée]cima|eerste|tweede|derde|vierde|birinci|ikinci|[üu][çc][üu]nc[üu]|pierwszy|drugi|trzeci)"
+_FR_ORD = r"(?:[\dIVXLC\u2160-\u217f]+[a-z]?|1er|1[eè]re|Ier|IIe|premier|premi[eè]re|deuxi[eè]me|troisi[eè]me|quatri[eè]me|cinqui[eè]me|sixi[eè]me|septi[eè]me|huiti[eè]me|neuvi[eè]me|dixi[eè]me|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|pr[ée]liminaire|unique|primero|primera|segundo|segunda|tercero|tercera|cuarto|cuarta|quinto|quinta|primo|prima|secondo|seconda|terzo|terza|sexto|sexta|s[ée]ptimo|s[ée]ptima|octavo|octava|noveno|novena|d[ée]cimo|d[ée]cima|eerste|tweede|derde|vierde|birinci|ikinci|[üu][çc][üu]nc[üu]|pierwszy|drugi|trzeci)"
 _HEADING = re.compile(
-    r"^[\s\u200e\u200f\ufeff]*[（(]?\s*(第\s*[一二三四五六七八九十百零\dIVXLC]+(?:\.\d+)?[a-zA-Z]?\s*(章|编|編|篇|部分|节|節|小节|分编|卷)|第\s*[一二三四五六七八九十]+\s*[：:]|序编(?:\s+\S.*)?$|"
+    r"^[\s\u200e\u200f\ufeff]*[（(]?\s*(第\s*[一二三四五六七八九十百零\dIVXLC\u2160-\u217f]+(?:\.\d+)?[a-zA-Z]?\s*(章|编|編|篇|部分|节|節|小节|分编|卷)|第\s*[一二三四五六七八九十]+\s*[：:]|序编(?:\s+\S.*)?$|"
     r"\d{1,2}\s*章(?:\s+[^。；！？\n]{1,40})?$|"
     r"제\s*\d+(?:조의\d+)?\s*(?:장|절|편|관)(?:\s+\S.*|\s*$)|"
     r"(chapitre|chapter|titre|title|part|partie|livre|kapitel|teil|abschnitt|unterabschnitt|paragraphe|paragraaf|sous-section|subdivision|division|"
@@ -341,11 +342,17 @@ _MARGIN_UNIT_GUARD = (
 )
 
 
+_EDITORIAL_FN_INLINE = re.compile(
+    r"(?<![A-Za-z0-9])F\d{1,4}(?=[A-Za-z“\"‘'(])|(?<=\bAct\s(?:18|19|20)\d{2})[ \t]+M\d{1,3}(?=[;.,)\s]|$)"
+)
+
+
 def clean_text(text: str | None) -> str:
     """Any clause text (original or translation)."""
     if not text:
         return text or ""
     text = re.sub(r"[\ufffe\uE000-\uF8FF]", "", text)
+    text = _EDITORIAL_FN_INLINE.sub("", text)
     text = re.sub(r"(?<=[:：])\s*¾", "—", text)
     text = re.sub(r"(?i)\bCNDP-F\d{3}[ \t]*\n[ \t]*\d{1,3}/\d{1,3}\b", "", text)
     text = _FORM_WATERMARK_INLINE.sub("", text)

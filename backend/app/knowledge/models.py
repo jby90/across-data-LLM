@@ -213,6 +213,13 @@ class ClauseTranslation(Base):
             "clause_id",
             postgresql_where=text("is_current = true"),
         ),
+        Index(
+            "ix_clause_translations_current_status",
+            "clause_id",
+            "quality_check_passed",
+            "review_status",
+            postgresql_where=text("is_current = true"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -303,6 +310,7 @@ class KgNode(Base):
             "review_status IN ('pending_review','approved','rejected','stale','superseded')",
             name="ck_kg_nodes_review_status",
         ),
+        Index("ix_kg_nodes_country_status", "country_code", "review_status"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -349,6 +357,7 @@ class KgEdge(Base):
             "review_status IN ('pending_review','approved','rejected','stale','superseded')",
             name="ck_kg_edges_review_status",
         ),
+        Index("ix_kg_edges_country_status", "country_code", "review_status"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

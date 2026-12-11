@@ -551,7 +551,7 @@ async def current_definitions(session, country_code, document_id=None, version_i
     )
     result, seen, parsed_spans = [], {}, {}
     for term, clause, version, _ in rows:
-        if is_stopword_term(term.source_term, term.target_zh):
+        if term.business_close == "not_term" or is_stopword_term(term.source_term, term.target_zh):
             continue
         historical_match = version_id is not None and version.id == version_id
         is_current = (

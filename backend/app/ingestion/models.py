@@ -42,6 +42,7 @@ class Document(Base):
             "relevance IN ('relevant','related','irrelevant','out_of_scope','needs_review')",
             name="ck_documents_relevance",
         ),
+        Index("ix_documents_country_relevance", "country_code", "relevance"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -109,6 +110,13 @@ class DocumentVersion(Base):
         CheckConstraint(
             "review_status IN ('pending_review','approved','rejected')",
             name="ck_versions_review_status",
+        ),
+        Index(
+            "ix_document_versions_doc_state_ver",
+            "document_id",
+            "state",
+            text("version_no DESC"),
+            text("parse_revision DESC"),
         ),
     )
 

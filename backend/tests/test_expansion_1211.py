@@ -1,0 +1,346 @@
+"""Regression tests for 2026-12-11 multi-country ingestion, parsing, and official-source upgrades."""
+
+from __future__ import annotations
+
+import asyncio
+
+import httpx
+import pytest
+
+from app.ingestion.clauses import split_clauses
+from app.ingestion.fetcher import PoliteFetcher
+from app.ingestion.parsing import parse_html
+from app.ingestion.source_lock import SourceNotOfficial, require_official
+
+
+def test_parse_html_unwraps_inline_heading_and_merges_subsection_markers() -> None:
+    html = b"""
+    <html><body>
+      <h2><span class="num">1</span> <span class="heading">Basic concepts</span></h2>
+      <p><span class="num">(1)</span> This Act sets out rules for automated vehicles.</p>
+      <p>(2)<br/>The Secretary of State may issue authorisations.</p>
+      <h2><span class="num">2</span> <span class="heading">Statement of safety principles</span></h2>
+      <p>(1) The Secretary of State must prepare a statement of safety principles.</p>
+      <h2><span class="num">3</span> <span class="heading">Power to authorise</span></h2>
+      <p>(1) An authorised automated vehicle must satisfy the self-driving test.</p>
+    </body></html>
+    """
+    pages = parse_html(html)
+    text = pages[0]
+    assert "1 Basic concepts" in text
+    assert "(1) This Act sets out rules" in text
+    assert "(2) The Secretary of State" in text
+
+    clauses, _meta = split_clauses(pages)
+    nums = [c.clause_number for c in clauses if c.clause_number]
+    assert nums == ["1", "2", "3"]
+
+
+def test_toc_pages_ignores_dot_leader_width_on_commonwealth_pdfs() -> None:
+    toc_page = "\n".join(
+        [
+            "Contents",
+            "1 Short title" + "." * 85 + "1",
+            "2 Commencement" + "." * 82 + "1",
+            "3 Objects of this Act" + "." * 78 + "4",
+            "4 Simplified outline of this Act" + "." * 68 + "4",
+            "5 Definitions" + "." * 84 + "5",
+            "6 Road vehicles" + "." * 82 + "8",
+            "7 Register of Approved Vehicles" + "." * 68 + "12",
+            "8 Providing road vehicle for the first time" + "." * 56 + "16",
+        ]
+    )
+    body_page = "\n".join(
+        [
+            "1 Short title",
+            "This Act is the Road Vehicle Standards Act 2018.",
+            "2 Commencement",
+            "(1) Each provision of this Act commences on the day specified.",
+            "3 Objects of this Act",
+            "The objects of this Act are to regulate road vehicles imported into Australia.",
+        ]
+    )
+    clauses, _meta = split_clauses([toc_page, body_page])
+    toc_blocks = [c for c in clauses if c.heading == "目录(自动识别)"]
+    numbered = [c.clause_number for c in clauses if c.clause_number]
+    assert len(toc_blocks) == 1
+    assert numbered == ["1", "2", "3"]
+
+
+def test_polite_fetcher_extra_headers_merges_accept_without_overriding_ua() -> None:
+    seen_headers: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        seen_headers.update({k.lower(): v for k, v in request.headers.items()})
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "application/xhtml+xml"},
+            content=b"<html><body>Article 1</body></html>",
+        )
+
+    async def _run() -> None:
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            fetcher = PoliteFetcher(
+                client,
+                user_agent="CheYanShuHeBot/1.0",
+                delay_seconds=0.0,
+                resolver=lambda _host: asyncio.sleep(0, result=["93.184.216.34"]),
+            )
+            res = await fetcher.get(
+                "https://publications.europa.eu/resource/celex/32023R2854",
+                extra_headers={
+                    "Accept": "application/xhtml+xml",
+                    "Accept-Language": "eng",
+                    "User-Agent": "ShouldNotOverride",
+                },
+            )
+            assert res.status == 200
+            assert seen_headers["accept"] == "application/xhtml+xml"
+            assert seen_headers["accept-language"] == "eng"
+            assert seen_headers["user-agent"] == "CheYanShuHeBot/1.0"
+
+    asyncio.run(_run())
+
+
+def test_source_lock_registers_new_official_regulators_and_rejects_unofficial() -> None:
+    for url in (
+        "https://api.sejm.gov.pl/eli/acts/DU/2023/919/text.pdf",
+        "https://elaw.klri.re.kr/eng_mobile/viewer.do?hseq=57571",
+        "https://cdn.nca.gov.sa/ar/ecc-en.pdf",
+        "https://mobilit.belgium.be/fr/file/12740/download",
+        "https://www.bipt.be/sectors/publication/nis-2-registration",
+        "http://www.kremlin.ru/acts/bank/42128",
+        "https://eec.eaeunion.org/comission/department/deptexreg/",
+        "https://www.mot.gov.qa/en",
+    ):
+        basis = require_official(url)
+        assert "官方站点" in basis
+
+    with pytest.raises(SourceNotOfficial):
+        require_official("https://random-blog.example.com/fake-law.pdf")
+
+
+def test_choose_numeric_skips_dot_leader_toc_lines_on_mixed_pages() -> None:
+    mixed_toc = "\n".join(
+        [
+            "Recommandation sur les véhicules connectés",
+            "2.1 À qui s'adresse cette recommandation ? " + "." * 55 + " 7",
+            "2.2 Qu'est-ce qu'une donnée de localisation ? " + "." * 50 + " 12",
+            "3.1 Respecter la réglementation applicable " + "." * 52 + " 18",
+        ]
+    )
+    body = "\n".join(
+        [
+            "2.1 À qui s'adresse cette recommandation ?",
+            "La présente recommandation s'adresse aux constructeurs automobiles.",
+            "2.2 Qu'est-ce qu'une donnée de localisation ?",
+            "Une donnée de localisation permet de déterminer la position géographique.",
+            "3.1 Respecter la réglementation applicable",
+            "Les responsables de traitement doivent respecter le RGPD.",
+        ]
+    )
+    clauses, _meta = split_clauses([mixed_toc, body])
+    numbered = [c for c in clauses if c.clause_number]
+    assert [c.clause_number for c in numbered] == ["2.1", "2.2", "3.1"]
+    assert all("...." not in c.text for c in numbered)
+
+
+def test_is_numeric_only_preserves_bengali_and_indic_words_with_combining_marks() -> None:
+    from app.knowledge.numeric_integrity import is_numeric_only
+
+    assert is_numeric_only("(২৩) “নির্ধারিত” অর্থ বিধি বা প্রবিধান দ্বারা নির্ধারিত;") is False
+    assert is_numeric_only("সংজ্ঞা") is False
+    assert is_numeric_only("m Il I Il 1") is True
+    assert is_numeric_only("123.45 / 678") is True
+
+
+def test_parse_json_object_accepts_pdf_control_chars_in_verbatim_quotes() -> None:
+    from app.knowledge.extractor import _parse_json_object
+
+    raw = '```json\n{"entities": [], "relations": [{"evidence_quote": "provide the Com\x02missioner with access"}]}\n```'
+    parsed = _parse_json_object(raw)
+    assert parsed["relations"][0]["evidence_quote"] == "provide the Com\x02missioner with access"
+
+
+def test_translation_judge_squash_matches_script_and_fullwidth_digits() -> None:
+    from app.knowledge.translation_judge import build_verdict
+
+    orig = "(২) সরকার, প্রয়োজনে ট্রাস্টি বোর্ডের সদস্য হিসাবে কো-অপ্ট করিতে পারিবে।"
+    tr = "（২）政府可在必要时增选受托委员会成员。"
+    data = {
+        "pairs": [
+            {
+                "src": orig,
+                "src_type": "permission",
+                "tgt": "（２）政府可在必要时增选受托委员会成员。",
+                "tgt_type": "permission",
+            }
+        ]
+    }
+    verdict = build_verdict(data, orig, tr)
+    assert verdict.errors == ()
+    assert verdict.pairs == 1
+
+
+def test_parse_html_uk_si_trailing_num_span_and_schedule_continuity() -> None:
+    from app.ingestion.quality_card import ClauseSample, assess
+
+    html = b"""
+    <html><body>
+      <h2><span class="heading">Citation and commencement</span><span class="num">1.</span></h2>
+      <p>These Regulations may be cited as the Example Regulations 2020.</p>
+      <h2><span class="heading">Interpretation</span><span class="num">2.</span></h2>
+      <p>In these Regulations terms have the following meanings.</p>
+      <h2><span class="heading">Approval authority</span><span class="num">3.</span></h2>
+      <p>The Secretary of State is appointed as the approval authority.</p>
+      <h2><span class="heading">Enforcement</span><span class="num">4.</span></h2>
+      <p>The authority must enforce these Regulations.</p>
+      <h2><span class="heading">Offences</span><span class="num">5.</span></h2>
+      <p>Contravention is an offence under these Regulations.</p>
+      <h2>SCHEDULE 1 Technical Requirements</h2>
+      <p>69 Electrical Safety</p>
+      <p>The technical provisions of UNECE Regulation 100 apply.</p>
+    </body></html>
+    """
+    pages = parse_html(html)
+    clauses, _meta = split_clauses(pages)
+    body_nums = [
+        c.clause_number
+        for c in clauses
+        if c.clause_number and not (c.section_path or "").startswith("SCHEDULE")
+    ]
+    assert body_nums == ["1", "2", "3", "4", "5"]
+    card = assess(
+        [ClauseSample(c.clause_number, c.text, True, c.section_path) for c in clauses],
+        "en",
+        needs_translation=True,
+    )
+    assert card.passed is True
+    assert card.number_continuity == 1.0
+
+
+def test_clauses_ignores_bare_running_section_headers_and_handles_wrapped_headings() -> None:
+    pages = [
+        "\n".join(
+            [
+                "Section 1",
+                "1 Short title",
+                "This Act is the Example Cyber Act 2024.",
+                "Section 2",
+                "2 Internal review of decision to give compliance or recall",
+                "notice",
+                "(1) An entity may apply in writing for internal review.",
+                "Section 3",
+                "3 Meaning of \u201cconnectable product\u201d under section 1",
+                "(1) A product is connectable if it connects to the internet.",
+                "Section 4",
+                "4 Power to obtain information etc.",
+                "(1) The Secretary may require information by notice.",
+                "Section 5",
+                "5 Concurrent operation of State laws",
+                "This Act does not limit State laws.",
+            ]
+        )
+    ]
+    clauses, strat = split_clauses(pages)
+    assert strat == "numbered"
+    assert [c.clause_number for c in clauses if c.clause_number] == ["1", "2", "3", "4", "5"]
+
+
+def test_protect_explicit_dates_handles_abbreviated_months_with_periods() -> None:
+    from app.knowledge.translator import _protect_explicit_dates, restore_markers
+
+    src = "Amended on Aug. 11, 2015; Dec. 29, 2009; and 31 Mar. 2005."
+    masked, mapping = _protect_explicit_dates(src)
+    assert len(mapping) == 3
+    restored = restore_markers(masked, mapping)
+    assert "2015年8月11日" in restored
+    assert "2009年12月29日" in restored
+    assert "2005年3月31日" in restored
+
+
+def test_clean_text_strips_unicode_roman_trailing_chapter_symmetrically() -> None:
+    from app.ingestion.noise import clean_text
+
+    src = "Article 4 (Treaties)\nInternational treaties prevail.\nCHAPTER \u2161 SECURING RADIO WAVE RESOURCES 법령보기 화면"
+    cleaned = clean_text(src)
+    assert "CHAPTER" not in cleaned
+    assert "법령보기" not in cleaned
+    assert "International treaties prevail." in cleaned
+    assert clean_text("Enforcement F121notices for F29each F1“EU” F31(a)") == "Enforcement notices for each “EU” (a)"
+    assert clean_text("section 64 of the Scotland Act 1998 M20.") == "section 64 of the Scotland Act 1998."
+    assert clean_text("vehicles of category M1 and N1") == "vehicles of category M1 and N1"
+
+
+def test_find_glossary_hits_skips_single_auto_term_inside_title_case_proper_noun() -> None:
+    from types import SimpleNamespace
+
+    from app.knowledge.translator import match_clause_glossary
+
+    term_sys = SimpleNamespace(
+        id="t1",
+        concept_code="term_system",
+        source_term="System",
+        target_zh="系统",
+        priority_level=1,
+        statutory_definition="A system",
+        source_reference="UN R156",
+        country_code="EU",
+        aliases=[],
+        preserve_original=True,
+    )
+    hits_compound, _ = match_clause_glossary(
+        "The Approval Authority granted the Software Update Management System certificate.",
+        [term_sys],
+    )
+    assert hits_compound == []
+    hits_standalone, _ = match_clause_glossary(
+        "The vehicle system shall record update logs.",
+        [term_sys],
+    )
+    assert len(hits_standalone) == 1
+
+
+def test_parse_html_strips_aside_and_hidden_d_none_menus() -> None:
+    html = b"""
+    <html><body>
+      <aside>Sidebar menu links</aside>
+      <ul><li class="agg-1 d-none">agg.23 agg.22 agg.21 orig.</li></ul>
+      <div hidden>Hidden modal</div>
+      <main><h2>Art. 1</h2><p>Operative statutory text stays intact.</p></main>
+    </body></html>
+    """
+    text = parse_html(html)[0]
+    assert "Sidebar menu" not in text
+    assert "agg.23" not in text
+    assert "Hidden modal" not in text
+    assert "Operative statutory text stays intact." in text
+
+
+def test_parse_html_keeps_main_body_when_schedule_also_has_numbered_headings() -> None:
+    html = b"""
+    <html><body>
+      <div class="statute">
+        <div class="body">
+          <h2><span class="heading">Citation</span><span class="num">1.</span></h2>
+          <p>These Regulations may be cited as the NIS Regulations 2018.</p>
+          <h2><span class="heading">Interpretation</span><span class="num">2.</span></h2>
+          <p>In these Regulations terms have the following meanings.</p>
+          <h2><span class="heading">Competent authority</span><span class="num">3.</span></h2>
+          <p>The authority must supervise essential operators.</p>
+        </div>
+        <div class="schedule">
+          <h4>1.</h4><p>Electricity subsector threshold.</p>
+          <h4>2.</h4><p>Oil subsector threshold.</p>
+          <h4>3.</h4><p>Gas subsector threshold.</p>
+        </div>
+      </div>
+    </body></html>
+    """
+    pages = parse_html(html)
+    assert "NIS Regulations 2018" in pages[0]
+    assert "Competent authority" in pages[0]
+    assert "Electricity subsector threshold." in pages[0]

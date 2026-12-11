@@ -1223,18 +1223,24 @@ def _strip_json_fence(raw: str) -> str:
 
 def _parse_json_object(raw: str) -> dict[str, Any]:
     cleaned = _strip_json_fence(raw)
-    try:
-        obj = json.loads(cleaned)
-        if isinstance(obj, dict):
-            return obj
-    except json.JSONDecodeError:
-        pass
+    for strict in (True, False):
+        try:
+            obj = json.loads(cleaned, strict=strict)
+            if isinstance(obj, dict):
+                return obj
+        except json.JSONDecodeError:
+            pass
     start = cleaned.find("{")
     end = cleaned.rfind("}")
     if start >= 0 and end > start:
-        obj = json.loads(cleaned[start : end + 1])
-        if isinstance(obj, dict):
-            return obj
+        sub = cleaned[start : end + 1]
+        for strict in (True, False):
+            try:
+                obj = json.loads(sub, strict=strict)
+                if isinstance(obj, dict):
+                    return obj
+            except json.JSONDecodeError:
+                pass
     raise ValueError("Unable to parse JSON object from LLM response")
 
 
@@ -1368,7 +1374,7 @@ async def _call_llm_extract_clause(
         if settings.llm_kg_extraction_thinking == "enabled":
             payload["reasoning_effort"] = "low"
 
-    for attempt in range(2):
+    for attempt in range(4):
         try:
             request_started()
             resp = await post_model(payload, timeout=60.0, purpose="clause_extraction")
@@ -1389,12 +1395,28 @@ async def _call_llm_extract_clause(
             # Re-request the complete object, never truncate names or silently discard
             # invalid entities/relations. Report only schema locations, not credentials.
             details = exc.errors(include_input=False, include_url=False)
+            extra_hint = ""
+            long_locs = [
+                ".".join(str(p) for p in err.get("loc", ()))
+                for err in details
+                if err.get("type") == "string_too_long"
+            ]
+            if long_locs:
+                extra_hint = (
+                    f"【严重超长错误】字段 {', '.join(long_locs)} 超过 255 字符上限！"
+                    "你把整句法条抄进了实体名称字段。请务必把上述超长的 name_orig / name_zh / "
+                    "source / target 改写为 60 字符以内的简短名词短语（仅 3~8 个词，如 'eCall automatic "
+                    "triggering demonstration'，严禁抄录完整句子；详细描述放 definition），"
+                    "同时保持 relations[].evidence_quote 原文逐字子串不变。"
+                )
             payload["messages"].append({"role": "assistant", "content": raw})
             payload["messages"].append(
                 {
                     "role": "user",
                     "content": "上一次JSON未通过原有Schema校验。请完整重新抽取，"
-                    "保持原文证据和含义不变，不要省略任何必要字段。校验错误："
+                    "保持原文证据和含义不变，不要省略任何必要字段。"
+                    + extra_hint
+                    + "校验错误："
                     + json.dumps(details, ensure_ascii=False),
                 }
             )

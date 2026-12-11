@@ -248,15 +248,78 @@ def parse_pdf(content: bytes, *, layout_events: list[dict] | None = None) -> lis
         raise ParseError(f"PDF 解析失败: {e}") from e
 
 
+_INLINE_TAGS = frozenset(
+    {
+        "span", "a", "em", "strong", "b", "i", "u", "small", "abbr",
+        "dfn", "cite", "mark", "sup", "sub", "bdi", "bdo", "font", "q",
+        "code", "var", "time", "ins", "del", "s",
+    }
+)
+
+
+def _unwrap_inline_tags(root) -> None:
+    """Collapse inline formatting tags inside HTML so a heading like
+    ``<h2><span class="num">1</span><span class="heading">Basic concepts</span></h2>``
+    stays on one line (``1 Basic concepts``) instead of breaking across multiple lines."""
+    from bs4 import NavigableString
+
+    for tag in list(root.find_all(_INLINE_TAGS)):
+        if tag.parent is None:
+            continue
+        prev = tag.previous_sibling
+        txt = tag.get_text()
+        if (
+            prev is not None
+            and txt
+            and not txt[0].isspace()
+            and txt[0] not in ".,;:!?)]}»”’"
+        ):
+            prev_txt = str(prev) if isinstance(prev, NavigableString) else prev.get_text()
+            if prev_txt and not prev_txt[-1].isspace() and prev_txt[-1] not in "([{«“‘/-—–":
+                # Keep drop-cap capital joined to lowercase continuation ("B" + "e it enacted")
+                is_drop_cap = (
+                    len(prev_txt.strip()) == 1
+                    and prev_txt.strip().isupper()
+                    and txt[0].islower()
+                )
+                if not is_drop_cap:
+                    tag.insert_before(" ")
+        tag.unwrap()
+    root.smooth()
+
+
 def parse_html(content: bytes) -> list[str]:
     soup = BeautifulSoup(content, "html.parser")
-    for tag in soup(["script", "style", "noscript", "nav", "footer", "header"]):
+    for tag in soup(["script", "style", "noscript", "nav", "footer", "header", "aside"]):
         tag.decompose()
+    for tag in list(soup.find_all(attrs={"hidden": True})):
+        if tag.parent is not None:
+            tag.decompose()
+    for tag in list(
+        soup.find_all(
+            class_=lambda c: bool(c)
+            and "d-none" in (c if isinstance(c, list) else str(c).split())
+        )
+    ):
+        if tag.parent is not None:
+            tag.decompose()
+    # UK Statutory Instruments place <span class="num">1.</span> after <span class="heading">
+    # inside <h2>; split onto separate lines so clauses.py attaches the heading to number "1.".
+    for h in soup.find_all(re.compile(r"^h[1-6]$")):
+        hd = h.find("span", class_="heading")
+        nm = h.find("span", class_="num")
+        if hd is not None and nm is not None and nm in hd.find_all_next("span"):
+            nm.insert_before("\n")
+    _unwrap_inline_tags(soup)
     # Reusable structural adapter: choose the narrowest container containing all
     # numbered legal headings. No site selectors, law names or expected articles.
     from app.ingestion.clauses import match_header
 
-    numbered = [h for h in soup.find_all(re.compile(r"^h[1-6]$")) if match_header(h.get_text())]
+    numbered = [
+        h
+        for h in soup.find_all(re.compile(r"^h[1-6]$"))
+        if any(match_header(ln) for ln in h.get_text("\n").splitlines())
+    ]
     root = soup
     if len(numbered) >= 3:
         candidates = [
@@ -267,7 +330,25 @@ def parse_html(content: bytes) -> list[str]:
         if candidates:
             root = min(candidates, key=lambda t: len(t.get_text()))
     lines = [" ".join(line.split()) for line in root.get_text("\n").splitlines()]
-    return ["\n".join(line for line in lines if line)]
+    nonblank = [line for line in lines if line]
+    # Join standalone subsection/paragraph markers like "(1)" or "(a)" emitted by structured HTML
+    # legislation (e.g. <h2 class="num">(1)</h2><p>...</p>) onto their body line.
+    _sub_only = re.compile(r"^\((?:\d{1,3}[A-Za-z]?|[a-z]{1,2}|[ivxlcdm]{1,5})\)$")
+    merged: list[str] = []
+    idx = 0
+    while idx < len(nonblank):
+        cur = nonblank[idx]
+        if (
+            _sub_only.match(cur)
+            and idx + 1 < len(nonblank)
+            and not _sub_only.match(nonblank[idx + 1])
+        ):
+            merged.append(f"{cur} {nonblank[idx + 1]}")
+            idx += 2
+            continue
+        merged.append(cur)
+        idx += 1
+    return ["\n".join(merged)]
 
 
 _DIGITS = re.compile(r"[0-9٠-٩]+")

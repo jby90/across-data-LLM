@@ -88,11 +88,16 @@ _SG_SECTION = re.compile(
 _SPACE_SECTION = re.compile(
     r"^(?P<num>\d{1,3}[A-Z]{0,2})\s+"
     r"(?!(?:January|February|March|April|May|June|July|August|September|October|November|December|Ed\.|Rev\.|No\.|Vol\.)\b)"
-    r"(?P<rest>[A-Z][A-Za-z0-9 ,’'()—–/-]{2,85})(?<!\s\d)(?<!\s\d\d)(?<!\s\d\d\d)$"
+    r"(?P<rest>[A-Z][A-Za-z0-9 ,.’'“”\"():&—–/-]{2,115})$"
+)
+_SPACE_SECTION_TRAILING_REF = re.compile(
+    r"\b(?:section|sections|Part|Parts|Schedule|Schedules|Chapter|Division|Article|Regulation|Rule|Act|Order|Directive|Annex)\s+\d{1,4}[A-Z]?$",
+    re.IGNORECASE,
 )
 _SPACE_SECTION_BODY = re.compile(
-    r"^(?:\(1\)\s+[A-Z“\"(]|(?:The|A|An|In|For|If|Despite|Subject|Nothing|Every|Each|No|Without|On|Before|After|When|Where|Any|This|Except|Unless|To|It)\s+[A-Za-z]|[A-Z][A-Za-z0-9 ’'()-]{1,45}\s+(?:is|are|may|must|shall|applies|apply|does|do|has|have|means|includes)\b)"
+    r"^(?:\(1\)(?:\s+[A-Z“\"(]|\s*$)|(?:The|A|An|In|For|If|Despite|Subject|Nothing|Every|Each|No|Without|On|Before|After|When|Where|Any|This|Except|Unless|To|It|Directive|Regulation|Commission|UNECE|Paragraph)\s+[A-Za-z0-9]|[A-Z][A-Za-z0-9 ’'()-]{1,45}\s+(?:is|are|may|must|shall|applies|apply|does|do|has|have|means|includes)\b|1\s+[A-Z][a-z]+\s+[a-z])"
 )
+_BARE_RUNNING_SECTION = re.compile(r"^Section\s+\d{1,3}[A-Z]?$")
 # 多级小数编号:1.1 text / 19.4 / 3.1.1.1(最多六级,正文可在后面行)
 _DECIMAL = re.compile(r"^(?P<num>\d{1,3}(?:\.\d{1,3}){1,5})[.)]?(?:\s+(?P<rest>\S.*))?\s*$")
 # 通用"1. Text"(要求大写字母/西里尔大写/引号/括号开头,减少误判)
@@ -104,6 +109,9 @@ _PART = re.compile(
 )
 _SCHEDULE = re.compile(
     r"^(?:(?:THE\s+)?(?:(?:FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH)\s+)?SCHEDULE(?:\s+\d+[A-Z]?)?\b|Schedule\s+(?:\d+[A-Z]?|[IVXLC]+)(?:\s*[—–:-].*)?$|JADUAL\s+(?:PERTAMA|KEDUA|KETIGA|KEEMPAT|KELIMA|\d+[A-Z]?)\b|LAWS\s+REPEALED\s+OR\s+AMENDED\b)(?P<rest>.*)$"
+)
+_SCHEDULE_UPPER_HEAD = re.compile(
+    r"^(?:(?:THE\s+)?(?:(?:FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH)\s+)?SCHEDULE\b|JADUAL\b|LAWS\s+REPEALED\s+OR\s+AMENDED\b)"
 )
 _DIVISION = re.compile(r"^(?P<label>Division\s+\d+[A-Z]?\s*[—–-]\s*\S.*)$")
 _CONTINUED = re.compile(r"continued\s*$", re.IGNORECASE)
@@ -235,7 +243,24 @@ def _key(num: str) -> _SortKey:
     return int(m.group(1)), (), m.group(2).upper()
 
 
-def _numeric_header(line: str) -> tuple[str, str, str] | None:
+def _looks_like_wrap_or_subheading(line: str) -> bool:
+    s = line.strip()
+    if not s or len(s) > _HEADING_LINE_MAX:
+        return False
+    if s[0] in "(“\"'—–-0123456789[":
+        return False
+    if s[-1] in ".;,—–-":
+        return False
+    if _PART.match(s) or _SCHEDULE.match(s) or _TOC_LEADER.search(s):
+        return False
+    return True
+
+
+def _numeric_header(
+    line: str,
+    next_line: str | None = None,
+    lookahead: tuple[str, ...] = (),
+) -> tuple[str, str, str] | None:
     """数字式编号头。返回 (编号, 模式 single/decimal, 行内剩余文字)。"""
     s = re.sub(r"^[|¦]+\s*", "", line.strip())
     m = _DECIMAL.match(s)
@@ -261,6 +286,26 @@ def _numeric_header(line: str) -> tuple[str, str, str] | None:
     m = _SIMPLE.match(s)
     if m:
         return m.group("num"), "single", m.group("rest")
+    if next_line is not None or lookahead:
+        m = _SPACE_SECTION.match(s)
+        if m:
+            rest = m.group("rest").rstrip()
+            if rest.endswith(".") and not rest.lower().endswith("etc."):
+                return None
+            if re.search(r"\s\d{1,3}$", rest) and not _SPACE_SECTION_TRAILING_REF.search(rest):
+                return None
+            seq_lines = lookahead if lookahead else ((next_line,) if next_line is not None else ())
+            body_ok = False
+            for idx_la, raw_la in enumerate(seq_lines[:3]):
+                cand = raw_la.strip()
+                if _SPACE_SECTION_BODY.match(cand):
+                    body_ok = True
+                    break
+                if idx_la < 2 and _looks_like_wrap_or_subheading(cand):
+                    continue
+                break
+            if body_ok:
+                return m.group("num"), "single", rest
     return None
 
 
@@ -309,7 +354,9 @@ def _toc_pages(pages: list[str]) -> set[int]:
         if len(lines) >= 4:
             starts = sum(1 for ln in lines if _is_toc_entry(ln))
             dotted = sum(1 for ln in lines if _TOC_LEADER.search(ln))
-            long_lines = sum(1 for ln in lines if _visual_len(ln) > 100)
+            long_lines = sum(
+                1 for ln in lines if _visual_len(_TOC_LEADER.sub(" ", ln)) > 100
+            )
             if long_lines == 0:
                 has_dots = dotted / len(lines) >= 0.4
                 in_front = n <= front_limit or prev_is_toc
@@ -357,12 +404,13 @@ def _choose_numeric(flat: list[tuple[int, str]], toc_pages: set[int]) -> tuple[s
             continue
         s = line.strip()
         sm = _SCHEDULE.match(s)
-        if sm and not _CONTINUED.search(s) and s.upper() == s:
+        if sm and not _CONTINUED.search(s) and (s.upper() == s or _SCHEDULE_UPPER_HEAD.match(s)):
             seg += 1  # 附表是新的编号段
             continue
-        if _PART.match(s) or _DIVISION.match(s):
+        if _PART.match(s) or _DIVISION.match(s) or _TOC_LEADER.search(s):
             continue
-        nh = _numeric_header(s)
+        la = tuple(flat[j][1] for j in range(idx + 1, min(idx + 4, len(flat))))
+        nh = _numeric_header(s, lookahead=la)
         if nh is None:
             continue
         try:
@@ -488,11 +536,17 @@ def _split_numbered(pages: list[str]) -> tuple[list[_Raw], bool]:
         flat.extend((page_no, line) for line in lines)
 
     accepted_numeric, numeric_count = _choose_numeric(flat, toc_pages)
+    bare_section_count = sum(
+        1 for pg, ln in flat if pg not in toc_pages and _BARE_RUNNING_SECTION.match(ln.strip())
+    )
     keyword_count = sum(
         1
         for pg, ln in flat
         if pg not in toc_pages and any(pat.match(ln.strip()) for pat in _KEYWORD_PATTERNS)
     )
+    # 澳洲联邦公报每页顶部印着孤立的 `Section 12` 眉题，真正的条标题是无点号数字 `12 ...`
+    if bare_section_count >= 5 and numeric_count >= max(5, int(bare_section_count * 0.6)):
+        keyword_count = max(0, keyword_count - bare_section_count)
     # 法国式法律：条用“Article N / ART. N”，章节用“Section 1. – De la …”。
     # 文件里已有足够多的条标题时，
     # “Section N”是章节标题，不是条——否则它把条号序列重置为 1，后面整段条被当成交叉引用丢掉
@@ -580,7 +634,7 @@ def _split_numbered(pages: list[str]) -> tuple[list[_Raw], bool]:
         if sm and _CONTINUED.search(s):  # "THE SCHEDULE — continued" 是续页标记,丢弃
             i += 1
             continue
-        if sm and s.upper() == s:
+        if sm and (s.upper() == s or _SCHEDULE_UPPER_HEAD.match(s)):
             schedule_label = s
             part_label = None
             division_label = None
@@ -699,7 +753,8 @@ def _split_numbered(pages: list[str]) -> tuple[list[_Raw], bool]:
                 continue
 
         # ---- 数字式编号(需递增校验)----
-        nh = _numeric_header(s)
+        la = tuple(flat[j][1] for j in range(i + 1, min(i + 4, len(flat))))
+        nh = _numeric_header(s, lookahead=la)
         if nh is not None and numeric_style and i in accepted_numeric:
             num, nmode, _rest = nh
             key = _key(num)

@@ -274,7 +274,12 @@ class PoliteFetcher:
         return result
 
     async def get(
-        self, url: str, *, etag: str | None = None, last_modified: str | None = None
+        self,
+        url: str,
+        *,
+        etag: str | None = None,
+        last_modified: str | None = None,
+        extra_headers: dict[str, str] | None = None,
     ) -> FetchResult:
         current = url
         for _ in range(self._max_redirects + 1):
@@ -284,6 +289,10 @@ class PoliteFetcher:
             await self._throttle(host)
 
             headers = {"User-Agent": self._ua, "Accept": "*/*"}
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    if k.lower() != "user-agent":
+                        headers[k] = v
             if etag:
                 headers["If-None-Match"] = etag
             if last_modified:

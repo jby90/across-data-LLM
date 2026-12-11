@@ -292,8 +292,8 @@ def _protect_explicit_dates(text: str) -> tuple[str, dict[str, str]]:
         return marker
 
     for pattern in (
-        rf"(?<![\d.])(?P<day>\d{{1,2}})(?:st|nd|rd|th|er|º|°|\.)?(?:\s+(?:day\s+of|de|del))?\s+(?P<month>{month_words})(?:\s+(?:de|del|tahun|سنة|لسنة|عام))?\s*[,،]?\s*(?P<year>\d{{4}})(?!\d)",
-        rf"\b(?P<month>{month_words})\s+(?P<day>\d{{1,2}})(?:,|\s+de)?\s+(?P<year>\d{{4}})(?!\d)",
+        rf"(?<![\d.])(?P<day>\d{{1,2}})(?:st|nd|rd|th|er|º|°|\.)?(?:\s+(?:day\s+of|de|del))?\s+(?P<month>{month_words})\.?(?:\s+(?:de|del|tahun|سنة|لسنة|عام))?\s*[,،]?\s*(?P<year>\d{{4}})(?!\d)",
+        rf"\b(?P<month>{month_words})\.?\s+(?P<day>\d{{1,2}})(?:,|\s+de)?\s+(?P<year>\d{{4}})(?!\d)",
         r"(?<!\d)(?P<year>\d{4})\s*년\s*(?P<month>\d{1,2})\s*월\s*(?P<day>\d{1,2})\s*일",
         r"(?<!\d)(?:ngày\s*)?(?P<day>\d{1,2})\s*tháng\s*(?P<month>\d{1,2})\s*năm\s*(?P<year>\d{4})(?!\d)",
         r"(?<!\d)(?P<year>(?:19|20)\d{2})\.\s*(?P<month>1[0-2]|0?[1-9])\.\s*(?P<day>[12]\d|3[01]|0?[1-9])\.(?!\d)",
@@ -523,7 +523,19 @@ def match_clause_glossary(
             expressions.append(escaped)
         pattern = re.compile(r"(?<!\w)(?:" + "|".join(expressions) + r")s?(?!\w)", re.I)
         prio = int(getattr(term, "priority_level", 4))
+        single_auto = (
+            str(getattr(term, "concept_code", "") or "").startswith("term_")
+            and " " not in (term.source_term or "").strip()
+            and (term.source_term or "").isascii()
+        )
         for m in pattern.finditer(original_text):
+            if single_auto and m.group()[0].isupper():
+                before = original_text[max(0, m.start() - 32) : m.start()]
+                after = original_text[m.end() : m.end() + 32]
+                if re.search(r"\b[A-Z][A-Za-z-]+\s+$", before) or re.match(
+                    r"^\s+[A-Z][A-Za-z-]+\b", after
+                ):
+                    continue
             candidate_matches.append((-(m.end() - m.start()), prio, m.start(), term_idx, term, m))
 
     candidate_matches.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
