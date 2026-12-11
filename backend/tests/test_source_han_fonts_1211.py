@@ -83,3 +83,7 @@ def test_frontend_dual_portals_reference_source_han_sans():
     assert "cyshuhe-siyuan-400-00-latin.woff2" in web_css
     assert "cyshuhe-siyuan-500-00-latin.woff2" in web_css
     assert "cyshuhe-siyuan-600-00-latin.woff2" in web_css
+    woff2_files = list((REPO_ROOT / "packages" / "shared" / "src" / "ui" / "fonts" / "source-han-sans").glob("*.woff2"))
+    assert len(woff2_files) >= 40
+    for wf in woff2_files:
+        assert wf.read_bytes()[:4] == b"wOF2", f"Invalid WOFF2 magic bytes in {wf.name}"
