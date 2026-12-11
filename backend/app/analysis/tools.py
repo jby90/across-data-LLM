@@ -516,7 +516,7 @@ class ToolBox:
                 )
                 .where(
                     KgEdge.country_code == self.country_code,
-                    *active_edge_filters(),
+                    *active_edge_filters(country_code=self.country_code),
                     KgEdge.is_structural.is_(False),
                     KgNode.node_type.in_(("OBLIGATION", "PENALTY", "DATA_CATEGORY")),
                     KgNode.review_status.in_(("approved", "pending_review")),
@@ -582,7 +582,11 @@ class ToolBox:
                     )
                     .join(src, src.c.id == KgEdge.source_node_id)
                     .join(dst, dst.c.id == KgEdge.target_node_id)
-                    .where(KgEdge.country_code == self.country_code, KgEdge.is_structural.is_(False), *active_edge_filters())
+                    .where(
+                        KgEdge.country_code == self.country_code,
+                        KgEdge.is_structural.is_(False),
+                        *active_edge_filters(country_code=self.country_code),
+                    )
                 )
             ).all()
             tags: dict[str, set[str]] = {}
@@ -691,7 +695,7 @@ class ToolBox:
                         .where(
                             KgEdge.evidence_clause_id.in_(ids),
                             KgEdge.country_code == self.country_code,
-                            *active_edge_filters(),
+                            *active_edge_filters(country_code=self.country_code),
                             KgEdge.review_status.in_(("approved", "pending_review")),
                             KgEdge.is_structural.is_(False),
                             KgEdge.judge_verdict == "yes",

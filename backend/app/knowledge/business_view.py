@@ -75,7 +75,7 @@ async def topic_cards(session, country_code, document_id=None, clause_id=None):
         .join(Document, Document.id == DocumentVersion.document_id)
         .join(KgNode, KgNode.id == KgEdge.target_node_id)
         .where(
-            *active_edge_filters(),
+            *active_edge_filters(country_code=country_code.upper()),
             KgEdge.is_structural.is_(False),
             Document.country_code == country_code.upper(),
             Document.relevance.not_in(("irrelevant", "out_of_scope")),

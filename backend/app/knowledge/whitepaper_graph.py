@@ -782,7 +782,7 @@ async def _data_classes(session: AsyncSession, refs: _Refs, cc: str) -> tuple[in
                 KgNode.node_type == "DATA_CATEGORY",
                 KgNode.review_status.notin_(DEAD),
                 KgEdge.is_structural.is_(False),
-                *active_edge_filters(),
+                *active_edge_filters(country_code=cc),
             )
             .group_by(KgNode.id)
             .order_by(func.count(KgEdge.id).desc(), KgNode.name_zh)

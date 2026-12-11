@@ -375,22 +375,24 @@ _REVISION_ROW = re.compile(
 )
 
 
-_LEADER = r"(?:\.{3,}|…|。{3,})[.…。\s]*"
+_LEADER = r"(?:(?:\.{3,}|…+|。{3,})(?:[ \t]+(?:\.{3,}|…+|。{3,}))*)[ \t]*"
 _PAGES = r"\d{1,4}(?:\s*(?:à|-|–|to)\s*\d{1,4})?(?:\s+\d{1,4}){0,2}"
 # 一行目录：标题 + 点线 + 页码（从右往左排的文字页码在点线前），页码在行尾
 _CONTENTS_ENTRY = re.compile(
-    rf"(?:{_LEADER}:?\s*{_PAGES}|(?<![\d.]){_PAGES}\s*(?:\.{{3,}}|…{{2,}}|。{{3,}})[.…。]*)\s*$"
+    rf"(?:{_LEADER}:?[ \t]*{_PAGES}|(?<![\d.]){_PAGES}[ \t]*(?:\.{{3,}}|…{{2,}}|。{{3,}}))[ \t]*$"
     # 从右往左排的文字抽出来是“页码 …… 标题”
-    rf"|^\s*{_PAGES}\s*(?:\.{{8,}}|…{{3,}}|。{{8,}})[.…。]*\s*\S"
+    rf"|^\s*{_PAGES}[ \t]*(?:\.{{8,}}|…{{3,}}|。{{8,}})[ \t]*\S"
 )
 # 页码被切到下一段的目录行：以章节编号或“章、条、附件”开头、以长点线结尾
 # （表单里“姓名：……”以标签开头，不算）
 _NUMBERED_TITLE = re.compile(
-    r"^\s*(?:\d+(?:[.\-]\d+)*[.\-)]?|[IVXLC]+[.\-)]|(?:Chapitre|Chapter|CHAPITRE|CHAPTER|Section|SECTION|Article|"
-    r"TITRE|Titre|Annexe|ANNEXE|Annex|ANNEX|Part|PART|المادة|الفصل|الباب)\b)\s*\S.*?(?:\.{8,}|…{3,}|。{8,})[.…。]*\s*[:：]?\s*$"
+    r"^\s*(?:\d+(?:[.\-]\d+)*[.\-)]?|[IVXLC]+[.\-)]|"
+    r"(?:Chapitre|Chapter|CHAPITRE|CHAPTER|Section|SECTION|Article|"
+    r"TITRE|Titre|Annexe|ANNEXE|Annex|ANNEX|Part|PART|المادة|الفصل|الباب)\b)"
+    r"\s*\S[^\n]*?(?:\.{8,}|…{3,}|。{8,})[ \t]*[:：]?[ \t]*$"
 )
 # 页码排在另一栏、被抽到别处的目录行：标题以长点线收尾，前面没有“标签：”（表单的填空行带冒号）
-_TRAILING_LEADER = re.compile(r"^[^:：]*[^\W\d_][^:：]*?(?:\.{8,}|…{3,}|。{8,})[.…。\s]*$")
+_TRAILING_LEADER = re.compile(r"^[^:：]+(?:\.{8,}|…{3,}|。{8,})[ \t]*$")
 # 法典目录常见的“条号范围 + 页码”结尾（“… 1 à 20 79”），没有点线
 _RANGE_PAGE = re.compile(r"\b\d{1,4}\s*(?:à|-|–|to)\s*\d{1,4}\s+\d{1,4}\s*$")
 _WORD3 = re.compile(r"[^\W\d_]{3,}")

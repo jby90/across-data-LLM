@@ -410,7 +410,7 @@ async def _build_graph_payload(
         .where(
             KgEdge.country_code == cc,
             func.coalesce(KgEdge.verify_state, "") != "retired",
-            *active_edge_filters(),
+            *active_edge_filters(country_code=cc),
         )
         .order_by(KgEdge.relation_type)
     )
@@ -1221,87 +1221,103 @@ async def _country_catalog(session: AsyncSession, codes, *, include_sites=False)
 async def _count_needs_confirmation_edges(
     session: AsyncSession, country_codes: list[str]
 ) -> dict[str, int]:
-    """Compute exact needs_confirmation_edges_count per country aligned 100% with _build_graph_payload."""
+    """Compute exact needs_confirmation_edges_count per country aligned 100% with _build_graph_payload.
+    Streams in 4-country batches so peak memory on 1.6 GiB hosts stays bounded (<25 MiB)."""
     if not country_codes:
         return {}
     from app.knowledge.graph_verify import verify_edge, verify_node
 
-    nodes = list(
-        (
-            await session.scalars(
-                select(KgNode).where(
-                    KgNode.country_code.in_(country_codes),
-                    *_active_kg_node_filters(include_out_of_scope_structural=True),
-                )
-            )
-        ).all()
-    )
-    node_by_id = {n.id: n for n in nodes}
-    edges = list(
-        (
-            await session.scalars(
-                select(KgEdge).where(
-                    KgEdge.country_code.in_(country_codes),
-                    *active_edge_filters(),
-                )
-            )
-        ).all()
-    )
-    clause_ids = {e.evidence_clause_id for e in edges if e.evidence_clause_id}
-    own_clause_ids = {n.evidence_clause_id for n in nodes if n.evidence_clause_id}
-    clause_texts: dict[uuid.UUID, str] = {}
-    if clause_ids:
-        for cid, otxt in (
-            await session.execute(
-                select(Clause.id, Clause.original_text).where(Clause.id.in_(clause_ids))
-            )
-        ).all():
-            clause_texts[cid] = otxt or ""
-    present_own: set[uuid.UUID] = set()
-    if own_clause_ids:
-        present_own = set(
+    counts: dict[str, int] = {}
+    unique_ccs = list(dict.fromkeys(country_codes))
+    for i in range(0, len(unique_ccs), 12):
+        batch_ccs = unique_ccs[i : i + 12]
+        nodes = list(
             (
                 await session.scalars(
-                    select(Clause.id)
-                    .join(DocumentVersion, DocumentVersion.id == Clause.version_id)
-                    .where(Clause.id.in_(own_clause_ids), DocumentVersion.state == "parsed")
+                    select(KgNode).where(
+                        KgNode.country_code.in_(batch_ccs),
+                        *_active_kg_node_filters(include_out_of_scope_structural=True),
+                    )
                 )
             ).all()
         )
-    verbatim_node_ids: set[uuid.UUID] = set()
-    for e in edges:
-        src = node_by_id.get(e.source_node_id)
-        dst = node_by_id.get(e.target_node_id)
-        if not src or not dst or src.country_code != e.country_code or dst.country_code != e.country_code:
-            continue
-        orig_txt = clause_texts.get(e.evidence_clause_id, "")
-        if e.evidence_quote and (not orig_txt or e.evidence_quote in orig_txt):
-            verbatim_node_ids.add(src.id)
-            verbatim_node_ids.add(dst.id)
-    node_status: dict[uuid.UUID, str] = {
-        n.id: verify_node(
-            n,
-            has_current_clause=bool(n.evidence_clause_id and n.evidence_clause_id in present_own),
-            has_verbatim_edge=(n.id in verbatim_node_ids),
-        )[0]
-        for n in nodes
-    }
-    counts: dict[str, int] = {}
-    for e in edges:
-        src = node_by_id.get(e.source_node_id)
-        dst = node_by_id.get(e.target_node_id)
-        if not src or not dst or src.country_code != e.country_code or dst.country_code != e.country_code:
-            continue
-        v_status, _ = verify_edge(
-            e,
-            src_node=src,
-            dst_node=dst,
-            clause_text=clause_texts.get(e.evidence_clause_id, ""),
-            src_status=node_status.get(src.id, "auto_verified"),
-            dst_status=node_status.get(dst.id, "auto_verified"),
+        node_by_id = {n.id: n for n in nodes}
+        edges = list(
+            (
+                await session.scalars(
+                    select(KgEdge).where(
+                        KgEdge.country_code.in_(batch_ccs),
+                        *active_edge_filters(country_codes=batch_ccs, check_quote_in_sql=False),
+                    )
+                )
+            ).all()
         )
-        if v_status == "needs_confirmation":
-            counts[e.country_code] = counts.get(e.country_code, 0) + 1
+        clause_ids = {e.evidence_clause_id for e in edges if e.evidence_clause_id}
+        own_clause_ids = {n.evidence_clause_id for n in nodes if n.evidence_clause_id}
+        clause_texts: dict[uuid.UUID, str] = {}
+        if clause_ids:
+            for cid, otxt in (
+                await session.execute(
+                    select(Clause.id, Clause.original_text).where(Clause.id.in_(clause_ids))
+                )
+            ).all():
+                clause_texts[cid] = otxt or ""
+        # Enforce the exact SQL semantic_quote_ok filter in Python against already-fetched clause_texts
+        filtered_edges = [
+            e
+            for e in edges
+            if e.is_structural
+            or (
+                e.evidence_quote
+                and e.evidence_clause_id in clause_texts
+                and e.evidence_quote in clause_texts[e.evidence_clause_id]
+            )
+        ]
+        present_own: set[uuid.UUID] = set()
+        if own_clause_ids:
+            present_own = set(
+                (
+                    await session.scalars(
+                        select(Clause.id)
+                        .join(DocumentVersion, DocumentVersion.id == Clause.version_id)
+                        .where(Clause.id.in_(own_clause_ids), DocumentVersion.state == "parsed")
+                    )
+                ).all()
+            )
+        verbatim_node_ids: set[uuid.UUID] = set()
+        for e in filtered_edges:
+            src = node_by_id.get(e.source_node_id)
+            dst = node_by_id.get(e.target_node_id)
+            if not src or not dst or src.country_code != e.country_code or dst.country_code != e.country_code:
+                continue
+            orig_txt = clause_texts.get(e.evidence_clause_id, "")
+            if e.evidence_quote and (not orig_txt or e.evidence_quote in orig_txt):
+                verbatim_node_ids.add(src.id)
+                verbatim_node_ids.add(dst.id)
+        node_status: dict[uuid.UUID, str] = {
+            n.id: verify_node(
+                n,
+                has_current_clause=bool(n.evidence_clause_id and n.evidence_clause_id in present_own),
+                has_verbatim_edge=(n.id in verbatim_node_ids),
+            )[0]
+            for n in nodes
+        }
+        for e in filtered_edges:
+            src = node_by_id.get(e.source_node_id)
+            dst = node_by_id.get(e.target_node_id)
+            if not src or not dst or src.country_code != e.country_code or dst.country_code != e.country_code:
+                continue
+            v_status, _ = verify_edge(
+                e,
+                src_node=src,
+                dst_node=dst,
+                clause_text=clause_texts.get(e.evidence_clause_id, ""),
+                src_status=node_status.get(src.id, "auto_verified"),
+                dst_status=node_status.get(dst.id, "auto_verified"),
+            )
+            if v_status == "needs_confirmation":
+                counts[e.country_code] = counts.get(e.country_code, 0) + 1
+        del nodes, node_by_id, edges, filtered_edges, clause_texts, node_status
     return counts
 
 

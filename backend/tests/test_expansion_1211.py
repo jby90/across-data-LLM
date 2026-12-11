@@ -344,3 +344,19 @@ def test_parse_html_keeps_main_body_when_schedule_also_has_numbered_headings() -
     assert "NIS Regulations 2018" in pages[0]
     assert "Competent authority" in pages[0]
     assert "Electricity subsector threshold." in pages[0]
+
+
+def test_is_numeric_only_has_no_redos_on_long_dot_leader_toc() -> None:
+    import time
+
+    from app.knowledge.numeric_integrity import is_numeric_only
+
+    long_toc = "\n".join(
+        f"{i} Section title with long dot leader " + "." * 75 + f" {i}"
+        for i in range(1, 120)
+    ) + "\nUnmatched trailing " + "." * 90 + " text without page number"
+    t0 = time.perf_counter()
+    res = is_numeric_only(long_toc)
+    elapsed_ms = (time.perf_counter() - t0) * 1000
+    assert res is True
+    assert elapsed_ms < 200.0, f"is_numeric_only took {elapsed_ms:.1f} ms (ReDoS regression!)"

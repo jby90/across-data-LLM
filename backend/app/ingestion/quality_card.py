@@ -39,6 +39,8 @@ _SCRIPTS = {
     "mk": _CYRILLIC,
 }
 _LATIN = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ\u0100-\u024F\u1E00-\u1EFF]")
+_LATIN_RUN = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ\u0100-\u024F\u1E00-\u1EFF]+")
+_SCRIPT_RUNS = {k: re.compile(p.pattern + "+") for k, p in _SCRIPTS.items()}
 _LETTER = re.compile(r"[^\W\d_]")
 _NON_LETTER = re.compile(r"[\W\d_]+")
 _BROKEN = re.compile(r"[\uFFFD\uE000-\uF8FF\x00-\x08\x0b\x0c\x0e-\x1f]")
@@ -102,7 +104,9 @@ def is_short_fragment(text: str) -> bool:
 
 
 def _readable_ratio(texts: list[str], language: str) -> float | None:
-    script = _SCRIPTS.get(language.split("-")[0].lower(), _LATIN)
+    lang_key = language.split("-")[0].lower()
+    script = _SCRIPTS.get(lang_key, _LATIN)
+    script_run = _SCRIPT_RUNS.get(lang_key, _LATIN_RUN)
     letters = good = broken = 0
     for text in texts:
         scored = text
@@ -117,7 +121,7 @@ def _readable_ratio(texts: list[str], language: str) -> float | None:
             scored = _FOREIGN_SHORT_OK.sub("", scored)
         alpha_only = _NON_LETTER.sub("", scored)
         letters += len(alpha_only)
-        good += len(script.findall(alpha_only))
+        good += len(alpha_only) - len(script_run.sub("", alpha_only))
         broken += len(_BROKEN.findall(text))
     if letters == 0:
         return None
@@ -208,11 +212,16 @@ def assess(
 
 _CARDS_CACHE: dict[tuple, list[dict]] = {}
 _EXEMPT_FRAG_CACHE: dict[tuple, bool] = {}
+_VER_BASE_SIG: tuple | None = None
+_VER_BASE_CACHE: dict[tuple, dict] = {}
 
 
 def clear_cards_cache() -> None:
+    global _VER_BASE_SIG
     _CARDS_CACHE.clear()
     _EXEMPT_FRAG_CACHE.clear()
+    _VER_BASE_CACHE.clear()
+    _VER_BASE_SIG = None
 
 
 async def build_cards(sf, country: str | None = None) -> list[dict]:
@@ -288,7 +297,12 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
     if not doc_snapshots:
         return []
 
-    ver_ids = [row[6] for row in doc_snapshots]
+    global _VER_BASE_SIG
+    ver_clauses_sig = (stamp_row[1], stamp_row[3])
+    if _VER_BASE_SIG != ver_clauses_sig:
+        _VER_BASE_CACHE.clear()
+        _VER_BASE_SIG = ver_clauses_sig
+
     qualified_ids = set(
         (
             await s.scalars(
@@ -305,108 +319,210 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
             )
         ).all()
     )
-    all_clause_rows = (
-        await s.execute(
-            select(
-                Clause.id,
-                Clause.version_id,
-                Clause.clause_number,
-                Clause.original_text,
-                Clause.ordinal,
-                Clause.page_start,
-                Clause.section_path,
-            )
-            .where(Clause.version_id.in_(ver_ids))
-            .order_by(Clause.version_id, Clause.ordinal)
-        )
-    ).all()
-    by_ver: dict = {}
-    for cid, vid, n, t, o, pg, sp in all_clause_rows:
-        by_ver.setdefault(vid, []).append((n, t, o, pg, cid in qualified_ids, sp))
-    del all_clause_rows, qualified_ids
 
-    def _compute_cards_sync() -> list[dict]:
-        built_out = []
-        for (
-            doc_id,
-            cc_code,
-            title_val,
-            lang_val,
-            inst_kind,
-            intake_sc,
-            ver_id,
-            txt_src,
-            rev_st,
-            chk_note,
-            leg_st,
-        ) in doc_snapshots:
-            rows = by_ver.get(ver_id, [])
-            inside = scoped(intake_sc, ver_id)
-            flags = None if inside is None else [o in inside for _, _, o, _, _, _ in rows]
-            def _is_exempt(ver_u, ord_i: int, txt_s: str) -> bool:
-                k = (ver_u, ord_i, hash(txt_s))
-                hit_ex = _EXEMPT_FRAG_CACHE.get(k)
-                if hit_ex is not None:
-                    return hit_ex
-                clean_t = clean_text(txt_s)
-                val = (
-                    is_short_fragment(clean_t)
-                    or is_numeric_only(clean_t)
-                    or not any(ch.isalpha() for ch in clean_t)
-                )
-                if len(_EXEMPT_FRAG_CACHE) < 60000:
-                    _EXEMPT_FRAG_CACHE[k] = val
-                return val
-
-            card = assess(
-                [
-                    ClauseSample(n, t, bool(c) or _is_exempt(ver_id, o, t), sp)
-                    for n, t, o, _, c, sp in rows
-                ],
-                lang_val,
-                needs_translation=not lang_val.lower().startswith("zh"),
-                instrument_kind=inst_kind,
-                in_scope=flags,
-            )
-            if flags is not None:
-                done = sum(1 for (_, _, _, _, c, _), keep in zip(rows, flags, strict=True) if keep and c)
-                card.scope_note += f"，已有中文 {done} 条"
-            bad_pages = (
-                [
-                    pg
-                    for _, t, _, pg, _, _ in rows
-                    if pg and (r := _readable_ratio([t], lang_val)) is not None and r < MIN_READABLE
-                ]
-                if card.readable is not None and card.readable < MIN_READABLE
-                else []
-            )
-            todo_items = todo(card, bad_pages, txt_src == "ocr")
-            # 扫描件还没核对完：和法规文档页说法一致，算“还要处理”
-            if (
-                txt_src == "ocr"
-                and rev_st != "approved"
-                and not any(t["action"] == "review" for t in todo_items)
-            ):
-                todo_items.insert(
-                    0, {"text": chk_note or "扫描件还没对照原文核对", "action": "review", "label": "去核对"}
-                )
-            built_out.append(
-                {
-                    "document_id": str(doc_id),
-                    "todo": todo_items,
-                    "country": cc_code,
-                    "title": title_val,
-                    "language": lang_val,
-                    "legal_status": leg_st,
-                    "card": card,
-                }
-            )
-        return built_out
-
+    # Stream uncached versions in small batches (32 at a time) so 46-country cold start stays <25 MiB RAM
+    uncached_snaps = [
+        row for row in doc_snapshots if (row[6], row[3], row[4]) not in _VER_BASE_CACHE
+    ]
     import asyncio
 
-    out = await asyncio.to_thread(_compute_cards_sync)
-    by_ver.clear()
+    def _build_ver_base(
+        ver_id,
+        lang_val: str,
+        inst_kind: str | None,
+        rows: list[tuple],
+        q_ids: set,
+    ) -> dict:
+        # Compute text-only base card (readable, number_continuity, duplicate_numbers, bad_pages)
+        # without needing translated status yet, and only compute _is_exempt lazily for untranslated
+        # clauses (99%+ are already translated, avoiding 40,000 unnecessary clean_text() runs).
+        base_card = assess(
+            [ClauseSample(n, t, True, sp) for _cid, n, t, _o, _pg, sp in rows],
+            lang_val,
+            needs_translation=False,
+            instrument_kind=inst_kind,
+            in_scope=None,
+        )
+        bad_pages = (
+            [
+                pg
+                for _cid, _n, t, _o, pg, _sp in rows
+                if pg and (r := _readable_ratio([t], lang_val)) is not None and r < MIN_READABLE
+            ]
+            if base_card.readable is not None and base_card.readable < MIN_READABLE
+            else []
+        )
+        needs_tr = not lang_val.lower().startswith("zh")
+        for cid, _n, t, o, _pg, _sp in rows:
+            if needs_tr and cid not in q_ids:
+                k = (ver_id, o, cid)
+                if k not in _EXEMPT_FRAG_CACHE:
+                    clean_t = clean_text(t)
+                    val = (
+                        is_short_fragment(clean_t)
+                        or is_numeric_only(clean_t)
+                        or not any(ch.isalpha() for ch in clean_t)
+                    )
+                    if len(_EXEMPT_FRAG_CACHE) < 60000:
+                        _EXEMPT_FRAG_CACHE[k] = val
+        clause_ids_ord = [(cid, o) for cid, _n, _t, o, _pg, _sp in rows]
+        return {
+            "clauses": base_card.clauses,
+            "readable": base_card.readable,
+            "number_continuity": base_card.number_continuity,
+            "duplicate_numbers": base_card.duplicate_numbers,
+            "base_problems": list(base_card.problems),
+            "bad_pages": bad_pages,
+            "clause_ids_ord": clause_ids_ord,
+        }
+
+    for batch_i in range(0, len(uncached_snaps), 32):
+        batch = uncached_snaps[batch_i : batch_i + 32]
+        batch_vids = [row[6] for row in batch]
+        batch_rows = (
+            await s.execute(
+                select(
+                    Clause.id,
+                    Clause.version_id,
+                    Clause.clause_number,
+                    Clause.original_text,
+                    Clause.ordinal,
+                    Clause.page_start,
+                    Clause.section_path,
+                )
+                .where(Clause.version_id.in_(batch_vids))
+                .order_by(Clause.version_id, Clause.ordinal)
+            )
+        ).all()
+        by_ver: dict = {}
+        for cid, vid, n, t, o, pg, sp in batch_rows:
+            by_ver.setdefault(vid, []).append((cid, n, t, o, pg, sp))
+        del batch_rows
+
+        def _proc_batch(b_snaps=batch, b_ver=by_ver, q_ids=qualified_ids) -> list[tuple[tuple, dict]]:
+            res = []
+            for row in b_snaps:
+                v_id, l_val, i_kind = row[6], row[3], row[4]
+                res.append(((v_id, l_val, i_kind), _build_ver_base(v_id, l_val, i_kind, b_ver.get(v_id, []), q_ids)))
+            return res
+
+        for k_ver, base_entry in await asyncio.to_thread(_proc_batch):
+            if len(_VER_BASE_CACHE) < 2000:
+                _VER_BASE_CACHE[k_ver] = base_entry
+        by_ver.clear()
+
+    # Check if any cached version has a newly untranslated clause missing from _EXEMPT_FRAG_CACHE
+    missing_exempt_cids: list = []
+    for row in doc_snapshots:
+        ver_id, lang_val, inst_kind = row[6], row[3], row[4]
+        if lang_val.lower().startswith("zh"):
+            continue
+        base = _VER_BASE_CACHE.get((ver_id, lang_val, inst_kind))
+        if not base:
+            continue
+        for cid, o in base["clause_ids_ord"]:
+            if cid not in qualified_ids and (ver_id, o, cid) not in _EXEMPT_FRAG_CACHE:
+                missing_exempt_cids.append((ver_id, o, cid))
+    if missing_exempt_cids:
+        need_ids = [cid for _, _, cid in missing_exempt_cids]
+        txt_map = {
+            cid: txt
+            for cid, txt in (
+                await s.execute(select(Clause.id, Clause.original_text).where(Clause.id.in_(need_ids)))
+            ).all()
+        }
+        for ver_id, o, cid in missing_exempt_cids:
+            clean_t = clean_text(txt_map.get(cid, ""))
+            val = (
+                is_short_fragment(clean_t)
+                or is_numeric_only(clean_t)
+                or not any(ch.isalpha() for ch in clean_t)
+            )
+            if len(_EXEMPT_FRAG_CACHE) < 60000:
+                _EXEMPT_FRAG_CACHE[(ver_id, o, cid)] = val
+        del txt_map
+
+    out: list[dict] = []
+    for (
+        doc_id,
+        cc_code,
+        title_val,
+        lang_val,
+        inst_kind,
+        intake_sc,
+        ver_id,
+        txt_src,
+        rev_st,
+        chk_note,
+        leg_st,
+    ) in doc_snapshots:
+        base = _VER_BASE_CACHE.get((ver_id, lang_val, inst_kind))
+        if base is None:
+            base = {
+                "clauses": 0,
+                "readable": None,
+                "number_continuity": None,
+                "duplicate_numbers": 0.0,
+                "base_problems": ["没有解析出任何条款"],
+                "bad_pages": [],
+                "clause_ids_ord": [],
+            }
+        clause_ids_ord = base["clause_ids_ord"]
+        inside = scoped(intake_sc, ver_id)
+        if inside is None:
+            counted = clause_ids_ord
+            scope_note = ""
+        else:
+            counted = [co for co in clause_ids_ord if co[1] in inside]
+            done_in_scope = sum(1 for cid, _o in counted if cid in qualified_ids)
+            scope_note = (
+                f"只收与业务相关的章节：{len(counted)} 条（全文 {base['clauses']} 条），"
+                f"已有中文 {done_in_scope} 条"
+            )
+        problems = list(base["base_problems"])
+        translated = None
+        needs_translation = not lang_val.lower().startswith("zh")
+        if needs_translation and counted:
+            tr_ok = sum(
+                1
+                for cid, o in counted
+                if (cid in qualified_ids) or _EXEMPT_FRAG_CACHE.get((ver_id, o, cid), False)
+            )
+            translated = tr_ok / len(counted)
+            if translated < MIN_TRANSLATED:
+                missing = len(counted) - tr_ok
+                problems.append(f"还有 {missing} 条没有中文")
+        card = QualityCard(
+            base["clauses"],
+            base["readable"],
+            base["number_continuity"],
+            base["duplicate_numbers"],
+            translated,
+            problems,
+            scope_note,
+        )
+        todo_items = todo(card, base["bad_pages"], txt_src == "ocr")
+        if (
+            txt_src == "ocr"
+            and rev_st != "approved"
+            and not any(t["action"] == "review" for t in todo_items)
+        ):
+            todo_items.insert(
+                0, {"text": chk_note or "扫描件还没对照原文核对", "action": "review", "label": "去核对"}
+            )
+        out.append(
+            {
+                "document_id": str(doc_id),
+                "todo": todo_items,
+                "country": cc_code,
+                "title": title_val,
+                "language": lang_val,
+                "legal_status": leg_st,
+                "card": card,
+            }
+        )
+
+    del qualified_ids
     doc_snapshots.clear()
     for k in [k for k in _CARDS_CACHE if k[0] == cc_key]:
         _CARDS_CACHE.pop(k, None)
