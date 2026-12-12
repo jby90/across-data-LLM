@@ -424,3 +424,49 @@ def test_unwrap_layout_lines_preserves_annex_and_technical_standard_table_rows()
     )
     out = unwrap_layout_lines(src)
     assert out.splitlines() == src.splitlines()
+
+
+def test_split_clauses_handles_canadian_space_numbered_and_repealed_sections() -> None:
+    pages = [
+        "\n".join(
+            [
+                "Registration SOR/96-484",
+                "1 [Repealed, SOR/2021-40, s. 2]",
+                "2 In these Regulations, equipment means radio apparatus.",
+                "3 (1) The following persons are eligible to be issued radio licences.",
+                "4 Where a fixed station referred to in section 2 or 3 operates continuously,",
+                "the licence fee applies.",
+            ]
+        )
+    ]
+    clauses, strat = split_clauses(pages)
+    assert strat == "numbered"
+    assert [c.clause_number for c in clauses if c.clause_number] == ["1", "2", "3", "4"]
+
+
+def test_source_lock_recognizes_wipo_lex() -> None:
+    from app.ingestion.source_lock import is_official_host
+
+    assert is_official_host("https://www.wipo.int/wipolex/en/legislation/details/11023") is True
+
+
+def test_clean_text_strips_indonesian_and_turkish_trailing_division_headings() -> None:
+    from app.ingestion.noise import clean_text
+
+    id_txt = (
+        "Pasal 32\nKetentuan lebih lanjut diatur dengan peraturan Presiden.\n"
+        "Bagian Keempat\nTerminal\nParagraf 1\nFungsi dan Klasifikasi"
+    )
+    assert clean_text(id_txt) == "Pasal 32\nKetentuan lebih lanjut diatur dengan peraturan Presiden."
+
+    tr_txt = (
+        "MADDE 13- (1) Gizlilik taşıyan bilgiler açıklanamaz.\n"
+        "DÖRDÜNCÜ BÖLÜM\nGelir ve Muafiyetler"
+    )
+    assert clean_text(tr_txt) == "MADDE 13- (1) Gizlilik taşıyan bilgiler açıklanamaz."
+
+
+def test_numeric_integrity_normalizes_vietnamese_metric_comma_decimals() -> None:
+    from app.knowledge.numeric_integrity import tokens
+
+    assert tokens("chiều cao dưới 1,35 mét") == tokens("身高不足1,35米")

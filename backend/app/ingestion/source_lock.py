@@ -251,6 +251,7 @@ OFFICIAL_PUBLISHERS: tuple[Publisher, ...] = (
     Publisher("spij.minjus.gob.pe", "秘鲁司法部国家法律信息系统（SPIJ）", "PE"),
     Publisher("kremlin.ru", "俄罗斯联邦总统官方法律档案库（Kremlin.ru）", "RU"),
     Publisher("eaeunion.org", "欧亚经济联盟委员会（EEC）官方技术法规门户", "*"),
+    Publisher("wipo.int", "联合国世界知识产权组织全球法规库（WIPO Lex）", "*"),
     Publisher("mot.gov.qa", "卡塔尔交通部（MOT）", "QA"),
 )
 

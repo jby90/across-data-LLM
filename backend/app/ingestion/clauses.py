@@ -78,24 +78,25 @@ _AR_FIRST = ("الأول", "الاول")
 _SG_SECTION = re.compile(
     r"^(?:"
     r"(?P<num>\d{1,3}[A-Z]{0,3})\.(?:\s*[—–-]\s*|\s+)(?!(?:Rev\.?\s*)?Ed\.?\b)(?P<rest>\S.*)$"
-    r"|(?P<num_sub>\d{1,3}(?:\.\d{1,2})?[A-Z]{0,2})\(1\)\s+(?P<rest_sub>[A-Z“\"(].*)$"
+    r"|(?P<num_sub>\d{1,3}(?:\.\d{1,2})?[A-Z]{0,2})\s*\(1\)\s+(?P<rest_sub>[A-Z“\"(].*)$"
+    r"|(?P<num_rep>\d{1,3}(?:\.\d{1,2})?[A-Z]{0,2})\s+(?P<rest_rep>\[(?:Repealed|Omitted)[^\]]*\].*)$"
     r"|(?P<num_ocr>\d{1,3}[A-Z]{0,2})(?:[,:]\s+|\s+)(?P<rest_ocr>(?:\(1\)\s+[A-Z]|[A-Z][^.\n]{2,110}[.:][—–-]).*)$"
     r"|(?P<num_rng>\d{1,3}\s*[-–—]\s*\d{1,3})[.]?\s+(?P<rest_rng>[A-Z].*)$"
     r"|(?P<num_bare>\d{1,3}[A-Z]{0,2})\.\s*$"
     r")"
 )
-# 英联邦现代无点号条标题: `1 Purposes`、`63 Review of Act`(排除日期与目录末尾页码)
+# 英联邦现代无点号条标题: `1 Purposes`、`63 Review of Act`、`2 In these Regulations,`、`2.1 The applicable standards`(排除日期与目录末尾页码)
 _SPACE_SECTION = re.compile(
-    r"^(?P<num>\d{1,3}[A-Z]{0,2})\s+"
+    r"^(?P<num>\d{1,3}(?:\.\d{1,2})?[A-Z]{0,2})\s+"
     r"(?!(?:January|February|March|April|May|June|July|August|September|October|November|December|Ed\.|Rev\.|No\.|Vol\.)\b)"
-    r"(?P<rest>[A-Z][A-Za-z0-9 ,.’'“”\"():&—–/-]{2,115})$"
+    r"(?P<rest>[A-Z][A-Za-z0-9 ,.;’'“”\"():&—–/-]{2,400})$"
 )
 _SPACE_SECTION_TRAILING_REF = re.compile(
-    r"\b(?:section|sections|Part|Parts|Schedule|Schedules|Chapter|Division|Article|Regulation|Rule|Act|Order|Directive|Annex)\s+\d{1,4}[A-Z]?$",
+    r"\b(?:section|sections|subsection|subsections|paragraph|Part|Parts|Schedule|Schedules|Chapter|Division|Article|Regulation|Rule|Act|Order|Directive|Annex)\s+\d{1,4}[A-Z]?(?:\s*(?:or|and|to|,)\s*\d{1,4}[A-Z]?)*$",
     re.IGNORECASE,
 )
 _SPACE_SECTION_BODY = re.compile(
-    r"^(?:\(1\)(?:\s+[A-Z“\"(]|\s*$)|(?:The|A|An|In|For|If|Despite|Subject|Nothing|Every|Each|No|Without|On|Before|After|When|Where|Any|This|Except|Unless|To|It|Directive|Regulation|Commission|UNECE|Paragraph)\s+[A-Za-z0-9]|[A-Z][A-Za-z0-9 ’'()-]{1,45}\s+(?:is|are|may|must|shall|applies|apply|does|do|has|have|means|includes)\b|1\s+[A-Z][a-z]+\s+[a-z])"
+    r"^(?:\(1\)(?:\s+[A-Z“\"(]|\s*$)|(?:The|A|An|In|For|If|Despite|Subject|Nothing|Every|Each|No|Without|On|Before|After|When|Where|Any|This|Except|Unless|To|It|All|Use|Radio|Directive|Regulation|Commission|UNECE|Paragraph)\s+[A-Za-z0-9]|[A-Z][A-Za-z0-9 ’'()-]{1,45}\s+(?:is|are|may|must|shall|applies|apply|does|do|has|have|means|includes)\b|1\s+[A-Z][a-z]+\s+[a-z])"
 )
 _BARE_RUNNING_SECTION = re.compile(r"^Section\s+\d{1,3}[A-Z]?$")
 # 多级小数编号:1.1 text / 19.4 / 3.1.1.1(最多六级,正文可在后面行)
@@ -271,6 +272,7 @@ def _numeric_header(
         num = (
             m.group("num")
             or m.group("num_sub")
+            or m.group("num_rep")
             or m.group("num_ocr")
             or m.group("num_rng")
             or m.group("num_bare")
@@ -278,6 +280,7 @@ def _numeric_header(
         rest = (
             m.group("rest")
             or m.group("rest_sub")
+            or m.group("rest_rep")
             or m.group("rest_ocr")
             or m.group("rest_rng")
             or ""
@@ -291,19 +294,22 @@ def _numeric_header(
         if m:
             rest = m.group("rest").rstrip()
             if rest.endswith(".") and not rest.lower().endswith("etc."):
-                return None
+                # 仅放行本身就是正文条款句（如加拿大法规 `2 In these Regulations,`、`3 It is a term...`）
+                if not (_SPACE_SECTION_BODY.match(rest) and len(rest) >= 18):
+                    return None
             if re.search(r"\s\d{1,3}$", rest) and not _SPACE_SECTION_TRAILING_REF.search(rest):
                 return None
             seq_lines = lookahead if lookahead else ((next_line,) if next_line is not None else ())
-            body_ok = False
-            for idx_la, raw_la in enumerate(seq_lines[:3]):
-                cand = raw_la.strip()
-                if _SPACE_SECTION_BODY.match(cand):
-                    body_ok = True
+            body_ok = bool(_SPACE_SECTION_BODY.match(rest) and len(rest) >= 14)
+            if not body_ok:
+                for idx_la, raw_la in enumerate(seq_lines[:3]):
+                    cand = raw_la.strip()
+                    if _SPACE_SECTION_BODY.match(cand):
+                        body_ok = True
+                        break
+                    if idx_la < 2 and _looks_like_wrap_or_subheading(cand):
+                        continue
                     break
-                if idx_la < 2 and _looks_like_wrap_or_subheading(cand):
-                    continue
-                break
             if body_ok:
                 return m.group("num"), "single", rest
     return None

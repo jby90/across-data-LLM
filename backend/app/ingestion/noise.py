@@ -89,16 +89,17 @@ _STATUTORY_CLAUSE_LINE_RE = re.compile(
 )
 _ADDRESS = re.compile(r"大道|大街|大楼|街\s*\d|路\s*\d|\d+\s*号楼|层\b|第\s*\d+\s*层|邮编|B\.?P\.?\s*\d|Avenue|Angle|Rue|Immeuble|Hay\s|Bd\.?|boulevard", re.IGNORECASE)
 
-_FR_ORD = r"(?:[\dIVXLC\u2160-\u217f]+[a-z]?|1er|1[eè]re|Ier|IIe|premier|premi[eè]re|deuxi[eè]me|troisi[eè]me|quatri[eè]me|cinqui[eè]me|sixi[eè]me|septi[eè]me|huiti[eè]me|neuvi[eè]me|dixi[eè]me|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|pr[ée]liminaire|unique|primero|primera|segundo|segunda|tercero|tercera|cuarto|cuarta|quinto|quinta|primo|prima|secondo|seconda|terzo|terza|sexto|sexta|s[ée]ptimo|s[ée]ptima|octavo|octava|noveno|novena|d[ée]cimo|d[ée]cima|eerste|tweede|derde|vierde|birinci|ikinci|[üu][çc][üu]nc[üu]|pierwszy|drugi|trzeci)"
+_FR_ORD = r"(?:[\dIVXLC\u2160-\u217f]+[a-z]?|1er|1[eè]re|Ier|IIe|premier|premi[eè]re|deuxi[eè]me|troisi[eè]me|quatri[eè]me|cinqui[eè]me|sixi[eè]me|septi[eè]me|huiti[eè]me|neuvi[eè]me|dixi[eè]me|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|pr[ée]liminaire|unique|primero|primera|segundo|segunda|tercero|tercera|cuarto|cuarta|quinto|quinta|primo|prima|secondo|seconda|terzo|terza|sexto|sexta|s[ée]ptimo|s[ée]ptima|octavo|octava|noveno|novena|d[ée]cimo|d[ée]cima|eerste|tweede|derde|vierde|birinci|ikinci|[üu][çc][üu]nc[üu]|d[öo]rd[üu]nc[üu]|be[şs]inci|alt[ıi]nc[ıi]|yedinci|sekizinci|dokuzuncu|onuncu|pierwszy|drugi|trzeci|kesatu|pertama|kedua|ketiga|keempat|kelima|keenam|ketujuh|kedelapan|kesembilan|kesepuluh|kesebelas|kedua\s*belas|ketiga\s*belas|keempat\s*belas|kelima\s*belas|keenam\s*belas|ketujuh\s*belas|kedelapan\s*belas|kesembilan\s*belas)"
 _HEADING = re.compile(
     r"^[\s\u200e\u200f\ufeff]*[（(]?\s*(第\s*[一二三四五六七八九十百零\dIVXLC\u2160-\u217f]+(?:\.\d+)?[a-zA-Z]?\s*(章|编|編|篇|部分|节|節|小节|分编|卷)|第\s*[一二三四五六七八九十]+\s*[：:]|序编(?:\s+\S.*)?$|"
     r"\d{1,2}\s*章(?:\s+[^。；！？\n]{1,40})?$|"
     r"제\s*\d+(?:조의\d+)?\s*(?:장|절|편|관)(?:\s+\S.*|\s*$)|"
-    r"(chapitre|chapter|titre|title|part|partie|livre|kapitel|teil|abschnitt|unterabschnitt|paragraphe|paragraaf|sous-section|subdivision|division|"
+    r"(chapitre|chapter|titre|title|part|partie|livre|kapitel|teil|abschnitt|unterabschnitt|paragraphe|paragraaf|paragraf|sous-section|subdivision|division|"
     r"hoofdstuk|hoofstuk|afdeling|onderafdeling|titel|boek|deel|cap[íi]tulo|t[íi]tulo|secci[óo]n|se[çc][ãa]o|subse[çc][ãa]o|sezione|capo|libro|livro|parte|"
     r"rozdzia[łl]|dzia[łl]|oddzia[łl]|b[öo]l[üu]m|k[ıi]s[ıi]m|bab|bagian|chương|chuong|mục|muc|phần|phan|rule|глава|раздел|подраздел|часть)\s+"
     + _FR_ORD
     + r"(?:\.\d+)?\.?(\b|(?=\s|$|[:.\-–—]))(?:\s*\([*\d]+\))?(?!\s*\()|"
+    r"(?:birinci|ikinci|[üu][çc][üu]nc[üu]|d[öo]rd[üu]nc[üu]|be[şs]inci|alt[ıi]nc[ıi]|yedinci|sekizinci|dokuzuncu|onuncu)\s+(?:b[öo]l[üu]m|k[ıi]s[ıi]m)\b|"
     r"a\s+f\s+d\s+e\s+l\s+i\s+n\s+g\s+\d+(?:\s+\S.*)?$|"
     r"disposici[óo]n(?:es)?\s+(?:adicional(?:es)?|transitoria(?:s)?|final(?:es)?|derogatoria(?:s)?|complementaria(?:s)?)\b.*$|"
     r"rule\s*$|"

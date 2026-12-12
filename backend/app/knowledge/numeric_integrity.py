@@ -109,8 +109,8 @@ def normalize(text: str) -> str:
     # Convert comma decimals before percentage / metric units (incl. "yüzde 2,5",
     # "ร้อยละ 2,5", "0,3 x", "1,80 metros", "19,5 ton").
     unit_tail = (
-        rf"%|{_PERCENT_WORDS_AFTER}|°|[kK]\b|kW\b|kg\b|g\b|mg\b|t\b|ton\b|tonnes?\b|tonnen?\b|"
-        r"m\b|metros?\b|metres?\b|meters?\b|dm\b|cm\b|mm\b|km\b|l\b|ml\b|[x×]\s|"
+        rf"%|{_PERCENT_WORDS_AFTER}|°|[kK]\b|kW\b|kg\b|g\b|mg\b|t\b|ton\b|tonnes?\b|tonnen?\b|t[ấa]n\b|"
+        r"m\b|m[eé]t\b|m[eè]tres?\b|metros?\b|meters?\b|metr\w*\b|dm\b|cm\b|mm\b|km\b|l\b|ml\b|[x×]\s|"
         r"毫克|微克|千克|公斤|克|吨|毫升|升|千米|公里|分米|厘米|毫米|米|千瓦|倍"
     )
     text = re.sub(
