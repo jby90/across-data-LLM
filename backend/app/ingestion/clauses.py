@@ -31,7 +31,7 @@ _KEYWORD_PATTERNS: list[re.Pattern[str]] = [
     re.compile(
         r"^(?:(?:Section|SECTION|Article|ARTICLE|Artikel|ARTIKEL|Art[ií]culo|ART[IÍ]CULO|Artigo|ARTIGO|Articolo|ARTICOLO|"
         r"Regulation|REGULATION|Rule|RULE|Clause|CLAUSE|Madde|MADDE|GEÇİCİ\s+MADDE|Geçici\s+Madde|"
-        r"Điều|ĐIỀU|Pasal|PASAL|Seksyen|SEKSYEN|Peraturan|PERATURAN|Art|ART)\s+|(?:Art|ART)[.,]\s*)"
+        r"Điều|ĐIỀU|Pasal|PASAL|Seksyen|SEKSYEN|Peraturan|PERATURAN|Art|ART)\s+|(?:Art|ART|Sec|SEC)[.,]\s*)"
         r"(?P<num>\d{1,3}\s*[–—]\s*\d{1,3}|\(\d+[A-Za-z]?\)|\d+[A-Za-z]?(?:\.\d+)*(?:[º°])?|[Pp]remier|PREMIER|1er|[Úú]nico|ÚNICO)"
         r"(?=\s|[.:—–-]|$)(?!\s*(?:Rev\.?\s*)?Ed\.?\b)(?!.*\bChapter\s+[A-Z0-9.-]+\s*$)[\s.:—–-]*(?P<rest>.*)$",
     ),
@@ -72,7 +72,7 @@ _ARTICLE_HEAD = re.compile(
     r"|^제\s*\d+\s*조"
     rf"|^(?:มาตรา|ข้อ)\s*[\d{_THAI_DIGITS}]+"
 )
-_SECTION_WORD = re.compile(r"^(?:Section|SECTION)\s+\d")
+_SECTION_WORD = re.compile(r"^(?:(?:Section|SECTION)\s+|(?:Sec|SEC)\.\s*)\d")
 _PARAGRAPH_SYMBOL = re.compile(r"^§\s*\d")
 _AR_FIRST = ("الأول", "الاول")
 _SG_SECTION = re.compile(

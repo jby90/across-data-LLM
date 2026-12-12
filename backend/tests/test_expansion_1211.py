@@ -115,6 +115,10 @@ def test_source_lock_registers_new_official_regulators_and_rejects_unofficial() 
         "http://www.kremlin.ru/acts/bank/42128",
         "https://eec.eaeunion.org/comission/department/deptexreg/",
         "https://www.mot.gov.qa/en",
+        "https://www.lachambre.be/FLWB/PDF/55/3862/55K3862003.pdf",
+        "https://elibrary.judiciary.gov.ph/thebookshelf/showdocs/2/50264",
+        "https://www2.camara.leg.br/legin/fed/lei/1997/lei-9503-23-setembro-1997-372348-normaatualizada-pl.html",
+        "https://bibliotecadigital.mj.gov.br/bitstream/1/13458/2/RES_ANPD_2024_19.pdf",
     ):
         basis = require_official(url)
         assert "官方站点" in basis
@@ -360,3 +364,63 @@ def test_is_numeric_only_has_no_redos_on_long_dot_leader_toc() -> None:
     elapsed_ms = (time.perf_counter() - t0) * 1000
     assert res is True
     assert elapsed_ms < 200.0, f"is_numeric_only took {elapsed_ms:.1f} ms (ReDoS regression!)"
+
+
+def test_split_clauses_recognizes_abbreviated_sec_headings() -> None:
+    pages = [
+        "\n".join(
+            [
+                "REPUBLIC ACT NO. 10175",
+                "SECTION 1. Title. — This Act shall be known as the Cybercrime Prevention Act.",
+                "SEC. 2. Declaration of Policy. — The State recognizes the vital role of ICT.",
+                "SEC. 3. Definition of Terms. — For purposes of this Act, the following terms apply.",
+                "SEC. 4. Cybercrime Offenses. — Illegal access and data interference are punishable.",
+            ]
+        )
+    ]
+    clauses, strat = split_clauses(pages)
+    assert strat == "numbered"
+    assert [c.clause_number for c in clauses if c.clause_number] == ["1", "2", "3", "4"]
+
+
+def test_paddle_ocr_supports_multilingual_latin_and_cyrillic_codes() -> None:
+    from app.ingestion.ocr_paddle import PADDLE_LANG
+
+    for code in ("ar", "en", "fr", "es", "pt", "de", "ru", "id", "tr", "vi"):
+        assert code in PADDLE_LANG
+
+
+def test_clean_text_strips_wrapped_portuguese_and_roman_article_division_headings() -> None:
+    from app.ingestion.noise import clean_text
+
+    br_wrapped = (
+        "Art. 37. O regulamento disporá sobre o funcionamento do Conselho.\n"
+        "TÍTULO\nIV\nDA\nATIVIDADE E DO CONTROLE"
+    )
+    assert clean_text(br_wrapped) == "Art. 37. O regulamento disporá sobre o funcionamento do Conselho."
+
+    br_livro = (
+        "Art. 7º Normas gerais aplicam-se ao setor.\n"
+        "LIVRO II\nDO ÓRGÃO REGULADOR\nTÍTULO\nI\nDA CRIAÇÃO"
+    )
+    assert clean_text(br_livro) == "Art. 7º Normas gerais aplicam-se ao setor."
+
+    ph_div = (
+        "SEC. 13. Payment of taxes upon registration.—No original registration shall be accepted.\n"
+        "ARTICLE III.—Registration Certificates, Records, Number Plates"
+    )
+    assert clean_text(ph_div) == "SEC. 13. Payment of taxes upon registration.—No original registration shall be accepted."
+
+
+def test_unwrap_layout_lines_preserves_annex_and_technical_standard_table_rows() -> None:
+    from app.knowledge.translator import unwrap_layout_lines
+
+    src = (
+        "Annex 1: Standards for Mobile Devices\n"
+        "ETSI EN 301 908-14\n"
+        "ETSI EN 301 908-15\n"
+        "3GPP TS 38.521 -3\n"
+        "Annex 2: Standards for Base Stations"
+    )
+    out = unwrap_layout_lines(src)
+    assert out.splitlines() == src.splitlines()

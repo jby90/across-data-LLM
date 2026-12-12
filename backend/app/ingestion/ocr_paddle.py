@@ -30,8 +30,28 @@ _RECOGNITION_LOCK = threading.Lock()
 
 WORKER = Path(__file__).with_name("ocr_paddle_worker.py")
 # PaddleOCR 的语种代码；没列出的语言不走这个引擎
-# 阿拉伯文字用阿拉伯模型；法语用拉丁（法语）模型：本机没有 Tesseract 时，法语扫描件靠它才能入库
-PADDLE_LANG = {"ar": "ar", "fa": "ar", "ur": "ar", "fr": "fr"}
+# 支持阿拉伯语、拉丁语系及西里尔语系扫描件，使无本地 Tesseract 环境下仍可完成多语种官方扫描法规入库
+PADDLE_LANG = {
+    "ar": "ar",
+    "fa": "ar",
+    "ur": "ar",
+    "en": "en",
+    "fr": "fr",
+    "es": "es",
+    "pt": "pt",
+    "de": "german",
+    "it": "it",
+    "id": "id",
+    "ms": "ms",
+    "nl": "nl",
+    "pl": "pl",
+    "sv": "sv",
+    "tr": "tr",
+    "vi": "vi",
+    "ru": "ru",
+    "kk": "ru",
+    "ky": "ru",
+}
 # 识别子进程每完成一页会在标准错误里写一行“page i/n”。只要还在出页就不算超时；
 # 连续这么久一页都出不来才判定卡死。不再用“每页秒数 × 页数”的总上限：页面文字密的文件
 # 一页要好几分钟，按总上限会把正常前进的识别在中途杀掉，已做的页全部白费（实测 28 页的电信监管法）。

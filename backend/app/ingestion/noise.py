@@ -95,7 +95,7 @@ _HEADING = re.compile(
     r"\d{1,2}\s*章(?:\s+[^。；！？\n]{1,40})?$|"
     r"제\s*\d+(?:조의\d+)?\s*(?:장|절|편|관)(?:\s+\S.*|\s*$)|"
     r"(chapitre|chapter|titre|title|part|partie|livre|kapitel|teil|abschnitt|unterabschnitt|paragraphe|paragraaf|sous-section|subdivision|division|"
-    r"hoofdstuk|hoofstuk|afdeling|onderafdeling|titel|boek|deel|cap[íi]tulo|t[íi]tulo|secci[óo]n|se[çc][ãa]o|sezione|capo|libro|parte|"
+    r"hoofdstuk|hoofstuk|afdeling|onderafdeling|titel|boek|deel|cap[íi]tulo|t[íi]tulo|secci[óo]n|se[çc][ãa]o|subse[çc][ãa]o|sezione|capo|libro|livro|parte|"
     r"rozdzia[łl]|dzia[łl]|oddzia[łl]|b[öo]l[üu]m|k[ıi]s[ıi]m|bab|bagian|chương|chuong|mục|muc|phần|phan|rule|глава|раздел|подраздел|часть)\s+"
     + _FR_ORD
     + r"(?:\.\d+)?\.?(\b|(?=\s|$|[:.\-–—]))(?:\s*\([*\d]+\))?(?!\s*\()|"
@@ -105,6 +105,7 @@ _HEADING = re.compile(
     r"\d+\s*kap\.(?=\s|$)|"
     r"(\d+|[IVXLC]+)\.\s*(?:b[öo]l[üu]m|k[ıi]s[ıi]m)\b|"
     r"section\s+" + _FR_ORD + r"\.?(?:\s*\([*\d]+\))?(?:\s*[:.\-–—]\s*\D|\s*$)|"
+    r"article\s+[IVXLC]+\.?[—–-]\s*\S|"
     r"Section\s+\d+[A-Za-z]*(?:\(\d+\))?\s*$|"
     r"(الباب|الفصل|القسم|الكتاب|الفرع)(?:\s+\S+|(?:ال|األ|الأ)\S*))",
     re.IGNORECASE,
@@ -175,6 +176,12 @@ def _short_title(line: str) -> bool:
     )
 
 
+_BARE_DIVISION_KW = re.compile(
+    r"^(?:livro|libro|livre|t[íi]tulo|titre|title|cap[íi]tulo|chapitre|chapter|se[çc][ãa]o|subse[çc][ãa]o|secci[óo]n|section|part|partie)$",
+    re.IGNORECASE,
+)
+
+
 def _drop_trailing_heading(lines: list[str]) -> list[str]:
     """The next chapter's heading (and its one- to five-line wrapped title) left at the end of a clause."""
     out = list(lines)
@@ -185,7 +192,12 @@ def _drop_trailing_heading(lines: list[str]) -> list[str]:
         peeled = False
         for title_lines in (5, 4, 3, 2, 1, 0):  # “第八章” + 一至五行折行标题，或只有“第八章 …”一行
             k = end - 1 - title_lines
-            if k < 1 or not _is_heading_line(out[k]):
+            if k < 1:
+                continue
+            head_ok = _is_heading_line(out[k])
+            if not head_ok and k + 1 < end and _BARE_DIVISION_KW.match(out[k].strip()):
+                head_ok = _is_heading_line(f"{out[k].strip()} {out[k + 1].strip()}")
+            if not head_ok:
                 continue
             # 若前一行停在介词/冠词/逗号（如 "prévus au\nchapitre II..." 或 "offences under\nPart 3."），绝不是下一章标题
             p = k - 1

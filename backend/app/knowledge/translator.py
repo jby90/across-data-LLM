@@ -984,7 +984,9 @@ def _build_translation_prompts(
 
 
 _LIST_START = re.compile(  # a list item, footnote or heading starts here: never join it to the line above
-    r"^\s*(?:\(?[0-9a-zA-Z]{1,3}[.)]\s|[-•–—*£§†‡®©]\s|\([ivxIVX]+\)|Article\b|Section\b|المادة|第)"
+    r"^\s*(?:\(?[0-9a-zA-Z]{1,3}[.)]\s|[-•–—*£§†‡®©]\s|\([ivxIVX]+\)|"
+    r"Article\b|Section\b|Annex\b|Appendix\b|Schedule\b|المادة|第|"
+    r"(?:ETSI|3GPP|IEC|ISO|ITU|ANSI|CISPR|IEEE)\s+[A-Z0-9])"
 )
 
 
