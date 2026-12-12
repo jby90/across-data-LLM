@@ -61,7 +61,7 @@ MAX_CHUNK_NUMBERS = 30
 DEFAULT_CONCURRENCY = 4
 
 _META_POLLUTION_RE = re.compile(
-    r"\[REDACTED_[A-Z_]+\]|<Placeholder>|<占位符>"
+    r"\[REDACTED_[A-Z_]+\]|<Placeholder>|<占位符>|\ufffd"
     r"|_*CYSH_[A-Za-z0-9_]*"
     r"|无法执行(?:该)?翻译|无法完成(?:该)?翻译|待翻译原文仅包含|不含任何可翻译|没有可据以(?:逐句)?忠实翻译"
     r"|原文仅含(?:分隔线|装饰性|页码|标点)|无可翻译的?(?:法律)?正文|〔此段暂无中文〕"
@@ -708,6 +708,13 @@ def verify_translation(
         cjk_ratio = compute_cjk_ratio(trans_clean)
     if cjk_ratio < 0.30:
         issues.append(f"CJK 字符占比未达标: {cjk_ratio:.1%} < 30.0%")
+    # 日文原文因含大量汉字容易绕过纯 CJK 占比门槛：剔除括号原词后若仍残留大片日文假名则拦截
+    if re.search(r"[\u3040-\u30ff]", orig_clean):
+        trans_no_parens = re.sub(r"[（(][^（）()]{0,120}[）)]", "", trans_clean)
+        if re.search(r"[\u3040-\u30ff]{6,}", trans_no_parens) or len(
+            re.findall(r"[\u3040-\u30ff]", trans_no_parens)
+        ) >= 15:
+            issues.append("译文残留大片未翻译的日文假名，须将全部日文条款完整译为简体中文")
 
     # ③ 术语表要求的译法全部出现
     updated_hits: list[dict] = []

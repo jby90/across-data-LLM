@@ -137,7 +137,10 @@ _ARABIC_PAREN = re.compile(r"[（(]\s*" + _ARABIC + r"(?:" + _ARABIC + r"|[\s\-�
 _ARABIC_RUN = re.compile(_ARABIC + r"+(?:\s+" + _ARABIC + r"+)*")
 _CURRENCY = [(re.compile(r"\s*جني(?:ه|هاً|ها)\s*"), "埃及镑"), (re.compile(r"\s*(?:ليرة|ل\.ل\.?)\s*"), "黎巴嫩镑"), (re.compile(r"\s*(?:دينار|د\.ت\.?)\s*"), "第纳尔"), (re.compile(r"\s*درهم\s*"), "迪拉姆")]
 _CJK = re.compile(r"[一-鿿]")
-_INDIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
+_INDIC_DIGITS = str.maketrans(
+    "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹০১২৩৪৫৬৭৮৯๐๑๒๓๔๕๖๗๘๙٫٬",
+    "0123456789012345678901234567890123456789.,",
+)
 _ABJAD = {"أ": "一", "ا": "一", "ب": "二", "ج": "三", "د": "四", "هـ": "五", "ه": "五", "و": "六", "ز": "七", "ح": "八", "ط": "九", "ي": "十"}
 _ABJAD_ITEM = re.compile(r"(^|\n)\s*(هـ|[أابجدهوزحطي])\s*[-–).]\s*")
 RETRANSLATE_ARABIC = 12  # 译文里没译的阿拉伯字母超过这么多：删掉会断句，整条重译
@@ -356,7 +359,19 @@ _MARGIN_UNIT_GUARD = (
 
 
 _EDITORIAL_FN_INLINE = re.compile(
-    r"(?<![A-Za-z0-9])F\d{1,4}(?=[A-Za-z“\"‘'(])|(?<=\bAct\s(?:18|19|20)\d{2})[ \t]+M\d{1,3}(?=[;.,)\s]|$)"
+    r"(?<![A-Za-z0-9])F\d{2,4}(?=[A-Za-z\u4e00-\u9fff“\"‘'(（…，,])"
+    r"|(?<![A-Za-z0-9])F\d{2,4}[a-z](?=[A-Z\u4e00-\u9fff“\"‘'(（…，,])"
+    r"|(?<![A-Za-z0-9])F[1-9](?=[A-Za-z“\"‘'(（…]|(?!级|类|型|版|赛|键)[\u4e00-\u9fff])"
+    r"|(?<![A-Za-z0-9])F\d{1,4}[a-z]?(?=[ \t]+F\d{1,4})"
+    r"|(?<![A-Za-z0-9])F\d{2,4}[a-z]?[ \t]+(?=[A-Za-z\u4e00-\u9fff“\"‘'(（…])"
+    r"|(?<![A-Za-z0-9])F\d{1,4}[a-z]?(?=[。\.]{2,}|[ \t]*[。.;；，,](?=\s|$))"
+    r"|(?<=\bAct\s(?:18|19|20)\d{2})[ \t]+M\d{1,3}(?=[;.,)\s]|$)"
+    r"|(?<=\bOrder\s(?:18|19|20)\d{2})[ \t]+M\d{1,3}(?=[;.,)\s]|$)"
+    r"|(?<=\bRegulations\s(?:18|19|20)\d{2})[ \t]+M\d{1,3}(?=[;.,)\s]|$)"
+    r"|(?<=法案》)[ \t]*M\d{1,3}(?!类|级|型)(?=[\u4e00-\u9fff；;，,。.)）”、\s]|$)"
+    r"|(?<=法令》)[ \t]*M\d{1,3}(?!类|级|型)(?=[\u4e00-\u9fff；;，,。.)）”、\s]|$)"
+    r"|(?<=条例》)[ \t]*M\d{1,3}(?!类|级|型)(?=[\u4e00-\u9fff；;，,。.)）”、\s]|$)"
+    r"|(?<=法》)[ \t]*M\d{1,3}(?!类|级|型)(?=[\u4e00-\u9fff；;，,。.)）”、\s]|$)"
 )
 
 
@@ -450,8 +465,12 @@ def clean_translation(text: str | None) -> str:
         lambda m: f"{int(m.group(1))}年{int(m.group(2))}月{int(m.group(3))}日",
         out,
     )
-    if _CJK.search(out) and re.search(_ARABIC, out):
+    if _CJK.search(out):
+        # 阿拉伯-印度数字、波斯数字、孟加拉数字与泰文数字在中文译文中统一转为标准阿拉伯数字 0-9
         out = out.translate(_INDIC_DIGITS)
+        # 英国等废止条款的连续句点/省略号折行收拢为标准中文省略号
+        out = re.sub(r"[。]{6,}|[…]{4,}|(?:\.[ \t]*){8,}", "……", out)
+    if _CJK.search(out) and re.search(_ARABIC, out):
         out = re.sub(r"٪\s*(\d+(?:,\d{3})*(?:\.\d+)?)", r"\1%", out)
         out = out.replace("٪", "%")
         # 条目序号“أ- ب- ج-”换成“（一）（二）（三）”，不能删
@@ -469,7 +488,8 @@ def clean_translation(text: str | None) -> str:
         "",
         out,
     ).strip()
-    return out if len(out) >= 10 else text
+    fallback = text.translate(_INDIC_DIGITS) if _CJK.search(text) else text
+    return out if len(out) >= 10 else fallback
 
 
 def what_changed(before: str, after: str) -> list[str]:

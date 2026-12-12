@@ -621,7 +621,8 @@ async def _call_llm_doc_relevance(
     system_prompt = (
         "你是跨境智能网联汽车与数据合规专家。请把给定法规文件分为三档:\n"
         "- relevant(核心): 与「智能网联汽车数据、车联网/物联网、个人数据保护、数据跨境传输、"
-        "网络安全、自动驾驶道路测试或准入监管」直接相关的主法、核心条例、指南;\n"
+        "网络安全、自动驾驶道路测试或准入监管、道路交通与机动车安全管理、车辆型式认证与技术合规、"
+        "车载无线电与电信终端设备型号核准、高精地图与空间地理信息管理」直接相关的主法、核心条例、标准、指南;\n"
         "- related(相关): 属于上述核心法规的配套法规体系(如罚则和解、执法机关名录、上诉程序、"
         "营销触达登记、法定机构名录等),与核心法规同一法律制度,内容较外围;\n"
         "- out_of_scope(范围外): 与上述主题无关的其他领域立法(如法院诉讼程序改革、"
@@ -679,9 +680,13 @@ _RELATED_REGIME_HINT_RE = re.compile(
 
 # 规则对核心文件的初判提示(仅作为大模型提示与无模型时的兜底,不再短路大模型判定)
 _CORE_TITLE_HINT_RE = re.compile(
-    r"(?:personal\s+data\s+protection|autonomous\s+motor\s+vehicles|transfer\s+limitation|"
+    r"(?:personal\s+data\s+protection|autonomous\s+(?:motor\s+)?vehicles?|transfer\s+limitation|"
     r"key\s+concepts\s+in\s+the\s+pdpa|09-08|2004-63|151|81/2018|iot|"
-    r"انترنت\s+الأشياء|حماية\s+البيانات|données\s+à\s+caractère\s+personnel)",
+    r"road\s+(?:traffic|transport|vehicles?)|motor\s+vehicles?|type\s+approval|spatial\s+data|"
+    r"radio\s*communications?|radio\s+equipment|telecommunications?|cyber\s*security|"
+    r"codice\s+della\s+strada|c[óo]digo\s+de\s+tr[áa]nsito|tr[áa]nsito|giao\s+th[ôo]ng|"
+    r"дорожном\s+движении|оценке\s+соответствия|自動運転|自動運行装置|道路運送車両|"
+    r"المرور|انترنت\s+الأشياء|حماية\s+البيانات|données\s+à\s+caractère\s+personnel)",
     re.IGNORECASE,
 )
 
@@ -780,65 +785,114 @@ def align_verbatim_quote(original_text: str, candidate_quote: str) -> str | None
         except re.error:
             pass
 
+    # 4. 非空格分词文字（日/中/泰等 PDF 硬折行）去空白索引对齐，仍严格返回原文精确逐字切片
+    cand_compact = "".join(ch for ch in cand if not ch.isspace())
+    if len(cand_compact) >= 8:
+        orig_chars: list[str] = []
+        orig_pos: list[int] = []
+        for idx, ch in enumerate(orig):
+            if not ch.isspace():
+                orig_chars.append(ch)
+                orig_pos.append(idx)
+        orig_compact = "".join(orig_chars)
+        pos = orig_compact.lower().find(cand_compact.lower())
+        if pos >= 0:
+            start_idx = orig_pos[pos]
+            end_idx = orig_pos[pos + len(cand_compact) - 1] + 1
+            sliced = orig[start_idx:end_idx].strip()
+            if len(sliced) >= 8 and sliced in orig:
+                return sliced
+
     return None
 
 
-# 各关系类型的多语种(英/法/阿/中)语义特征词,用于与类型约束矩阵配合拦截错配
+# 各关系类型的多语种(覆盖英/法/阿/中/日/韩/西/葡/德/意/荷/波/瑞/俄/土/印尼/马来/越/泰/孟加拉/希伯来)语义特征词
 _RELATION_SEMANTIC_PATTERNS: dict[RelationType, re.Pattern[str]] = {
     RelationType.AMENDS: re.compile(
         r"(?:\bamend(?:s|ed|ing|ment)?\b|\bsubstitut(?:e|ed|ing)\b|\binsert(?:s|ed|ing)\b|"
-        r"\bdelet(?:e|ed|ing)\b|\bmodifi(?:e|é|er|cation)\b|\bremplac(?:é|er)\b|"
-        r"تعديل|يعدل|تُعدل|يستبدل|修订|修改)",
+        r"\bdelet(?:e|ed|ing)\b|\bmodifi(?:e|é|er|cation|ca|car|cación)\b|\bremplac(?:é|er)\b|"
+        r"\bänder(?:t|ung)\b|\bzmienia\b|\bwijzig\w*\b|\baltera(?:ção|r)?\b|\bdeğiştir\w*\b|\bdiubah\b|\bsửa\s+đổi\b|"
+        r"изменен\w*|дополнен\w*|تعديل|يعدل|تُعدل|يستبدل|修订|修改|改正|改定|개정|แก้ไขเพิ่มเติม|সংশোধন|תיקון)",
         re.IGNORECASE,
     ),
     RelationType.REPEALS: re.compile(
         r"(?:\brepeal(?:s|ed|ing)?\b|\brevok(?:e|es|ed|ing|ation)\b|\bcancel(?:s|led|lation)?\b|"
-        r"\babrog(?:e|é|er|ation)\b|\bannul(?:e|é|er|ation)\b|"
-        r"إلغاء|يلغى|تلغى|تُلغى|ملغى|废止|撤销)",
+        r"\babrog(?:e|é|er|ation|a)\b|\bannul(?:e|é|er|ation)\b|\bderog(?:a|ado|ación)\b|\brevog(?:a|ado)\b|"
+        r"\baufgehoben\b|\buchyla\b|\bingetrokken\b|\byürürlükten\s+kaldır\w*\b|\bdicabut\b|\bbãi\s+bỏ\b|"
+        r"утратил\w*\s+силу|отмен\w*|إلغاء|يلغى|تلغى|تُلغى|ملغى|废止|撤销|廃止|폐지|ยกเลิก|রহিত|בוטל)",
         re.IGNORECASE,
     ),
     RelationType.PROHIBITS: re.compile(
         r"(?:\bmust\s+not\b|\bshall\s+not\b|\bno\s+person\s+shall\b|\bprohibit(?:s|ed|ion)?\b|"
         r"\bunlawful\b|\bforbidden\b|\bnot\s+transfer\b|\bnot\s+collect\b|\bnot\s+use\b|"
-        r"\binterdit\b|\bne\s+peut\b|\bnul\s+ne\s+peut\b|"
-        r"يحظر|لا\s+يجوز|يمنع|ممنوع|禁止|不得)",
+        r"\binterdit\b|\bne\s+peut\b|\bnul\s+ne\s+peut\b|\bprohib(?:e|ido|ición)\b|\bproib(?:e|ido)\b|"
+        r"\bvietato\b|\bverboten\b|\bdarf\s+nicht\b|\bverboden\b|\bzabrania\b|\bförbjud\w*\b|"
+        r"\byasak\w*\b|\bdilarang\b|\bnghiêm\s+cấm\b|\bkhông\s+được\b|"
+        r"запреща\w*|не\s+допуска\w*|يحظر|لا\s+يجوز|يمنع|ممنوع|禁止|不得|"
+        r"してはならない|禁止|ならない|금지|아니\s*된다|ห้าม|নিষিদ্ধ|করিবে\s+না|אסור)",
         re.IGNORECASE,
     ),
     RelationType.REQUIRES: re.compile(
         r"(?:\bmust\b|\bshall\b|\brequire(?:s|d|ment|ments)?\b|\bobligation\b|\bduty\b|"
         r"\bensure\b|\bnotify\b|\bdesignate\b|\bappoint\b|\bretain\b|\bkeep\b|\bmaintain\b|"
         r"\bdoit\b|\bdoivent\b|\btenu(?:e|s)?\b|\bobligatoire\b|\bincombe\b|"
-        r"يجب|يلتزم|يتعين|تلتزم|وجب|تخضع|يخضع|يشترط|يتوجب|应当|必须|强制)",
+        r"\bdeber[áa]n?\b|\bobligaci[óo]n\b|\bobligatorio\b|\bdevem?\b|\bobrigat[óo]ri\w*\b|"
+        r"\bdeve\b|\bdevono\b|\bobblig\w*\b|\bmuss\b|\bmüssen\b|\bverpflichtet\b|\bmoet\w*\b|\bverplicht\w*\b|"
+        r"\bobowi[ąa]z\w*\b|\bskall\b|\bmåste\b|\bzorun\w*\b|\byükümlü\w*\b|\bgerekir\b|"
+        r"\bwajib\b|\bharus\b|\bphải\b|\bnghĩa\s+vụ\b|\bbắt\s+buộc\b|"
+        r"обязан\w*|должн\w*|треб\w*|необходим\w*|подлеж\w*|"
+        r"يجب|يلتزم|يتعين|تلتزم|وجب|تخضع|يخضع|يشترط|يتوجب|应当|必须|强制|"
+        r"遵守|適合|しなければならない|ものとする|必要|求められ|義務|備える|確保|届け出|届出|基準|"
+        r"하여야\s+한다|의무|준수|ต้อง|มีหน้าที่|বাধ্য|করিতে\s+হইবে|חייב|נדרש)",
         re.IGNORECASE,
     ),
     RelationType.EXEMPTS: re.compile(
         r"(?:\bexempt(?:s|ed|ion|ions)?\b|\bexception(?:s)?\b|\bdoes\s+not\s+apply\b|"
         r"\bdo\s+not\s+apply\b|\bnot\s+required\b|\bwithout\s+(?:the\s+)?consent\b|"
         r"\bdata\s+intermediary\b|\bschedule\b|\bdispens(?:e|é)\b|\bne\s+s['’]applique\s+pas\b|"
-        r"\bdérogation\b|استثناء|يعفى|معفى|لا\s+تسري|لا\s+يخضع|إعفاء|豁免|不适用|例外)",
+        r"\bdérogation\b|\bexcepc?i[óo]n\b|\bexento\b|\bisent\w*\b|\besenzion\w*\b|\bausnahme\b|\bgilt\s+nicht\b|"
+        r"\buitzondering\b|\bwyj[ąa]t\w*\b|\bundantag\b|\bistisna\b|\bmuaf\b|\bdikecualikan\b|\bmiễn\s+trừ\b|\bngoại\s+lệ\b|"
+        r"исключен\w*|освобожда\w*|не\s+распространя\w*|"
+        r"استثناء|يعفى|معفى|لا\s+تسري|لا\s+يخضع|إعفاء|豁免|不适用|例外|"
+        r"除く|適用しない|免除|例外|제외|면제|ยกเว้น|অব্যাহতি|פטור)",
         re.IGNORECASE,
     ),
     RelationType.PENALIZES: re.compile(
         r"(?:\boffence\b|\bfine(?:d|s)?\b|\bpenalt(?:y|ies)\b|\bimprisonment\b|"
         r"\bliable\s+on\s+conviction\b|\bfinancial\s+penalty\b|\bconviction\b|\bsanction(?:s)?\b|"
         r"\bamende(?:s)?\b|\bpuni(?:e|s)?\b|\bemprisonnement\b|\bpénalit(?:é|és)\b|\binfraction\b|"
-        r"عقوبة|عقوبات|غرامة|يعاقب|حبس|سجن|مخالفة|罚款|罚金|处罚|监禁)",
+        r"\bmulta\w*\b|\bsanci[óo]n\w*\b|\bpenalidad\w*\b|\bpena\b|\binfraç[ãa]o\b|\bsanzion\w*\b|"
+        r"\bbußgeld\b|\bgeldstrafe\b|\bfreiheitsstrafe\b|\bboete\b|\bkara\b|\bgrzywn\w*\b|\bböter\b|"
+        r"\bceza\w*\b|\bpidana\b|\bdenda\b|\bsanksi\b|\bxử\s+phạt\b|\bphạt\s+tiền\b|"
+        r"штраф\w*|наказан\w*|лишени\w*\s+свободы|ответственност\w*|санкц\w*|"
+        r"عقوبة|عقوبات|غرامة|يعاقب|حبس|سجن|مخالفة|罚款|罚金|处罚|监禁|"
+        r"罰金|懲役|過料|罰則|処する|벌금|징역|과태료|처벌|โทษ|ปรับ|จำคุก|দণ্ড|জরিমানা|কারাদণ্ড|קנס|מאסר)",
         re.IGNORECASE,
     ),
     RelationType.RESTRICTS_CROSS_BORDER: re.compile(
         r"(?:\btransfer(?:s|red|ring)?\b.*\boutside\b|\boutside\s+singapore\b|"
         r"\bcross[- ]border\b|\bcountry\s+or\s+territory\s+outside\b|"
-        r"\babroad\b|\bforeign\s+country\b|"
+        r"\babroad\b|\bforeign\s+country\b|\bthird\s+countr(?:y|ies)\b|"
         r"\btransfert\b|\btransfér(?:er|é|és)\b|\bhors\s+du\s+territoire\b|"
         r"\bà\s+l['’]étranger\b|\b(?:pays|état|etat)\s+étranger\b|"
-        r"خارج|عبر\s+الحدود|دولة\s+أجنبية|نقل\s+البيانات|نقل.*أجنبية|跨境|出境|境外)",
+        r"\btransferencia\b|\bpa[íi]s(?:es)?\s+tercero\b|\bexterior\b|\bdrittland\b|\bübermittlung\b|"
+        r"\bpaństw\w*\s+trzeci\w*\b|\byurt\s+dışı\w*\b|\bluar\s+negeri\b|\bra\s+nước\s+ngoài\b|"
+        r"трансграничн\w*|иностранн\w*\s+государств\w*|"
+        r"خارج|عبر\s+الحدود|دولة\s+أجنبية|نقل\s+البيانات|نقل.*أجنبية|跨境|出境|境外|"
+        r"外国にある第三者|国外|국외\s*이전|ต่างประเทศ|বিদেশে|חוץ\s+לארץ)",
         re.IGNORECASE | re.DOTALL,
     ),
     RelationType.REQUIRES_ADMISSION: re.compile(
         r"(?:\bauthoris(?:e|ed|ation)\b|\bapprov(?:e|ed|al)\b|\btrial\b|\blicen[cs](?:e|ed|ing)\b|"
-        r"\bpermit\b|\bregistration\b|\bapplication\b|\bprior\s+approval\b|"
+        r"\bpermit\b|\bregistration\b|\bapplication\b|\bprior\s+approval\b|\bcertificat(?:e|ion)\b|\bhomologat\w*\b|"
         r"\bautorisation\b|\bdéclaration\s+préalable\b|\bhomologation\b|\bagrément\b|"
-        r"ترخيص|تصريح|موافقة\s+مسبقة|تسجيل|اعتماد|准入|许可|批准|审批|备案|路测申请)",
+        r"\bautorizaci[óo]n\b|\bhomologaci[óo]n\b|\blicencia\b|\bpermiso\b|\bregistro\b|"
+        r"\bgenehmigung\b|\bzulassung\b|\btypgenehmigung\b|\bomologazione\b|\bgoedkeuring\b|"
+        r"\bzezwoleni\w*\b|\bgodkännande\b|\bonay\w*\b|\blisans\b|\bruhsat\b|\bizin\b|\bsertifikasi\b|"
+        r"\bgiấy\s+phép\b|\bchứng\s+nhận\b|\bđăng\s+ký\b|\bkiểm\s+định\b|"
+        r"разрешени\w*|лицензи\w*|сертификац\w*|оценк\w*\s+соответствия|регистрац\w*|допуск\w*|одобрени\w*|"
+        r"ترخيص|تصريح|موافقة\s+مسبقة|تسجيل|اعتماد|准入|许可|批准|审批|备案|路测申请|"
+        r"許可|認可|認証|指定|登録|型式|保安基準|허가|인가|승인|등록|인증|ใบอนุญาต|รับรอง|จดทะเบียน|লাইসেন্স|অনুমোদন|নিবন্ধন|רישיון|אישור)",
         re.IGNORECASE,
     ),
 }
@@ -2194,7 +2248,7 @@ async def _extract_knowledge_for_country_impl(
         in_extraction_scope = rel_status in ("relevant", "related")
         doc_counts[rel_status] = doc_counts.get(rel_status, 0) + 1
         if not in_extraction_scope:
-            # 范围外文件保留图谱节点(带范围标签),但清除此前可能由它产生的未复核语义边
+            # 范围外文件保留图谱节点(带范围标签),但清除此前可能由它产生的未复核与已批准语义边
             clause_ids_of_doc = [c.id for c in clauses]
             from app.knowledge.history import snapshot
 
@@ -2203,7 +2257,12 @@ async def _extract_knowledge_for_country_impl(
                     select(KgEdge).where(
                         KgEdge.evidence_clause_id.in_(clause_ids_of_doc),
                         KgEdge.is_structural.is_(False),
-                        KgEdge.review_status == GraphReviewStatus.PENDING_REVIEW.value,
+                        KgEdge.review_status.in_(
+                            (
+                                GraphReviewStatus.PENDING_REVIEW.value,
+                                GraphReviewStatus.APPROVED.value,
+                            )
+                        ),
                     )
                 )
             ).all():

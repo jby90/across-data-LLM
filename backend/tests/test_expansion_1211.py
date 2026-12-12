@@ -470,3 +470,99 @@ def test_numeric_integrity_normalizes_vietnamese_metric_comma_decimals() -> None
     from app.knowledge.numeric_integrity import tokens
 
     assert tokens("chiều cao dưới 1,35 mét") == tokens("身高不足1,35米")
+
+
+def test_translator_gate4_blocks_utf8_replacement_mojibake() -> None:
+    from app.knowledge.translator import verify_translation
+
+    ok, issues, _ = verify_translation(
+        "Section 65. Access to data is allowed only where necessary.",
+        "第65条 仅在确有必\ufffd访问数据时方可访问。",
+        [],
+    )
+    assert ok is False
+    assert any("严禁入库" in msg for msg in issues)
+
+    ok_jp, issues_jp, _ = verify_translation(
+        "運転者が警報に従って運転操作を行わないときは、MRMが作動し安全に停止する。",
+        "運転者が警報に従って運転操作を行わないときは、MRMが作動し安全に停止する。",
+        [],
+    )
+    assert ok_jp is False
+    assert any("日文假名" in msg for msg in issues_jp)
+
+
+def test_clean_translation_normalizes_bengali_thai_digits_and_uk_markers() -> None:
+    from app.ingestion.noise import clean_translation
+
+    th_zh = "第๔๒条 网络安全维护政策须包含：（๑）整合管理；（๒）建立机制。"
+    assert clean_translation(th_zh) == "第42条 网络安全维护政策须包含：（1）整合管理；（2）建立机制。"
+
+    bd_zh = "第৭৫条 罚款不得超过৭৫০০塔卡。"
+    assert clean_translation(bd_zh) == "第75条 罚款不得超过7500塔卡。"
+
+    uk_zh = (
+        "F39符合性声明与F40UK标志10。\n"
+        "F267a型式认证规定。\n"
+        "“1994年法令”指《1994年车辆消费税与登记法令》M5；\n"
+        "F76（2）。。。。。。。。。。。\n"
+        "适用于M1类及N1类机动车辆，遵循F1级技术要求。"
+    )
+    cleaned = clean_translation(uk_zh)
+    assert "F39" not in cleaned
+    assert "F40" not in cleaned
+    assert "F267a" not in cleaned
+    assert "型式认证规定" in cleaned
+    assert "F76" not in cleaned
+    assert "法令》M5" not in cleaned
+    assert "。。。。。。" not in cleaned
+    # Must preserve vehicle categories M1/N1 and standalone F1
+    assert "M1类及N1类" in cleaned
+    assert "F1级" in cleaned
+
+
+def test_align_verbatim_quote_handles_cjk_pdf_midword_line_breaks() -> None:
+    from app.knowledge.extractor import align_verbatim_quote
+
+    orig = "十 自動運行装置の作動中、他の交通又は障害物との衝突を防\n止する又は被害を軽減するための基準に適合すること。"
+    cand = "他の交通又は障害物との衝突を防止する又は被害を軽減するための基準に適合すること。"
+    aligned = align_verbatim_quote(orig, cand)
+    assert aligned is not None
+    assert aligned in orig
+    assert "衝突を防\n止する" in aligned
+
+
+def test_deterministic_semantic_judge_supports_japanese_and_multilingual_predicates() -> None:
+    from app.knowledge.extractor import _deterministic_semantic_judge, _rule_relevance_hint
+    from app.knowledge.models import NodeType, RelationType
+
+    v_jp = _deterministic_semantic_judge(
+        relation_type=RelationType.REQUIRES,
+        source_name="自動運転車",
+        source_type=NodeType.INSTRUMENT,
+        target_name="道路交通法遵守",
+        target_type=NodeType.OBLIGATION,
+        evidence_quote="① 自動運転車は、道路交通法を遵守（※）する",
+    )
+    assert v_jp.supports == "yes"
+
+    v_es = _deterministic_semantic_judge(
+        relation_type=RelationType.PENALIZES,
+        source_name="Código de Tránsito",
+        source_type=NodeType.INSTRUMENT,
+        target_name="罚款1000索尔",
+        target_type=NodeType.PENALTY,
+        evidence_quote="El infractor será sancionado con multa equivalente al 12% de la UIT.",
+    )
+    assert v_es.supports == "yes"
+
+    # Automotive/road-traffic/HD-map/type-approval titles hit core scope hint
+    for title in (
+        "The Motor Vehicles Act, 1988",
+        "Act on the Establishment and Management of Spatial Data",
+        "ICASA Equipment Type Approval Standard Operating Procedure",
+        "国土交通省：自動運転車の安全確保に関するガイドライン",
+    ):
+        hint = _rule_relevance_hint(title)
+        assert hint is not None and hint[0] == "relevant"
+
