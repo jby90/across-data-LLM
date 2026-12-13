@@ -2638,7 +2638,12 @@ function jumpFromCompare(id: string) {
 .qnote .used:first-child { margin-left: 0; }
 .q-other { margin-top: 8px; }
 .archived-banner { display: flex; gap: 12px; align-items: center; background: #fef3c7; color: #92400e; border: 1px solid #fde68a; padding: 8px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; }
-@media (max-width: 900px) { .docs-wrap { flex-direction: column; } .side { width: auto; } .row2, .ways { grid-template-columns: 1fr; } }
+@media (max-width: 900px) {
+  .docs-wrap { flex-direction: column; overflow: visible; min-height: 0; }
+  .side { width: auto; border-right: 0; border-bottom: 1px solid var(--cy-line); }
+  .main { max-height: none; overflow-y: visible; padding: 18px 16px 28px; }
+  .row2, .ways { grid-template-columns: 1fr; }
+}
 .pending-bar { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: #eff6ff; border: 1px solid #bfdbfe; font-size: 13px; }
 .pending-bar span { flex: 1; }
 .state-counts { margin: 8px 0 0; font-size: 13px; color: #475569; }

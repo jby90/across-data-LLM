@@ -977,8 +977,7 @@ onMounted(async () => {
                   value="relations"
                   :disabled="!detail.regulation.relations_count"
                   :title="!detail.regulation.relations_count ? '该法规暂未梳理出条文关联关系，请直接阅读条文' : undefined"
-                  >关系解读<template v-if="detail.regulation.relations_count">
-                    {{ detail.regulation.relations_count }}</template
+                  >关系解读<template v-if="detail.regulation.relations_count">&nbsp;{{ detail.regulation.relations_count }}</template
                   ></el-radio-button
                 >
                 <el-radio-button

@@ -324,7 +324,7 @@ onMounted(() => { loadCountries(); load(); loadUsage() })
       已对外发布 {{ counts.shown }} 项 · 资料未齐（暂不对外发布） {{ counts.noSteps }} 项<template v-if="counts.merged > 0"> · 已合并 {{ counts.merged }} 项</template> · 范围外 {{ counts.hidden }} 项
     </p>
     <el-table :data="entries" stripe row-key="id" @row-click="(r: Entry) => open(r.id)" style="cursor:pointer">
-      <el-table-column v-if="!country" label="国家" width="90"><template #default="{ row }">{{ COUNTRIES[row.country_code] ?? row.country_code }}</template></el-table-column>
+      <el-table-column v-if="!country" label="国家" width="118"><template #default="{ row }">{{ COUNTRIES[row.country_code] ?? row.country_code }}</template></el-table-column>
       <el-table-column prop="name_zh" label="准入事项" min-width="260" />
       <el-table-column label="受理机构" min-width="280"><template #default="{ row }"><span v-if="!unknown(row.authority_zh)">{{ row.authority_zh }}</span><span v-else class="meta">{{ UNSPECIFIED_AUTHORITY_TEXT }}</span><div v-if="row.authority_why" class="sub">{{ row.authority_why }}</div></template></el-table-column>
       <el-table-column label="环节" width="80"><template #default="{ row }">{{ row.step_count }}</template></el-table-column>

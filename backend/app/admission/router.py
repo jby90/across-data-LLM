@@ -93,7 +93,7 @@ async def _named(session: AsyncSession, outs: list[dict]) -> list[dict]:
         cc = o["country_code"]
         if cc not in resolvers:
             resolvers[cc] = await authority_resolver(session, cc)
-        o["authority_zh"] = canonical_authority(cc, resolvers[cc](o.get("authority_zh") or ""))
+        o["authority_zh"] = canonical_authority(cc, resolvers[cc](o.get("authority_zh") or ""), category=o.get("category") or "")
     return outs
 
 
@@ -121,13 +121,27 @@ def _portals_list() -> list[dict]:
     return _PORTALS_CACHE
 
 
-def canonical_authority(cc: str, text_: str) -> str:
+def _portal_matches_category(portal_cat: str, entry_cat: str) -> bool:
+    if not entry_cat:
+        return False
+    if entry_cat == "av_testing":
+        return portal_cat in ("av_testing", "vehicle_approval")
+    return portal_cat == entry_cat
+
+
+def canonical_authority(cc: str, text_: str, category: str = "") -> str:
     """One name per body across the site: a text naming a single body that the verified portal
-    catalogue knows (by any of its names) is written with the catalogue's standard name."""
+    catalogue knows (by any of its names) is written with the catalogue's standard name.
+    Same-category portals are checked before cross-category portals to avoid alias collisions."""
     if not text_ or re.search(r"[；;、/]|或|与", text_):
         return text_
-    for p in _portals_list():
-        if p["country"] == cc and any(a in text_ for a in p["aliases"]):
+    country_portals = [p for p in _portals_list() if p["country"] == cc]
+    if category:
+        for p in country_portals:
+            if _portal_matches_category(p.get("category") or "", category) and any(a in text_ for a in p["aliases"]):
+                return p["authority_zh"]
+    for p in country_portals:
+        if any(a in text_ for a in p["aliases"]):
             return p["authority_zh"]
     return text_
 
@@ -522,8 +536,14 @@ def entry_portal(entry: AdmissionEntry) -> dict | None:
     haystack = f"{raw_auth} {norm_auth}"
     kind = entry_kind(entry)
     cc = (entry.country_code or "").upper()
+    cat = getattr(entry, "category", "") or ""
     country_portals = [p for p in _portals_catalogue() if str(p.get("country") or "").upper() == cc]
-    for p in country_portals:
+    # 优先匹配同一监管类别下的官方门户，防止跨类别别名（如欧盟委员会、交通部等）串扰
+    ordered_portals = sorted(
+        country_portals,
+        key=lambda p: 0 if _portal_matches_category(str(p.get("category") or ""), cat) else 1,
+    )
+    for p in ordered_portals:
         if any(a in haystack for a in p.get("aliases") or ()):
             links = [link for link in p["links"] if link["kind"] == kind] or [link for link in p["links"] if link["kind"] == "any"]
             return {
@@ -534,7 +554,6 @@ def entry_portal(entry: AdmissionEntry) -> dict | None:
                 "verified": p["verified"],
             }
     # 同一国家同类监管方向（如数据保护/通信型式批准/车辆认证）的官方主管门户兜底
-    cat = getattr(entry, "category", "") or ""
     if cat == "av_testing":
         cat_match = [p for p in country_portals if p.get("category") in ("av_testing", "vehicle_approval")]
     elif cat in ("data_filing", "telecom_approval", "vehicle_approval"):

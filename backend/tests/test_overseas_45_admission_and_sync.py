@@ -251,3 +251,114 @@ async def test_api_portals_and_compliance_overview_expanded_country_names(client
     assert de_todo is not None
     assert "德国 属地准入" in (de_todo.get("detail") or "")
     assert "DE 属地准入" not in (de_todo.get("detail") or "")
+
+
+@pytest.mark.asyncio
+async def test_compliance_overview_with_existing_doc_project_returns_200(client, seed, session_factory):
+    """回归：存在合规文件项目时，首页总览 _progress_stamp 不得访问不存在的 Document.updated_at 导致 HTTP 500。"""
+    from app.analysis.models import AnalysisTask
+
+    auth = bearer(await login(client, "user", "a-admin@example.com"))
+    async with session_factory() as s:
+        s.add(
+            AnalysisTask(
+                org_id=seed["org_a"].id,
+                created_by=seed["a_admin"].id,
+                kind="documents",
+                title="中国 → 德国 · 远程诊断与OTA",
+                country_code="DE",
+                vehicle_model="QH-S9",
+                scenario_type="ota",
+                status="completed",
+                facts_json={
+                    "source_country": "中国",
+                    "dest_country": "德国",
+                    "data_type": "远程诊断与OTA",
+                },
+            )
+        )
+        await s.commit()
+
+    r = await client.get("/api/analysis/doc-projects/compliance-overview", headers=auth)
+    assert r.status_code == 200
+    body = r.json()
+    assert (body.get("summary") or {}).get("projects_total", 0) >= 1
+    assert isinstance(body.get("recent_docs"), list)
+
+
+def test_whitepaper_legislature_filter_blocks_law_portals_and_keeps_real_regulators():
+    from app.knowledge.whitepaper_graph import LEGISLATURE
+
+    noise_samples = (
+        "日本数字厅电子政府法令检索 e-Gov",
+        "德国联邦司法部法律门户 Gesetze im Internet",
+        "英国国家立法数据库 Legislation.gov.uk",
+        "法国政府公共法律门户 Légifrance",
+        "欧盟官方公报（EUR-Lex / 欧盟出版局）",
+        "西班牙国家官方公报 BOE",
+        "波兰众议院官方法律开放接口（ELI API）",
+        "俄罗斯联邦官方门户法律信息系统 Pravo.gov.ru",
+        "行政機関の長等",
+    )
+    for nm in noise_samples:
+        assert any(w in nm for w in LEGISLATURE), f"Law-portal noise not filtered: {nm}"
+
+    real_regulators = (
+        "日本国土交通省（MLIT）",
+        "摩洛哥信息系统安全总局（DGSSI）",
+        "黎巴嫩国家网络安全与信息系统局（NCISA）",
+        "德国联邦网络局（BNetzA）",
+        "法国国家信息与自由委员会（CNIL）",
+    )
+    for nm in real_regulators:
+        assert not any(w in nm for w in LEGISLATURE), f"Real regulator wrongly filtered: {nm}"
+
+
+def test_admission_portals_zero_alias_overlap_and_same_category_routing():
+    from types import SimpleNamespace
+
+    from app.admission import router as adm_router
+
+    adm_router._PORTALS_CACHE = None
+    adm_router._portals_catalogue.cache_clear()
+    portals = adm_router._portals_catalogue()
+
+    by_cc: dict[str, list[dict]] = {}
+    for p in portals:
+        by_cc.setdefault(p["country"], []).append(p)
+    for cc, ps in by_cc.items():
+        for i, a in enumerate(ps):
+            for j, b in enumerate(ps):
+                if i >= j:
+                    continue
+                ov = [(x, y) for x in a["aliases"] for y in b["aliases"] if x in y or y in x]
+                assert not ov, f"Cross-portal alias collision in {cc}: {ov}"
+
+    cases = [
+        ("IT", "data_filing", "Autorità nazionale competente NIS（国家NIS主管机构）", "acn.gov.it"),
+        ("IT", "data_filing", "CSIRT Italia", "acn.gov.it"),
+        ("EU", "vehicle_approval", "欧盟委员会", "single-market-economy.ec.europa.eu"),
+        ("MY", "vehicle_approval", "Director General", "jpj.gov.my"),
+        ("CO", "vehicle_approval", "交通部", "mintransporte.gov.co"),
+        ("OM", "data_filing", "الوزارة", "mtcit.gov.om"),
+        ("TH", "data_filing", "สำนักงาน（泰国个人数据保护办公室）", "pdpc.or.th"),
+    ]
+    for cc, cat, raw_auth, expected_host in cases:
+        entry = SimpleNamespace(
+            country_code=cc,
+            category=cat,
+            authority_zh=raw_auth,
+            name_zh="测试准入事项",
+            profile={},
+        )
+        portal = adm_router.entry_portal(entry)
+        assert portal is not None and expected_host in portal["site"], (
+            f"{cc}/{cat}/{raw_auth} routed to {portal}"
+        )
+
+
+def test_audit_describe_auto_update_window_label():
+    from app.audit.describe import action_name
+
+    assert action_name("POST", "/api/admin/sites/auto-update-window") == "切换后台自动采集与补译总开关"
+

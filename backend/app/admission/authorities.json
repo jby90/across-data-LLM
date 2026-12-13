@@ -195,7 +195,7 @@
     "相关主管机关（含州主管机关）": "",
     "委员会": "",
     "Commissioner": "马来西亚个人数据保护专员（Commissioner）",
-    "Director General": "马来西亚个人数据保护局（JPDP）",
+    "Director General": "马来西亚陆路交通局（JPJ）",
     "数据保护专员（Commissioner）": "马来西亚个人数据保护专员（Commissioner）"
   },
   "NG": {
@@ -241,7 +241,7 @@
     "国家工业或交通主管部门": ""
   },
   "BD": {
-    "委员会（কমিশন）": ""
+    "委员会（কমিশন）": "孟加拉国电信监管委员会（BTRC）"
   },
   "BE": {
     "SPF Mobilité（联邦交通公共服务部门）": "比利时联邦交通公共服务部门（SPF Mobilité）",
@@ -253,8 +253,8 @@
     "巴西国家数据保护局（ANPD）": "巴西国家数据保护局（ANPD）"
   },
   "CO": {
-    "交通管理机构（organismo de tránsito）": "哥伦比亚交通部（MinTrabajo）",
-    "交通部": "哥伦比亚交通部（MinTrabajo）"
+    "交通管理机构（organismo de tránsito）": "哥伦比亚交通部（MinTransporte）",
+    "交通部": "哥伦比亚交通部（MinTransporte）"
   },
   "EU": {
     "Approval Authorities": "",
@@ -279,7 +279,7 @@
   },
   "GB": {
     "公告机构": "",
-    "approval authority": ""
+    "approval authority": "英国车辆认证局（VCA）"
   },
   "ID": {
     "印度尼西亚通信与信息部长": "印度尼西亚通信与信息部"
@@ -330,7 +330,7 @@
     "Dienst Wegverkeer（车辆管理局）": "荷兰车辆管理局（RDW）"
   },
   "OM": {
-    "الوزارة": "阿曼部（Ministry）"
+    "الوزارة": "阿曼交通、通信和信息技术部（MTCIT）"
   },
   "PE": {
     "交通通信部（Ministerio de Transportes y Comunicaciones）下属主管局（Dirección）": "秘鲁交通通信部（MTC）",
@@ -346,7 +346,8 @@
     "个人数据主体权利保护授权机构": "俄罗斯联邦通信、信息技术和大众传媒监督局（Roskomnadzor）"
   },
   "TH": {
-    "สำนักงาน（泰国个人数据保护办公室）": "泰国个人数据保护委员会办公室（PDPC）"
+    "สำนักงาน（泰国个人数据保护办公室）": "泰国个人数据保护委员会办公室（PDPC）",
+    "泰国个人数据保护办公室（สำนักงาน）": "泰国个人数据保护委员会办公室（PDPC）"
   },
   "TR": {
     "个人数据保护委员会（Kurul）": "土耳其个人数据保护委员会（KVKK）",

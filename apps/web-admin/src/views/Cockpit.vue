@@ -1422,6 +1422,11 @@ onUnmounted(() => {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+@media (max-width: 520px) {
+  .dk-kpi6 {
+    grid-template-columns: 1fr;
+  }
+}
 
 .dk-card {
   background: var(--ck-card);

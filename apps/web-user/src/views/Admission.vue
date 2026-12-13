@@ -112,6 +112,7 @@ const tab = ref<'prepare' | 'library' | 'forms'>(isPortalTrial.value ? 'library'
 const formCatalog = ref<CatalogForm[]>([])
 const portalCatalog = ref<OfficialPortal[]>([])
 const formCountry = ref('')
+const formScope = ref<'all' | 'forms' | 'portals'>('all')
 const formsBusy = ref(false)
 async function loadFormCatalog() {
   formsBusy.value = true
@@ -129,27 +130,9 @@ async function loadFormCatalog() {
 const filteredCatalogForms = computed(() =>
   formCountry.value ? formCatalog.value.filter((f) => f.country === formCountry.value) : formCatalog.value,
 )
-const groupedCatalogForms = computed(() => {
-  const map = new Map<string, CatalogForm[]>()
-  for (const f of filteredCatalogForms.value) {
-    const arr = map.get(f.country) || []
-    arr.push(f)
-    map.set(f.country, arr)
-  }
-  return Array.from(map.entries())
-})
 const filteredCatalogPortals = computed(() =>
   formCountry.value ? portalCatalog.value.filter((p) => p.country === formCountry.value) : portalCatalog.value,
 )
-const groupedCatalogPortals = computed(() => {
-  const map = new Map<string, OfficialPortal[]>()
-  for (const p of filteredCatalogPortals.value) {
-    const arr = map.get(p.country) || []
-    arr.push(p)
-    map.set(p.country, arr)
-  }
-  return Array.from(map.entries())
-})
 const formsTabCountries = computed(() =>
   countryList.value.filter(
     (x) => formCatalog.value.some((f) => f.country === x.code) || portalCatalog.value.some((p) => p.country === x.code),
@@ -1051,41 +1034,60 @@ onMounted(async () => {
       </section>
 
       <section v-else v-loading="formsBusy" data-testid="admission-forms-catalog">
-        <div class="country-bar" role="group" aria-label="按国家筛选法定申报表与网申入口">
-          <el-check-tag :checked="!formCountry" @change="formCountry = ''">全部国家（原表 {{ formCatalog.length }} 套 · 官办入口 {{ portalCatalog.length }} 个）</el-check-tag>
-          <el-check-tag
-            v-for="c in formsTabCountries"
-            :key="c.code"
-            :checked="formCountry === c.code"
-            @change="formCountry = c.code"
-          >{{ c.name }}</el-check-tag>
-        </div>
-        <div v-for="[cc, fList] in groupedCatalogForms" :key="`form-${cc}`" class="category">
-          <h2>{{ COUNTRIES[cc] ?? cc }}官方空白原表（支持在线填报套打）<small>{{ fList.length }} 套</small></h2>
-          <button
-            v-for="f in fList"
-            :key="f.code"
-            type="button"
-            class="entry-row"
-            :data-testid="`official-form-${f.code}`"
-            @click="router.push({ path: `/forms/preview:${f.code}`, query: { back: '/admission?tab=forms' } })"
+        <div class="forms-toolbar" role="group" aria-label="按国家与类型筛选法定申报表与网申入口">
+          <div class="forms-scope">
+            <el-check-tag :checked="formScope === 'all'" @change="formScope = 'all'">全部（原表 {{ filteredCatalogForms.length }} 套 · 官办入口 {{ filteredCatalogPortals.length }} 个）</el-check-tag>
+            <el-check-tag :checked="formScope === 'forms'" @change="formScope = 'forms'">官方空白原表（{{ filteredCatalogForms.length }}）</el-check-tag>
+            <el-check-tag :checked="formScope === 'portals'" @change="formScope = 'portals'">官方在线门户（{{ filteredCatalogPortals.length }}）</el-check-tag>
+          </div>
+          <el-select
+            v-model="formCountry"
+            clearable
+            filterable
+            placeholder="按国家或地区筛选（全部 45 国）"
+            class="forms-country-select"
           >
-            <span class="entry-country">{{ COUNTRIES[f.country] ?? f.country }}</span>
-            <span class="entry-main">
-              <strong>{{ f.name_zh }}</strong>
-              <span class="muted">主管机关：{{ f.authority_zh }} · 版本：{{ f.version }}<template v-if="f.applies_when"> · 适用情形：{{ f.applies_when }}</template></span>
-            </span>
-            <span class="entry-meta">{{ f.kind === 'docx' ? 'Word 原表' : 'PDF 原表' }}</span>
-            <span class="entry-view">{{ editable ? '预览 / 填报 →' : '查看原表 →' }}</span>
-          </button>
+            <el-option
+              v-for="c in formsTabCountries"
+              :key="c.code"
+              :label="c.name"
+              :value="c.code"
+            />
+          </el-select>
         </div>
-        <div v-for="[cc, pList] in groupedCatalogPortals" :key="`portal-${cc}`" class="category" data-testid="admission-portal-group">
-          <h2>{{ COUNTRIES[cc] ?? cc }}主管机关官方办理与网申入口<small>{{ pList.length }} 个</small></h2>
-          <div v-for="p in pList" :key="`${p.country}-${p.authority_zh}`" class="entry-row entry-row--portal">
-            <span class="entry-country">{{ COUNTRIES[p.country] ?? p.country }}</span>
-            <span class="entry-main">
-              <strong>{{ p.authority_zh }}</strong>
-              <span class="muted">{{ CATEGORY[p.category] ?? '属地准入监管' }} · {{ p.channel === 'hybrid' ? '支持官方原表套打及线上递交' : '主管机关官方线上门户网申（平台配套生成外文正式申请书及材料清单）' }}</span>
+
+        <div v-if="formScope !== 'portals' && filteredCatalogForms.length" class="category">
+          <h2>{{ formCountry ? `${COUNTRIES[formCountry] ?? formCountry}` : '各国' }}官方空白原表（支持在线填报套打）<small>{{ filteredCatalogForms.length }} 套</small></h2>
+          <div class="portal-grid">
+            <button
+              v-for="f in filteredCatalogForms"
+              :key="f.code"
+              type="button"
+              class="portal-card portal-card--form"
+              :data-testid="`official-form-${f.code}`"
+              @click="router.push({ path: `/forms/preview:${f.code}`, query: { back: '/admission?tab=forms' } })"
+            >
+              <div class="portal-card-head">
+                <span class="portal-card-cc">{{ COUNTRIES[f.country] ?? f.country }}</span>
+                <span class="portal-card-tag">{{ f.kind === 'docx' ? 'Word 原表' : 'PDF 原表' }}</span>
+              </div>
+              <strong class="portal-card-title">{{ f.name_zh }}</strong>
+              <span class="muted">主管机关：{{ f.authority_zh }} · 版本：{{ f.version }}<template v-if="f.applies_when"> · {{ f.applies_when }}</template></span>
+              <span class="portal-card-act">{{ editable ? '预览 / 填报 →' : '查看原表 →' }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="formScope !== 'forms' && filteredCatalogPortals.length" class="category" data-testid="admission-portal-group">
+          <h2>{{ formCountry ? `${COUNTRIES[formCountry] ?? formCountry}` : '各国' }}主管机关官方办理与网申入口<small>{{ filteredCatalogPortals.length }} 个</small></h2>
+          <div class="portal-grid">
+            <div v-for="p in filteredCatalogPortals" :key="`${p.country}-${p.authority_zh}`" class="portal-card">
+              <div class="portal-card-head">
+                <span class="portal-card-cc">{{ COUNTRIES[p.country] ?? p.country }}</span>
+                <span class="portal-card-tag">{{ p.channel === 'hybrid' ? '原表 + 门户' : '线上网申' }}</span>
+              </div>
+              <strong class="portal-card-title">{{ p.authority_zh }}</strong>
+              <span class="muted">{{ CATEGORY[p.category] ?? '属地准入监管' }} · {{ p.channel === 'hybrid' ? '支持官方原表套打及线上递交' : '主管机关官方线上门户网申（配套生成外文申请书与清单）' }}</span>
               <span class="portal-links-inline">
                 <a :href="p.site" target="_blank" rel="noopener noreferrer">主管机关官网 ↗</a>
                 <template v-for="lk in p.links" :key="lk.url">
@@ -1093,10 +1095,10 @@ onMounted(async () => {
                   <a :href="lk.url" target="_blank" rel="noopener noreferrer">{{ lk.label }} ↗</a>
                 </template>
               </span>
-            </span>
-            <span class="entry-meta">{{ p.channel === 'hybrid' ? '原表 + 门户' : '线上网申' }}</span>
+            </div>
           </div>
         </div>
+        <el-empty v-if="(formScope === 'forms' && !filteredCatalogForms.length) || (formScope === 'portals' && !filteredCatalogPortals.length)" description="当前国家/地区暂无该类型申报渠道，可切换“全部”或选择其他国家查看" />
       </section>
     </template>
 
@@ -1254,11 +1256,27 @@ onMounted(async () => {
 .form-list li { display: flex; flex-direction: column; padding: 6px 0; border-bottom: 1px solid #f1f5f9; }
 .form-list span { color: var(--cy-text-2); font-size: 13px; }
 .portal-list a { color: #1d4ed8; font-size: 13px; }
+.forms-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.forms-scope { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.forms-country-select { width: 250px; }
+.portal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.portal-card { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; background: #fff; border: 1px solid var(--cy-line); border-radius: 8px; text-align: left; font: inherit; }
+.portal-card--form { cursor: pointer; }
+.portal-card--form:hover { border-color: var(--el-color-primary-light-5); }
+.portal-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.portal-card-cc { font-size: 13px; font-weight: 600; color: var(--cy-text-2); }
+.portal-card-tag { font-size: 13px; font-weight: 400; color: var(--cy-text-2); }
+.portal-card-title { font-size: 14px; font-weight: 600; color: var(--cy-text-1); line-height: 1.5; }
+.portal-card-act { margin-top: auto; padding-top: 2px; font-size: 13px; font-weight: 600; color: var(--el-color-primary); }
 .entry-row--portal { cursor: default; text-align: left; }
 .entry-row--portal:hover { background: var(--cy-surface); }
-.portal-links-inline { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-top: 4px; font-size: 13px; }
+.portal-links-inline { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-top: 2px; font-size: 13px; line-height: 1.6; }
 .portal-links-inline a { color: #1d4ed8; text-decoration: none; }
 .portal-links-inline a:hover { text-decoration: underline; }
+@media (max-width: 900px) {
+  .portal-grid { grid-template-columns: 1fr; }
+  .forms-country-select { width: 100%; }
+}
 .hint { color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.7; }
 blockquote { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--el-border-color); color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.7; white-space: pre-line; background: #f7f9fb; }
 .step-list { padding-left: 20px; } .step-list li { margin-bottom: 14px; } .step-list li > * { display: block; } .step-list li span { color: var(--el-text-color-regular); line-height: 1.7; margin-top: 2px; } .step-list small { color: var(--el-text-color-secondary); margin-top: 4px; }

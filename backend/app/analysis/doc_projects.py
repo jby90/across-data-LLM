@@ -558,7 +558,7 @@ async def _progress_stamp(session: AsyncSession, task: AnalysisTask) -> tuple:
         await session.execute(select(func.count(), func.max(KgNode.created_at)).where(KgNode.review_status != "superseded"))
     ).one()
     doc_sig = (
-        await session.execute(select(func.count(), func.max(Document.updated_at)))
+        await session.execute(select(func.count(), func.max(Document.discovered_at), func.max(Document.last_checked_at)))
     ).one()
     ver_sig = (
         await session.execute(select(func.count(), func.max(DocumentVersion.fetched_at)))

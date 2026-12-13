@@ -48,7 +48,77 @@ REF_MAX = 4000  # 条文窗口里显示的原文/中文上限（整条通常远�
 ASPECT_OF = {"D3": "transfer", "D4": "consent", "D5": "security", "D7": "admission"}
 WEIGHT_RANK = {"core": 0, "supporting": 1, "": 2, "peripheral": 3}
 TOPIC_RANK = {k: i for i, (k, _) in enumerate(bt.TOPICS)}
-LEGISLATURE = ("议会", "国会", "众议院", "参议院", "立法会", "法规库", "公报", "网站", "官方托管", "Statutes", "Gazette")
+LEGISLATURE = (
+    "议会",
+    "国会",
+    "众议院",
+    "参议院",
+    "立法会",
+    "法规库",
+    "法律库",
+    "法库",
+    "法令库",
+    "法典库",
+    "文献库",
+    "档案库",
+    "法律信息系统",
+    "立法信息系统",
+    "法律文件信息系统",
+    "立法登记处",
+    "法典数据库",
+    "法律数据库",
+    "法规数据库",
+    "立法数据库",
+    "法律法规数据库",
+    "公报",
+    "网站",
+    "官方托管",
+    "法令检索",
+    "门户",
+    "图书馆",
+    "法规汇编",
+    "开放接口",
+    "出版局",
+    "Publications Office",
+    "Statutes",
+    "Gazette",
+    "e-Gov",
+    "EUR-Lex",
+    "Légifrance",
+    "Legislation.gov.uk",
+    "gesetze-im-internet.de",
+    "Gesetze im Internet",
+    "laws-lois.justice.gc.ca",
+    "Justice Laws",
+    "Federal Register of Legislation",
+    "riksdagen.se",
+    "Boletín Oficial del Estado",
+    "wetten.overheid.nl",
+    "Overheid.nl",
+    "Planalto",
+    "InfoLEG",
+    "Normattiva",
+    "India Code",
+    "Pakistan Code",
+    "Al-Meezan",
+    "Pravo.gov.ru",
+    "Ratchakitcha",
+    "WIPO Lex",
+    "VBPL",
+    "ISAP",
+    "Justel",
+    "JORADP",
+    "Qanoon",
+    "Resmî Gazete",
+    "Mevzuat",
+    "Adilet",
+    "SUIN-Juriscol",
+    "SPIJ",
+    "UAE Legislation",
+    "行政機関の長等",
+    "行政机关首长",
+    "行政机关之长",
+)
 KEYWORDS = {
     "D3": ("跨境", "境外", "出境", "国外", "外国", "向国外", "充分保护", "接收国"),
     "D4": ("同意", "告知", "通知", "撤回", "权利", "知情", "访问", "更正", "反对", "授权"),
@@ -583,6 +653,28 @@ def _orig_key(name: str) -> str:
     return re.sub(r"^ال", "", t).strip()
 
 
+_GENERIC_ORIG_KEYS = {
+    "commission",
+    "authority",
+    "minister",
+    "ministry",
+    "regulator",
+    "agency",
+    "board",
+    "office",
+    "council",
+    "department",
+    "committee",
+    "director general",
+    "commissioner",
+    "instance",
+    "مركز",
+    "هيئة",
+    "جهاز",
+    "وزارة",
+}
+
+
 def _keys_of(zh: str, orig: str = "") -> set[str]:
     """What identifies a body: its normalised Chinese name, its original name without the article,
     and its acronyms (written or the initials of a Latin full name)."""
@@ -689,8 +781,22 @@ async def _regulators(session: AsyncSession, cc: str) -> list[KgNode]:
     owner: dict[str, int] = {}
     _KEYS[cc] = {}
     node_keys = [_keys_of(r.name_zh, r.name_orig or "") for r in nodes]
+    zh_keys = [_zh_key(r.name_zh) for r in nodes]
+    # 泛化英文/阿文简称（如 "The Commission" / "Authority"）在同一国家可能被两部不同法律
+    # 分别指代不同监管机关（例如尼日利亚 NDPC 与 NCC）：若两个节点各自具备不同的具体中文名，
+    # 严禁仅凭泛化 orig: 键强行合并，亦不得把存在歧义的泛化键写入 _KEYS[cc]。
+    generic_key_zh: dict[str, set[str]] = {}
+    for i, keys in enumerate(node_keys):
+        zk = zh_keys[i]
+        is_specific = len(zk) >= 3 and not UNNAMED_ROLE.search(zk)
+        for k in keys:
+            if k.startswith("orig:") and k[5:] in _GENERIC_ORIG_KEYS and is_specific:
+                generic_key_zh.setdefault(k, set()).add(zk)
+    ambiguous_generic = {k for k, zks in generic_key_zh.items() if len(zks) > 1}
     for i, keys in enumerate(node_keys):
         for k in keys:
+            if k in ambiguous_generic:
+                continue
             if k in owner:
                 parent[find(i)] = find(owner[k])
             else:
@@ -722,6 +828,8 @@ async def _regulators(session: AsyncSession, cc: str) -> list[KgNode]:
         _PRIMARY_CLAUSE[named[0].id] = merged_cids[0] if merged_cids else ""
         for m in members:
             for k in node_keys[nodes.index(m)]:
+                if k in ambiguous_generic:
+                    continue
                 _KEYS.setdefault(cc, {})[k] = named[0].name_zh
         _MENTIONS[named[0].id] = len(_CLAUSES[named[0].id])
     return out
@@ -1196,6 +1304,19 @@ async def build(session: AsyncSession, country_code: str) -> tuple[list[dict], d
         else ""
     )
     reg_name = _clip(_display_regulator_name(regulators[0].name_zh), 32) if regulators else ""
+    reg_total = len(reg_items)
+    if not reg_name and docs_total:
+        from app.admission.router import _portals_catalogue
+
+        portal_regs: list[str] = []
+        for p in _portals_catalogue():
+            if str(p.get("country") or "").upper() == cc.upper():
+                az = str(p.get("authority_zh") or "").strip()
+                if az and az not in portal_regs:
+                    portal_regs.append(az)
+        if portal_regs:
+            reg_name = _clip(_display_regulator_name(portal_regs[0]), 32)
+            reg_total = len(portal_regs)
     # 风险警示写出具体后果：“违反‘某义务’可处……”；没有金额的只写处罚名称
     top = sections["D6"][1][0] if sections["D6"][1] else None
     amount = dict(top.facts).get("处罚", "") if top else ""
@@ -1220,7 +1341,7 @@ async def build(session: AsyncSession, country_code: str) -> tuple[list[dict], d
         },
         {
             "label": "监管核心",
-            "text": f"涉及 {len(reg_items)} 个监管机构，如{reg_name}。"
+            "text": f"涉及 {reg_total} 个监管机构，如{reg_name}。"
             if reg_name
             else "暂未识别出明确的监管机构。",
         },

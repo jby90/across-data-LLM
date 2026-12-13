@@ -66,6 +66,7 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
     ("POST", "/api/admin/sites/{site_id}/terms"): "确认来源使用条款",
     ("POST", "/api/admin/sites/{site_id}/run"): "立即抓取",
     ("POST", "/api/admin/sites/{site_id}/manual-check"): "登记站点人工核查",
+    ("POST", "/api/admin/sites/auto-update-window"): "切换后台自动采集与补译总开关",
     ("POST", "/api/admin/documents/upload"): "上传官方原文",
     ("PATCH", "/api/admin/documents/{document_id}/relevance"): "修改法规相关性",
     ("POST", "/api/admin/versions/{version_id}/check"): "核对扫描件原文",
