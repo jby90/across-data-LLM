@@ -262,6 +262,8 @@ async def judge_translation(original: str, translated: str, language: str) -> Ju
             resp = await post_model(
                 payload, timeout=settings.llm_timeout_seconds, purpose="translation_judge"
             )
+            if resp.status_code in (400, 401, 402, 403, 404, 422):
+                return None
             if resp.status_code != 200:
                 continue
             data = _parse(resp.json()["choices"][0]["message"]["content"])

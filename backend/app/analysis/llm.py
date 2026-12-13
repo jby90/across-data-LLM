@@ -289,6 +289,10 @@ async def call_llm_json(
             # Do not retain provider URLs, request headers or arbitrary response bodies.
             if isinstance(exc, httpx.HTTPStatusError):
                 last_error = f"HTTP {exc.response.status_code}"
+                if exc.response.status_code in (401, 402, 403):
+                    last_error_zh = f"模型接口鉴权失败或账户余额不足（状态码 {exc.response.status_code}）"
+                    failures.append({"attempt": _attempt + 1, "kind": error_kind, "reason": last_error})
+                    break
                 last_error_zh = f"上游服务繁忙（状态码 {exc.response.status_code}）"
             elif isinstance(exc, httpx.TimeoutException):
                 last_error = "timeout"

@@ -84,6 +84,10 @@ class Settings(BaseSettings):
     allow_private_llm_endpoints: bool = False
     # 是否开启企业合规制度资料库管理（私有化部署默认开启，支持跨对话复用制度文档；公网 SaaS 可按需关闭）
     enterprise_doc_vault_enabled: bool = True
+    # 后台自动补译守护开关与硬熔断上限（严防超长附件条款崩溃重启死循环或账户欠费刷错）
+    auto_translate_enabled: bool = True
+    auto_translate_max_clause_chars: int = 15000
+    auto_translate_max_daily_calls: int = 300
 
     @field_validator("database_url")
     @classmethod

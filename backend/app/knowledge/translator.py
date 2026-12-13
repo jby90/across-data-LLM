@@ -1092,6 +1092,12 @@ async def _call_llm_translate(
                     purpose="clause_translation",
                     protected=private_tokens,
                 )
+                if resp.status_code in (400, 401, 402, 403, 404, 422):
+                    log.warning(
+                        "外部翻译模型返回不可重试状态码 %d，立即中止重试",
+                        resp.status_code,
+                    )
+                    return None
                 if resp.status_code in (429, 500, 502, 503, 504) and attempt + 1 < max_attempts:
                     await asyncio.sleep(0.6 * (2**attempt))
                     continue
@@ -1114,6 +1120,22 @@ async def _call_llm_translate(
                 duration_ms = max(1, int((time.perf_counter() - t_start) * 1000))
                 model_used = str(data.get("model") or settings.llm_model)
                 return content, model_used, tokens_in, tokens_out, duration_ms
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in (400, 401, 402, 403, 404, 422):
+                    log.warning(
+                        "外部翻译模型返回不可重试状态码 %d，立即中止重试",
+                        exc.response.status_code,
+                    )
+                    return None
+                if attempt + 1 < max_attempts:
+                    await asyncio.sleep(0.6 * (2**attempt))
+                    continue
+                log.warning(
+                    "外部翻译模型调用失败 (已重试 %d 次): HTTPStatusError(%d)",
+                    max_attempts,
+                    exc.response.status_code,
+                )
+                return None
             except Exception as exc:
                 if attempt + 1 < max_attempts:
                     await asyncio.sleep(0.6 * (2**attempt))
@@ -1409,13 +1431,16 @@ async def translate_clause(
                     total_duration_ms += dms2
     else:
         parent_is_flex = _translatable_letters(source_text) >= MIN_FLEX_LETTERS
+        abort_event = asyncio.Event()
 
-        # 多块长条款:每块独立提取命中术语并校验,单块失败重译一次,按顺序合并后再做整条总校验
+        # 多块长条款:每块独立提取命中术语并校验,单块失败重译一次,按有界批次顺序合并后再做整条总校验
         async def _translate_halves(piece: str):
             """A block that failed twice is cut in two at a sentence end and each half is
             translated and checked on its own. Dense text (many dates, figures, exceptions)
             fails as a whole block but passes in smaller parts; nothing is accepted unless
             both halves pass every check."""
+            if abort_event.is_set():
+                return None
             halves = split_clause_into_chunks(piece, max_chars=max(300, len(piece) // 2))
             if len(halves) < 2:
                 return None
@@ -1423,12 +1448,15 @@ async def translate_clause(
             tin = tout = dms = 0
             model = model_name
             for half in halves:
+                if abort_event.is_set():
+                    return None
                 if is_numeric_only(half) or (parent_is_flex and _translatable_letters(half) == 0):
                     parts.append(half)
                     continue
                 h_hits, h_unmatched = match_clause_glossary(half, effective_terms)
                 res = await _invoke_llm_translate(half, clause.language, h_hits, h_unmatched)
                 if res is None:
+                    abort_event.set()
                     return None
                 zh, model, a_in, a_out, a_ms = res
                 tin, tout, dms = tin + a_in, tout + a_out, a_ms + dms
@@ -1444,6 +1472,8 @@ async def translate_clause(
             return chr(10).join(parts), model, tin, tout, dms
 
         async def _translate_single_chunk(chunk_str: str) -> tuple[str | None, str, int, int, int]:
+            if abort_event.is_set():
+                return None, model_name, 0, 0, 0
             if is_numeric_only(chunk_str) or (
                 parent_is_flex and _translatable_letters(chunk_str) == 0
             ):
@@ -1454,8 +1484,11 @@ async def translate_clause(
                 chunk_cache, chunk_str, clause, c_hits, whole=False, allow_flex_cjk=parent_is_flex
             ):
                 return chunk_cache[chunk_key(chunk_str, clause.language)], model_name, 0, 0, 0
+            if abort_event.is_set():
+                return None, model_name, 0, 0, 0
             r1 = await _invoke_llm_translate(chunk_str, clause.language, c_hits, c_unmatched)
             if r1 is None:
+                abort_event.set()
                 return None, model_name, 0, 0, 0
             c_zh, c_model, tin1, tout1, dms1 = r1
             c_ok, c_issues, _ = verify_translation(
@@ -1467,6 +1500,8 @@ async def translate_clause(
             if c_ok:
                 new_cache[chunk_key(chunk_str, clause.language)] = (clause.language, c_zh)
             if not c_ok:
+                if abort_event.is_set():
+                    return None, model_name, tin1, tout1, dms1
                 r2 = await _invoke_llm_translate(
                     chunk_str,
                     clause.language,
@@ -1506,7 +1541,18 @@ async def translate_clause(
                 chunk_failures.extend(c_issues)
             return c_zh, c_model, tin1, tout1, dms1
 
-        chunk_results = await asyncio.gather(*(_translate_single_chunk(ch) for ch in chunks))
+        chunk_results: list[tuple[str | None, str, int, int, int]] = []
+        wave_size = max(4, DEFAULT_CONCURRENCY * 2)
+        for wave_start in range(0, len(chunks), wave_size):
+            if abort_event.is_set():
+                chunk_results.append((None, model_name, 0, 0, 0))
+                break
+            wave = chunks[wave_start : wave_start + wave_size]
+            wave_res = await asyncio.gather(*(_translate_single_chunk(ch) for ch in wave))
+            chunk_results.extend(wave_res)
+            if any(r[0] is None for r in wave_res):
+                abort_event.set()
+                break
         merged_parts: list[str] = []
         for c_zh, c_model, tin, tout, dms in chunk_results:
             total_tokens_in += tin

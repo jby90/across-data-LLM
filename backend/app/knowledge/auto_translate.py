@@ -2,18 +2,23 @@
 """Permanent low-memory background auto-translation compensator for foreign clauses.
 
 Runs inside ``worker`` (via ``scheduler.run_due_once``) under ``background_job_gate`` and a
-PostgreSQL transaction-level advisory lock so it never contends with document generation or
-spikes memory on 1.6 GiB hosts:
-1. Deterministically passes through pure numeric/symbol fragments (``is_numeric_only``) even
-   when no external LLM key is configured.
-2. Automatically translates newly crawled/parsed clauses lacking a ``ClauseTranslation`` row
-   (``NO_ROW``) or left in ``not_translated`` due to transient rate-limiting.
-3. Automatically performs one targeted retry on ``translation_failed`` clauses that have not
-   yet been retried by the compensator; if a clause still fails the 6 deterministic gates,
-   marks ``AUTO_RETRY_TAG`` in ``quality_issues`` so it never loops infinitely and remains
-   visible in the admin translation queue for human review.
-4. Recomputes ``CountryWhitepaper.source_hash`` and ``lib_stamp`` for any jurisdiction whose
-   translations changed so ``whitepapers_outdated`` stays ``0``.
+PostgreSQL transaction-level advisory lock so it never contends with document generation,
+never loops infinitely on container restarts/OOM kills, and never burns API quota on 402/outages:
+1. Persisted restart-proof circuit breakers (backed by ``llm_call_audit``):
+   - Configurable kill-switch (``auto_translate_enabled``);
+   - Restart-proof cooldown across process crashes;
+   - Recent HTTP error circuit breaker (trips immediately on >= 5 recent translation HTTP errors);
+   - Hard 24-hour background translation call budget cap (``auto_translate_max_daily_calls``).
+2. Oversize single-clause guard (``auto_translate_max_clause_chars``, default 15,000 chars):
+   mega-annex/recital chunks are never retried unattended in the background; they are tagged
+   ``OVERSIZE_SKIP_TAG`` and routed directly to the human review queue with zero LLM calls.
+3. Crash-proof pre-flight claim: BEFORE invoking ``translate_clause`` for any non-numeric clause,
+   ``AUTO_RETRY_TAG`` is persisted and committed to PostgreSQL so even a mid-clause OOM/SIGKILL
+   cannot cause the restarted worker to re-translate the same clause again.
+4. Immediate batch abort on ``not_translated`` (LLM unavailable / billing error) so a single outage
+   never fans out across the rest of the batch.
+5. Recomputes ``CountryWhitepaper.source_hash`` and ``lib_stamp`` for any jurisdiction whose
+   translations actually improved so ``whitepapers_outdated`` stays ``0``.
 """
 
 from __future__ import annotations
@@ -21,20 +26,23 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import get_settings
 from app.core.resource_gate import background_job_gate
 from app.core.rls import system_scope
 from app.ingestion.models import Clause
-from app.knowledge.models import GlossaryTerm
+from app.knowledge.models import ClauseTranslation, GlossaryTerm, TranslationReviewStatus
 from app.knowledge.numeric_integrity import is_numeric_only
-from app.knowledge.translator import translate_clause
+from app.knowledge.translator import PROMPT_VERSION, translate_clause
 
 log = logging.getLogger(__name__)
 
 AUTO_RETRY_TAG = "已执行后台自动重译复核，仍需人工审定"
+OVERSIZE_SKIP_TAG = "条款篇幅超限，后台自动补译已熔断跳过，请人工分段或手动触发"
+RECENT_HTTP_ERROR_THRESHOLD = 5
+RECENT_HTTP_ERROR_WINDOW_MINUTES = 60
 _LAST_COMPENSATOR_AT: datetime | None = None
 
 
@@ -43,23 +51,83 @@ def reset_compensator_cooldown() -> None:
     _LAST_COMPENSATOR_AT = None
 
 
+async def _mark_clause_tag(
+    session: AsyncSession,
+    clause: Clause,
+    tag: str,
+    *,
+    new_row_engine: str = "llm",
+    new_row_model: str = "auto_retry_pending",
+    new_row_status: str = TranslationReviewStatus.NOT_TRANSLATED.value,
+) -> None:
+    """Persist a crash-proof circuit-breaker tag on the clause's current translation row."""
+    await session.execute(select(Clause.id).where(Clause.id == clause.id).with_for_update())
+    cur = (
+        await session.scalars(
+            select(ClauseTranslation)
+            .where(
+                ClauseTranslation.clause_id == clause.id,
+                ClauseTranslation.is_current.is_(True),
+            )
+            .order_by(ClauseTranslation.updated_at.desc(), ClauseTranslation.id)
+        )
+    ).first()
+    if cur is not None:
+        if cur.quality_check_passed or cur.review_status == TranslationReviewStatus.APPROVED.value:
+            return
+        issues = list(cur.quality_issues or [])
+        if tag not in issues:
+            issues.append(tag)
+            cur.quality_issues = issues
+            cur.updated_at = datetime.now(UTC)
+        return
+    session.add(
+        ClauseTranslation(
+            clause_id=clause.id,
+            is_current=True,
+            translated_text="",
+            engine=new_row_engine,
+            model_name=new_row_model,
+            prompt_version=PROMPT_VERSION,
+            tokens_in=0,
+            tokens_out=0,
+            duration_ms=0,
+            glossary_hits=[],
+            unmatched_terms=[],
+            quality_check_passed=False,
+            quality_issues=[tag],
+            review_status=new_row_status,
+            updated_at=datetime.now(UTC),
+        )
+    )
+
+
 async def run_due_translation_compensator_if_needed(
     sf: async_sessionmaker[AsyncSession],
     *,
     now: datetime | None = None,
     force: bool = False,
     interval_minutes: int = 30,
-    batch_size: int = 20,
-) -> dict[str, int | bool]:
+    batch_size: int = 8,
+    max_clause_chars: int | None = None,
+    max_daily_calls: int | None = None,
+) -> dict[str, int | bool | str]:
     global _LAST_COMPENSATOR_AT
     cur = now or datetime.now(UTC)
-    summary: dict[str, int | bool] = {
+    summary: dict[str, int | bool | str] = {
         "ran": False,
         "processed": 0,
         "passed": 0,
         "skipped_non_translatable": 0,
+        "skipped_oversize": 0,
         "needs_human": 0,
+        "aborted_llm_unavailable": False,
+        "circuit_open": "",
     }
+    settings = get_settings()
+    if not force and not settings.auto_translate_enabled:
+        summary["circuit_open"] = "disabled"
+        return summary
     if (
         not force
         and _LAST_COMPENSATOR_AT is not None
@@ -67,8 +135,17 @@ async def run_due_translation_compensator_if_needed(
     ):
         return summary
 
-    settings = get_settings()
     has_llm = bool((settings.llm_api_key or "").strip())
+    eff_max_chars = (
+        settings.auto_translate_max_clause_chars
+        if max_clause_chars is None
+        else max_clause_chars
+    )
+    eff_max_daily = (
+        settings.auto_translate_max_daily_calls
+        if max_daily_calls is None
+        else max_daily_calls
+    )
 
     async with background_job_gate():
         with system_scope("auto-translation-compensator"):
@@ -77,6 +154,79 @@ async def run_due_translation_compensator_if_needed(
                 if not locked:
                     return summary
                 _LAST_COMPENSATOR_AT = cur
+
+                # Layer 1a: Restart-proof persisted cooldown (survives worker restarts/OOM kills)
+                if not force and has_llm:
+                    since_cd = cur - timedelta(minutes=max(1, interval_minutes))
+                    recent_started = await session.scalar(
+                        text(
+                            """
+                            SELECT max(created_at)
+                            FROM llm_call_audit
+                            WHERE purpose = 'clause_translation'
+                              AND created_at >= :since_cd
+                            """
+                        ),
+                        {"since_cd": since_cd},
+                    )
+                    if recent_started is not None:
+                        summary["circuit_open"] = "persisted_cooldown"
+                        return summary
+
+                # Layer 1b: Persisted recent HTTP error circuit breaker (stops 402/401/outage storms)
+                if has_llm:
+                    since_err = cur - timedelta(minutes=RECENT_HTTP_ERROR_WINDOW_MINUTES)
+                    recent_http_errors = int(
+                        await session.scalar(
+                            text(
+                                """
+                                SELECT count(*)
+                                FROM llm_call_audit
+                                WHERE purpose IN ('clause_translation', 'translation_judge')
+                                  AND stage = 'http_error'
+                                  AND created_at >= :since_err
+                                """
+                            ),
+                            {"since_err": since_err},
+                        )
+                        or 0
+                    )
+                    if recent_http_errors >= RECENT_HTTP_ERROR_THRESHOLD:
+                        log.warning(
+                            "后台自动补译熔断：近 %d 分钟内翻译模型出现 %d 次异常状态，暂缓自动重试",
+                            RECENT_HTTP_ERROR_WINDOW_MINUTES,
+                            recent_http_errors,
+                        )
+                        summary["circuit_open"] = "recent_http_errors"
+                        return summary
+
+                # Layer 1c: Persisted 24-hour hard daily call budget cap
+                if has_llm and eff_max_daily > 0:
+                    since_24h = cur - timedelta(hours=24)
+                    daily_calls = int(
+                        await session.scalar(
+                            text(
+                                """
+                                SELECT count(*)
+                                FROM llm_call_audit
+                                WHERE purpose IN ('clause_translation', 'translation_judge')
+                                  AND stage = 'started'
+                                  AND created_at >= :since_24h
+                                """
+                            ),
+                            {"since_24h": since_24h},
+                        )
+                        or 0
+                    )
+                    if daily_calls >= eff_max_daily:
+                        log.warning(
+                            "后台自动补译熔断：近 24 小时翻译相关模型调用已达 %d 次（上限 %d 次），停止自动补译",
+                            daily_calls,
+                            eff_max_daily,
+                        )
+                        summary["circuit_open"] = "daily_budget_exhausted"
+                        return summary
+
                 rows = (
                     await session.execute(
                         text(
@@ -161,19 +311,23 @@ async def run_due_translation_compensator_if_needed(
                               )
                               AND (
                                   ct.id IS NULL
-                                  OR ct.review_status = 'not_translated'
                                   OR (
-                                      ct.review_status = 'translation_failed'
+                                      ct.review_status IN ('not_translated', 'translation_failed')
                                       AND ct.quality_check_passed = false
                                       AND NOT (coalesce(ct.engine, '') = 'none' AND coalesce(ct.model_name, '') = 'not_called')
                                       AND NOT (coalesce(ct.quality_issues, '[]'::jsonb) @> to_jsonb(CAST(:retry_tag AS text)))
+                                      AND NOT (coalesce(ct.quality_issues, '[]'::jsonb) @> to_jsonb(CAST(:oversize_tag AS text)))
                                   )
                               )
-                            ORDER BY d.country_code, cl.ordinal
+                            ORDER BY d.country_code, length(coalesce(cl.original_text, '')) ASC, cl.ordinal ASC
                             LIMIT :lim
                             """
                         ),
-                        {"retry_tag": AUTO_RETRY_TAG, "lim": max(1, batch_size * 3)},
+                        {
+                            "retry_tag": AUTO_RETRY_TAG,
+                            "oversize_tag": OVERSIZE_SKIP_TAG,
+                            "lim": max(1, batch_size * 3),
+                        },
                     )
                 ).mappings().all()
 
@@ -200,9 +354,46 @@ async def run_due_translation_compensator_if_needed(
                     clause = await session.get(Clause, cid)
                     if clause is None:
                         continue
-                    if cc not in terms_cache:
-                        from sqlalchemy import or_
+                    cleaned_src = unwrap_layout_lines(clean_text(str(clause.original_text or "")))
+                    numeric_only = is_numeric_only(cleaned_src) or not any(
+                        ch.isalpha() for ch in cleaned_src
+                    )
 
+                    # Layer 2: Oversize single-clause guard — never auto-translate mega-annexes unattended
+                    if not numeric_only and eff_max_chars > 0 and len(cleaned_src) > eff_max_chars:
+                        await _mark_clause_tag(
+                            session,
+                            clause,
+                            OVERSIZE_SKIP_TAG,
+                            new_row_engine="none",
+                            new_row_model="oversize_skipped",
+                            new_row_status=TranslationReviewStatus.TRANSLATION_FAILED.value,
+                        )
+                        await session.commit()
+                        summary["skipped_oversize"] = int(summary["skipped_oversize"]) + 1
+                        summary["needs_human"] = int(summary["needs_human"]) + 1
+                        log.warning(
+                            "后台自动补译跳过超长条款 clause=%s country=%s chars=%d (上限 %d)",
+                            cid,
+                            cc,
+                            len(cleaned_src),
+                            eff_max_chars,
+                        )
+                        continue
+
+                    # Layer 3: Crash-proof pre-flight persisted claim BEFORE calling external LLM
+                    if not numeric_only:
+                        await _mark_clause_tag(
+                            session,
+                            clause,
+                            AUTO_RETRY_TAG,
+                            new_row_engine="llm",
+                            new_row_model="auto_retry_pending",
+                            new_row_status=TranslationReviewStatus.NOT_TRANSLATED.value,
+                        )
+                        await session.commit()
+
+                    if cc not in terms_cache:
                         terms_cache[cc] = list(
                             (
                                 await session.scalars(
@@ -221,8 +412,23 @@ async def run_due_translation_compensator_if_needed(
                         summary["passed"] = int(summary["passed"]) + 1
                         touched_ccs.add(cc)
                     elif attempt.engine == "none" and attempt.model_name == "not_called":
-                        summary["skipped_non_translatable"] = int(summary["skipped_non_translatable"]) + 1
-                    elif attempt.review_status == "translation_failed":
+                        summary["skipped_non_translatable"] = (
+                            int(summary["skipped_non_translatable"]) + 1
+                        )
+                    elif attempt.review_status == TranslationReviewStatus.NOT_TRANSLATED.value:
+                        # Layer 4: LLM unavailable / 402 billing failure — tag & immediately abort batch
+                        q_list = list(attempt.quality_issues or [])
+                        if AUTO_RETRY_TAG not in q_list:
+                            q_list.append(AUTO_RETRY_TAG)
+                            attempt.quality_issues = q_list
+                        summary["needs_human"] = int(summary["needs_human"]) + 1
+                        summary["aborted_llm_unavailable"] = True
+                        await session.commit()
+                        log.warning(
+                            "后台自动补译检测到模型接口不可用或余额不足，立即中止本轮剩余队列"
+                        )
+                        break
+                    elif attempt.review_status == TranslationReviewStatus.TRANSLATION_FAILED.value:
                         q_list = list(attempt.quality_issues or [])
                         ctx_passed = False
                         if q_list and all(i.startswith("CJK 字符占比未达标") for i in q_list):
