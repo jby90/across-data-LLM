@@ -304,7 +304,7 @@ def redact(text, aliases=()):
 
 
 KIND_LABELS_ZH = {
-    "ORG": "企业主体与汽车行业敏感词",
+    "ORG": "企业主体与自定义敏感词",
     "EMAIL": "电子邮箱",
     "ID": "身份证件号",
     "VIN": "车辆识别代号",

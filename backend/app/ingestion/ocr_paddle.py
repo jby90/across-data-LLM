@@ -75,7 +75,10 @@ class PaddleOcrEngine:
         return bool(self._python and Path(self._python).exists() and WORKER.exists())
 
     def supports(self, language: str) -> bool:
-        return self.available and language.split("-")[0].lower() in PADDLE_LANG
+        # 英文与中文默认由主识别路径/Tesseract 原生处理，不默认分流至 PaddleOCR；
+        # 阿拉伯文、法文及其他小语种扫描件优先走 PaddleOCR（PADDLE_LANG 仍保留 en 供离线脚本显式调用）。
+        base = language.split("-")[0].lower()
+        return self.available and base != "en" and base in PADDLE_LANG
 
     def run(self, content: bytes, language: str, *, keep_gray: bool = False) -> PaddleResult:
         """同步执行（调用方放到线程里）。全部页都识别，不做页数截断。"""

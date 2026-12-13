@@ -41,8 +41,15 @@ _BINDS_RECEIVER = re.compile(
 )
 # 出境规定（向境外提供、跨境传输）：只在数据从这个国家发出时才适用
 _OUTBOUND = re.compile(
-    r"向境外|出境|境外接收方|跨境(传输|提供|流动)|(转移|传输|提供|发送|披露)[^。；]{0,14}(境外|国外|外国|第三国|其他国家)|(境外|国外|外国|第三国)[^。；]{0,14}(转移|传输|提供|发送)|向[^。；]{0,14}(该国|境外|外国|国外|他国|第三国|另一国家?)[^。；]{0,10}(转移|传输|提供)|(传输|转移)至[^。；]{0,30}国家|(传输|转移|共享|交换|处理)[^。；]{0,12}至[^。；]{0,30}(国家|地区)|位于[^。；]{0,20}(境外|外国|国外)|境外的另一|"
-    r"transfer[^.;]{0,30}(outside|abroad|foreign|third countr)|à l.étranger|vers un pays|hors (du territoire|de)|국외|外国にある第三者|трансгранич",
+    r"向境外|出境|境外接收方|跨境(?:个人)?(?:数据|信息)?(?:传输|提供|流动|交换)|国际(?:个人)?(?:数据|信息)?(?:传输|转移)|跨界(?:数据)?(?:流动|传输|转移)|"
+    r"(?:转移|传输|提供|发送|披露)[^。；]{0,14}(?:境外|国外|外国|第三国|其他国家)|"
+    r"(?:境外|国外|外国|第三国)[^。；]{0,14}(?:转移|传输|提供|发送)|"
+    r"向[^。；]{0,14}(?:该国|境外|外国|国外|他国|第三国|另一国家?)[^。；]{0,10}(?:转移|传输|提供)|"
+    r"向[^。；]{0,24}(?:领土|国境|境内)(?:以)?外[^。；]{0,10}(?:传输|转移|提供)|"
+    r"禁止向[^。；]{0,24}(?:国家|国际组织)[^。；]{0,12}(?:传输|转移)|"
+    r"(?:传输|转移)至[^。；]{0,30}国家|(?:传输|转移|共享|交换|处理)[^。；]{0,12}至[^。；]{0,30}(?:国家|地区)|"
+    r"位于[^。；]{0,20}(?:境外|外国|国外)|境外的另一|"
+    r"transfer[^.;]{0,30}(?:outside|abroad|foreign|third countr)|à l.étranger|vers un pays|hors (?:du territoire|de)|국외|外国にある第三者|трансгранич",
     re.IGNORECASE,
 )
 # 不作依据：立法目的、施行日期、过渡、主管部门自己的工作安排
@@ -599,12 +606,12 @@ async def _adequacy(session: AsyncSession, source: str, recipient: str) -> dict 
 
 
 _DATA_LAW = re.compile(
-    r"个人数据|个人信息|数据保护|数据隐私|隐私保护|隐私法|信息隐私|"
+    r"(?<!非)个人数据|个人信息|数据保护|数据隐私|隐私保护|隐私法|信息隐私|"
     r"personal data|personal information|data protection|data privacy|privacy act|protection of privacy|"
     r"données à caractère personnel|protección de datos|proteção de dados|البيانات الشخصية",
     re.IGNORECASE,
 )
-_SUBSIDIARY = re.compile(r"条例|法令|决定|决议|指南|指引|通函|regulation|décret|guideline|circular", re.IGNORECASE)
+_SUBSIDIARY = re.compile(r"(?<!通用数据保护)条例|法令|决定|决议|指南|指引|通函|合规包|regulation|décret|guideline|circular", re.IGNORECASE)
 _CONDITIONS = [
     (re.compile(r"明确同意|同意"), "取得数据主体明确同意"),
     (re.compile(r"许可|授权|批准|核准"), "取得数据保护主管机构的许可或授权"),
@@ -616,6 +623,26 @@ _CONDITIONS = [
 
 
 _AMENDING_TITLE = re.compile(r"[（(](?:第\d+号)?修订[）)]|修订(?:条例|法|规则|令|通知)")
+_EU_MEMBERS = frozenset({
+    "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR",
+    "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK",
+})
+_TOC_LIKE_RE = re.compile(r"[.…·]{4,}|(?:条文目录|目\s*录|附加规定第[一二三四五六七八九十]+项)")
+_EMBEDDED_ART_RE = re.compile(r"第\s*(\d{1,3}[A-Za-z]?)\s*条")
+
+
+def _embedded_article_near(text: str, pos: int) -> str:
+    """For multi-article parsed blocks without a row-level clause_number, locate the nearest
+    preceding statutory article heading (e.g. '第28条') around an outbound transfer clause."""
+    pre = text[max(0, pos - 420) : pos + 40]
+    matches = list(_EMBEDDED_ART_RE.finditer(pre))
+    if matches:
+        return f"第{matches[-1].group(1)}条"
+    # Fallback: numbered heading like "\n18 个人数据向第三国等的传输"
+    m_num = re.findall(r"(?:^|\n|\s)(\d{1,3}[A-Za-z]?)\s+(?:向|个人数据|跨境|关于|转移|传输)", pre)
+    if m_num:
+        return f"第{m_num[-1]}条"
+    return ""
 
 
 async def transfer_clause(session: AsyncSession, country: str) -> dict | None:
@@ -637,26 +664,79 @@ async def transfer_clause(session: AsyncSession, country: str) -> dict | None:
         text = zh or ""
         if _AMENDING_TITLE.search(title or ""):  # 修订别的法规的文件不是规则本身：以被修订的现行法规为准
             continue
-        if not number or not label_ok(number, original) or not _OUTBOUND.search(text[:200]) or not_a_basis({"quote_zh": text}) or _wrong_scene(text) or re.search(r"示例|例如[：:]", text[:300]):
+        if not text or _TOC_LIKE_RE.search(text[:500]) or "。" not in text:
             continue
-        conds = [label for pat, label in _CONDITIONS if pat.search(text)]
+        if not_a_basis({"quote_zh": text}) or _wrong_scene(text) or re.search(r"示例|例如[：:]", text[:300]):
+            continue
+        # 纯刑罚/罚款条文不作为跨境传输合法路径依据（如日本 APPI 第172条罚则）
+        if re.search(r"(?:^|[。；\n])[^。；\n]{0,40}处[^。；\n]{0,25}(?:以下|以上)?(?:监禁|拘役|徒刑|罚金|罚款)", text[:320]):
+            continue
+        is_data_law = bool(_DATA_LAW.search(title or ""))
+        has_num = bool(number and label_ok(number, original))
+        m_head = _OUTBOUND.search(text[:200])
+        if m_head:
+            scope = text
+            m_pos = m_head.start()
+        elif is_data_law:
+            # 主干数据保护法中跨境条文可能位于长条文后段（如越南第13/2023号法令第24条、菲律宾实施细则第44条、泰国PDPA第28-29条）
+            m_any = _OUTBOUND.search(text)
+            if not m_any:
+                continue
+            m_pos = m_any.start()
+            # 跳过纯目录/立法摘要段（不含实质性义务动词）
+            local = text[max(0, m_pos - 160) : m_pos + 700]
+            if not re.search(r"必须|应当|须|不得|禁止|除非|豁免|同意|许可|授权|合同|保障|充分|协调|报告", local):
+                continue
+            scope = local if len(text) > 1200 else text
+        else:
+            continue
+        if not has_num:
+            if not is_data_law:
+                continue
+            emb = _embedded_article_near(text, m_pos)
+            if not emb:
+                continue
+            art_lbl = emb
+        else:
+            art_lbl = real_label(number, original, zh, title) or article_label(number)
+        conds = [label for pat, label in _CONDITIONS if pat.search(scope)]
         if not conds:  # 跨境条款总要写出条件（同意、许可、合同、同等保护）；只提到“境外”的定义条、罚则不算
             continue
         # 这一条讲的就是向境外传输（开头就说），出自主干数据保护法，不是长篇的综合条文
-        score = (6 if _OUTBOUND.search(text[:150]) else 0) + len(conds) + (4 if _DATA_LAW.search(title or "") else 0) + (0 if _SUBSIDIARY.search(title or "") else 2)
-        score += 2 if re.search(r"例外|除外|除非|不得", text) else 0
-        score -= 3 if len(text) > 1500 else 0
+        score = (
+            (6 if _OUTBOUND.search(text[:150]) else (3 if _OUTBOUND.search(text[:400]) else 1))
+            + len(conds)
+            + (4 if is_data_law else 0)
+            + (0 if _SUBSIDIARY.search(title or "") else 2)
+            + (2 if has_num else 0)
+        )
+        score += 2 if re.search(r"例外|除外|除非|不得|禁止", scope) else 0
+        score -= 3 if (has_num and len(text) > 1500) else 0
         score += 1 if re.search(r"现行|修订|合订", title or "") else (-1 if re.search(r"原文|旧版", title or "") else 0)
-        either = connective(text)
-        if not _DATA_LAW.search(title or ""):
+        if re.search(r"刑事执法|刑事司法|警务", title or ""):
+            score -= 5  # 刑事执法专用数据法不适用于商事车企日常数据出境
+        if re.search(r"豁免而无需遵守第|无需遵守第\s*\d+\s*条|同一集团.{0,24}豁免", scope):
+            score -= 3  # 集团内部规则/BCR豁免条文排在主干跨境传输条文之后，作为配套可选依据展示
+        either = connective(scope)
+        if not is_data_law:
             score -= 6  # 不是数据保护法的条文（电子认证、电信）只在没有更好的时候用
-        ranked.append((score, {"law": law_name(title, country_code=country), "article": real_label(number, original, zh, title) or article_label(number), "conditions": conds, "either": either, "data_law": bool(_DATA_LAW.search(title or "")),
-                               "mandatory": bool(re.search(r"任何情况下|在所有情况下|一律|均须|均应|均为强制|强制性", text)), "_title": title,
-                               "narrow": bool(re.search(r"限于下列情形|仅限于下列情形|仅在下列情形", text[:400]))}))
+        ranked.append((score, {"law": law_name(title, country_code=country), "article": art_lbl, "conditions": conds, "either": either, "data_law": is_data_law,
+                               "mandatory": bool(re.search(r"任何情况下|在所有情况下|一律|均须|均应|均为强制|强制性", scope)), "_title": title,
+                               "narrow": bool(re.search(r"限于下列情形|仅限于下列情形|仅在下列情形", scope[:400]))}))
         if score > score_best:
             best, score_best = ranked[-1][1], score
     ranked.sort(key=lambda x: -x[0])
-    if best is not None:  # 排在后面的几条也是这条路的依据（同意、许可、保护水平分在不同条里的）
+    # 欧盟成员国本国数据法不重复转述 GDPR 第五章（直接适用）：当本国法未单列商事数据跨境条文（仅命中执法专用法/指南或未命中）时，直接援引欧盟通用数据保护条例（GDPR）现行条文
+    if (
+        best is None
+        or not best.get("data_law")
+        or (country in _EU_MEMBERS and re.search(r"刑事执法|刑事司法|指南|指引|合规包", best.get("_title") or ""))
+    ) and country in _EU_MEMBERS:
+        eu_basis = await transfer_clause(session, "EU")
+        if eu_basis is not None:
+            best = eu_basis
+            ranked = []
+    if best is not None and ranked:  # 排在后面的几条也是这条路的依据（同意、许可、保护水平分在不同条里的）
         seen = {(best["law"], best["article"])}
         # 只限几种特定情形的例外条文（“经明确同意，限于：保护生命、司法程序……”）不是一般的传输途径：主条已要求许可的，不列为可选方式
         main_needs_permit = "取得数据保护主管机构的许可或授权" in best["conditions"]

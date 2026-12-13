@@ -392,3 +392,173 @@ def test_whitepaper_clip_balances_quotes_and_unnamed_role_blocks_generic_bodies(
     assert UNNAMED_ROLE.search("日本国土交通省（MLIT）") is None
 
 
+def test_noise_strips_eurlex_fmx_xml_and_swedish_skip_link_symmetrically():
+    from app.ingestion.noise import clean_text, clean_translation
+
+    orig_eu = "L_202302854EN.000101.fmx.xml\nOfficial Journal of the European Union Regulation (EU) 2023/2854"
+    zh_eu = "L202302854EN.000101.fmx.xml 欧盟官方公报 EN L系列 2023/2854 欧洲议会和理事会数据法条例"
+    assert "fmx.xml" not in clean_text(orig_eu)
+    assert "fmx.xml" not in clean_translation(zh_eu)
+
+    orig_se = "Produktsäkerhetslag (2004:451) undefined Hoppa till sidans innehåll 1 § Denna lag syftar till att."
+    zh_se = "产品安全法（2004:451）未定义 跳至页面内容 第1条 本法旨在确保产品安全。"
+    assert "Hoppa till sidans" not in clean_text(orig_se)
+    assert "跳至页面内容" not in clean_translation(zh_se)
+    assert "未定义" not in clean_translation(zh_se)
+
+
+def test_doc_rules_transfer_clause_regex_and_embedded_article():
+    from app.analysis import doc_rules
+
+    # 非个人数据法不得误匹配主干个人数据法；GDPR 通用数据保护条例不得降级为附属条例
+    assert not doc_rules._DATA_LAW.search("欧盟数据法（(EU) 2023/2854，智能网联产品数据共享与非个人数据跨境保障）")
+    assert doc_rules._DATA_LAW.search("欧盟通用数据保护条例")
+    assert not doc_rules._SUBSIDIARY.search("欧盟通用数据保护条例")
+    assert doc_rules._SUBSIDIARY.search("法国CNIL智能网联汽车与个人数据合规包")
+
+    # 阿根廷第12条国际传输、印尼领土外传输均命中 _OUTBOUND
+    assert doc_rules._OUTBOUND.search("第12条——（国际传输）。禁止向未提供适当保护水平的国家或国际组织传输任何类型的个人数据。")
+    assert doc_rules._OUTBOUND.search("个人数据向印度尼西亚共和国国家领土外的传输必须与部长进行协调。")
+
+    # 泰国 PDPA 多条合并文本能定位紧邻的法定条号
+    th_block = "前条规定。第28条 若个人数据控制者向境外发送或传输个人数据，目的地国必须具备充分保护标准。"
+    pos = th_block.index("向境外")
+    assert doc_rules._embedded_article_near(th_block, pos) == "第28条"
+
+
+@pytest.mark.asyncio
+async def test_whitepaper_graph_unblocks_five_gate_verified_nodes_and_clause_fallback(session_factory):
+    """回归：新扩展国家已通过五道抽取门禁（judge_verdict='yes'、confidence>=0.75、verify_state=NULL）
+    的合规义务节点应纳入国家页统计；某维度图谱节点为空时从现行条款回退，空库国家仍返回 0。"""
+    from app.ingestion.models import Clause, Document, DocumentVersion
+    from app.knowledge import whitepaper_graph as wg
+    from app.knowledge.models import ClauseTranslation, KgEdge, KgNode
+    from app.sources.models import SourceSite
+
+    async with session_factory() as s:
+        # 1. 空库国家（XX）保持严格 0
+        _, empty_page = await wg.build(s, "XX")
+        empty_dims = {d["code"]: len(d.get("items") or []) for d in empty_page.get("dimensions", [])}
+        assert empty_dims["D3"] == 0 and empty_dims["D6"] == 0
+
+        # 2. 有现行数据法、通过五道门禁的 verify_state=NULL 义务节点（D3）与罚则条款（D6 回退）
+        site = SourceSite(
+            country_code="TH",
+            publisher="PDPC Thailand",
+            language="th",
+            document_type="law",
+            entry_url="https://pdpc.or.th/pdpa-test",
+        )
+        s.add(site)
+        await s.flush()
+        doc = Document(
+            site_id=site.id,
+            country_code="TH",
+            title="Personal Data Protection Act B.E. 2562",
+            title_zh="泰国个人数据保护法",
+            document_type="law",
+            relevance="relevant",
+            business_weight="core",
+            business_topic="personal_data",
+            source_url="https://pdpc.or.th/pdpa",
+            language="th",
+        )
+        s.add(doc)
+        await s.flush()
+        ver = DocumentVersion(
+            document_id=doc.id,
+            version_no=1,
+            content_hash="th-pdpa-v1-sha256",
+            archive_path="archive/th/pdpa.pdf",
+            size_bytes=4096,
+            mime_type="application/pdf",
+            final_url="https://pdpc.or.th/pdpa",
+            state="parsed",
+            legal_status="in_force",
+            review_status="approved",
+        )
+        s.add(ver)
+        await s.flush()
+        cl_d3 = Clause(
+            version_id=ver.id,
+            ordinal=1,
+            clause_number="28",
+            original_text="Section 28 Transfer of personal data to a foreign country requires adequate protection.",
+            language="th",
+            text_hash="th-pdpa-28-hash",
+        )
+        cl_d6 = Clause(
+            version_id=ver.id,
+            ordinal=2,
+            clause_number="82",
+            original_text="Section 82 Any Data Controller who fails to comply shall be punished with an administrative fine not exceeding five million Baht.",
+            language="th",
+            text_hash="th-pdpa-82-hash",
+        )
+        s.add_all([cl_d3, cl_d6])
+        await s.flush()
+        s.add_all([
+            ClauseTranslation(
+                clause_id=cl_d3.id,
+                translated_text="第28条 数据控制者向境外传输个人数据时，接收国须具备充分保护标准或取得数据主体明确同意。",
+                engine="test",
+                model_name="test-model",
+                is_current=True,
+                quality_check_passed=True,
+                review_status="machine_translated",
+            ),
+            ClauseTranslation(
+                clause_id=cl_d6.id,
+                translated_text="第82条 数据控制者违反本法跨境传输规定的，处以最高500万泰铢行政罚款。",
+                engine="test",
+                model_name="test-model",
+                is_current=True,
+                quality_check_passed=True,
+                review_status="machine_translated",
+            ),
+        ])
+        n_inst = KgNode(
+            country_code="TH",
+            node_type="INSTRUMENT",
+            node_key="inst:th-pdpa-test",
+            name_zh="泰国个人数据保护法",
+            document_id=doc.id,
+            review_status="pending_review",
+        )
+        n_ob = KgNode(
+            country_code="TH",
+            node_type="OBLIGATION",
+            node_key="ob:th-pdpa-28-transfer",
+            name_zh="向境外传输个人数据须满足充分保护或明确同意条件",
+            document_id=doc.id,
+            evidence_clause_id=cl_d3.id,
+            review_status="pending_review",
+            verify_state=None,
+            attributes={"node_class": "concrete"},
+        )
+        s.add_all([n_inst, n_ob])
+        await s.flush()
+        s.add(
+            KgEdge(
+                country_code="TH",
+                source_node_id=n_inst.id,
+                target_node_id=n_ob.id,
+                relation_type="REQUIRES",
+                evidence_clause_id=cl_d3.id,
+                evidence_quote="Section 28 Transfer of personal data to a foreign country requires adequate protection.",
+                extractor_model="test-model",
+                judge_verdict="yes",
+                confidence=0.92,
+                review_status="pending_review",
+            )
+        )
+        await s.commit()
+
+        _, th_page = await wg.build(s, "TH")
+        th_dims = {d["code"]: d.get("items") or [] for d in th_page.get("dimensions", [])}
+        assert len(th_dims["D3"]) >= 1
+        assert len(th_dims["D6"]) >= 1
+        assert th_dims["D6"][0]["ref"] is not None
+
+
+

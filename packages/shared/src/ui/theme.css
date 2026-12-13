@@ -2072,12 +2072,20 @@ a.cy-danger-quiet:hover {
   background-color: #ffffff !important;
 }
 
-/* 第 7.5 项四轮：分页统一页码式，靠右，上下留白，不贴底 */
+/* 第 7.5 项四轮：分页统一页码式，靠右，上下留白，不贴底；小号分页严格守住 >= 13px 红线 */
 .el-pagination,
 .cy-pager {
   justify-content: flex-end;
   margin: 16px 0 32px;
   padding: 0;
+}
+.el-pagination--small,
+.el-pagination--small .el-pager li,
+.el-pagination--small button,
+.el-pagination--small span:not([class*='suffix']) {
+  --el-pagination-font-size-small: 13px;
+  --el-pagination-font-size: 13px;
+  font-size: 13px !important;
 }
 .app-content {
   padding-bottom: 72px;

@@ -34,6 +34,8 @@ _NAV_TOKENS = re.compile(
     r"R\d+\s+\d{1,2}/\d{1,2}/\d{2,4}\s+《[^》\n]{2,40}》\s*\d{4}\s+生效[^。\n]{0,45}第\s*\d+\s*页\s+经首都领地议会法律顾问授权(?:[^\n。]{0,40}www\.legislation\.act\.gov\.au\s*查阅)?\s*|"
     r"Authorised\s+by\s+the\s+ACT\s+Parliamentary\s+Counsel[^\n]*|"
     r"(?:^|\s)(?:Go\s+){4,}Go\b|"
+    r"\bL_?\d{6,10}[A-Z]{2}\.\d{4,8}\.fmx\.xml\b\s*|"
+    r"(?:未定义\s+)?跳至页面内容\s*|\bundefined\s+Hoppa\s+till\s+sidans\s+inneh[åa]ll\b\s*|\bHoppa\s+till\s+sidans\s+inneh[åa]ll\b\s*|"
     r"【\s*字体[:：]?\s*大\s*中\s*小\s*】|【\s*打印\s*】|【\s*关闭\s*】|법령보기\s*화면",
     re.IGNORECASE,
 )

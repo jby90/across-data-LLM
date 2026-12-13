@@ -195,6 +195,10 @@ function draw() {
         {
           type: 'graph',
           layout: 'none',
+          top: 68,
+          bottom: 54,
+          left: 96,
+          right: 96,
           roam: true,
           draggable: true,
           nodeScaleRatio: 0,

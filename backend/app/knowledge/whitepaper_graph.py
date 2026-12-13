@@ -120,11 +120,26 @@ LEGISLATURE = (
     "行政机关之长",
 )
 KEYWORDS = {
-    "D3": ("跨境", "境外", "出境", "国外", "外国", "向国外", "充分保护", "接收国"),
-    "D4": ("同意", "告知", "通知", "撤回", "权利", "知情", "访问", "更正", "反对", "授权"),
-    "D5": ("保存", "留存", "销毁", "删除", "存储", "备份", "加密", "安全", "保密", "期限"),
-    "D7": ("申报", "许可", "准入", "注册", "登记", "备案", "认证", "批准", "审批", "声明"),
+    "D3": (
+        "跨境", "境外", "出境", "国外", "外国", "向国外", "充分保护", "接收国",
+        "第三国", "国际传输", "国际转移", "跨界", "域外", "本地化", "境内存储",
+        "标准合同", "约束性公司规则", "境外传输", "境外提供",
+    ),
+    "D4": (
+        "同意", "告知", "通知", "撤回", "权利", "知情", "访问", "查阅",
+        "更正", "反对", "授权", "申诉", "可携", "选择退出", "明示", "隐私声明", "隐私政策",
+    ),
+    "D5": (
+        "保存", "留存", "销毁", "删除", "存储", "备份", "加密", "安全", "保密", "期限",
+        "泄露", "泄漏", "事件", "漏洞", "防护", "匿名", "去标识", "假名", "日志", "访问控制",
+    ),
+    "D7": (
+        "申报", "许可", "准入", "注册", "登记", "备案", "认证", "批准", "审批", "声明",
+        "型式", "核准", "牌照", "执照",
+    ),
 }
+GOVERNANCE_WORDS = ("数据保护官", "DPO", "负责人", "处理记录", "影响评估", "风险评估", "审计", "培训", "配合检查", "台账", "合规制度")
+PENALTY_TITLE_RE = re.compile(r"(?:违规|违法)?(?:处罚|罚则|罚款|罚金|监禁|拘役|制裁|追责|法律责任|民事赔偿|行政责任|刑事责任)$")
 STORAGE_WORDS = ("保存", "留存", "保留", "销毁", "删除", "存储", "备份", "期限", "境内", "本地")
 INTRO = {
     "D1": "{name}与汽车数据跨境相关的法规共 {n_inst} 份（其中核心法规 {n_core} 份），涉及主要监管与主管机构 {n_reg} 个。",
@@ -445,14 +460,32 @@ class _Refs:
 
 
 async def _live_claims(session: AsyncSession, cc: str, skip: set[str]) -> list[KgNode]:
+    from sqlalchemy import exists, or_
+
+    # 与 graph_verify.verify_node 同口径：已人工批准、已通过二次核验（auto）、
+    # 或新扩展国家已完成五道抽取门禁（含原文逐字引证且独立语义裁判 verdict='yes'、confidence>=0.75、
+    # 未被标为 human_needed/retired/generic）的义务与处罚节点均纳入国家页与合规主题口径。
+    has_verified_edge = exists(
+        select(KgEdge.id).where(
+            or_(KgEdge.source_node_id == KgNode.id, KgEdge.target_node_id == KgNode.id),
+            KgEdge.review_status.notin_(DEAD),
+            func.coalesce(KgEdge.verify_state, "") != "retired",
+            KgEdge.judge_verdict == "yes",
+            func.coalesce(KgEdge.confidence, 0.0) >= 0.75,
+        )
+    )
     rows = (
         await session.scalars(
             select(KgNode).where(
                 KgNode.country_code == cc,
                 KgNode.node_type.in_(("OBLIGATION", "PENALTY")),
                 KgNode.review_status.notin_(DEAD),
-                func.coalesce(KgNode.verify_state, "") != "retired",
-                (KgNode.verify_state == "auto") | (KgNode.review_status == "approved"),
+                func.coalesce(KgNode.verify_state, "").notin_(("retired", "human_needed")),
+                or_(
+                    KgNode.verify_state == "auto",
+                    KgNode.review_status == "approved",
+                    (func.coalesce(KgNode.verify_state, "") == "") & has_verified_edge,
+                ),
             )
         )
     ).all()
@@ -460,8 +493,17 @@ async def _live_claims(session: AsyncSession, cc: str, skip: set[str]) -> list[K
     for n in rows:
         if n.document_id and str(n.document_id) in skip:
             continue
-        if (n.attributes or {}).get("node_class") in ("generic", "regulator"):
+        attrs = n.attributes or {}
+        if attrs.get("node_class") in ("generic", "regulator"):
             continue
+        if attrs.get("old_version_evidence") or attrs.get("party_checked") is False:
+            continue
+        node_check = attrs.get("node_check")
+        if isinstance(node_check, dict):
+            v1 = (node_check.get("first") or {}).get("verdict")
+            v2 = (node_check.get("second") or {}).get("verdict")
+            if v1 == "unsupported" or v2 == "unsupported":
+                continue
         out.append(n)
     return out
 
@@ -498,10 +540,10 @@ def _law_core(title: str) -> str:
 
 
 def _aspect(node: KgNode) -> str:
-    """The node's aspect; an untagged node by the old keyword rules."""
+    """The node's aspect; an untagged node by the deterministic keyword rules."""
     if aspect := ct.aspect_of(node):
         return aspect
-    if node.node_type == "PENALTY":
+    if node.node_type == "PENALTY" or PENALTY_TITLE_RE.search((node.name_zh or "").strip()):
         return "penalty"
     if _attr(node, "cross_border_condition") or _matches(node, KEYWORDS["D3"]):
         return "transfer"
@@ -511,6 +553,8 @@ def _aspect(node: KgNode) -> str:
         return "consent"
     if _matches(node, KEYWORDS["D7"]):
         return "admission"
+    if _matches(node, GOVERNANCE_WORDS):
+        return "governance"
     return "other"
 
 
@@ -1039,6 +1083,159 @@ async def citation_of(session: AsyncSession, node: KgNode) -> dict | None:
     return {"law": ref.title, "article": ref.label, "document_id": ref.doc_id, "clause_id": ref.clause_id}
 
 
+_FALLBACK_DIM_RE = {
+    "D3": re.compile(
+        r"(?:向境外|跨境(?:个人)?(?:数据|信息)?(?:传输|流动|提供|交换)|国际(?:个人)?(?:数据|信息)?(?:传输|转移)|"
+        r"(?:转移|传输|提供|发送)[^。；]{0,18}(?:境外|国外|外国|第三国|领土(?:以)?外)|"
+        r"禁止向[^。；]{0,24}(?:国家|国际组织)[^。；]{0,24}(?:传输|转移))"
+    ),
+    "D4": re.compile(
+        r"(?:(?:取得|获得|征得)[^。；]{0,14}(?:明确|书面|明示)?同意|撤回(?:其)?同意|"
+        r"(?:数据主体|本人|个人)(?:有权|享有)[^。；]{0,20}(?:查阅|访问|更正|删除|反对|知情|复制)|"
+        r"告知(?:数据主体|义务|事项))"
+    ),
+    "D5": re.compile(
+        r"(?:保存期限|留存期限|数据(?:存储|保存|留存|销毁|删除)|安全保护措施|技术(?:和|与)组织措施|"
+        r"(?:个人数据|数据|安全)(?:泄露|泄漏|违规事件)[^。；]{0,20}(?:通知|通报|报告))"
+    ),
+    "D6": re.compile(
+        r"(?:(?:处|科处|处以|判处)[^。；]{0,26}(?:以下|以上)?(?:罚款|罚金|行政罚款|监禁|拘役|徒刑|制裁|没收)|"
+        r"(?:行政处罚|行政制裁|刑事处罚|刑事责任|民事责任|损害赔偿|吊销(?:许可|执照)|责令(?:停止|改正))|"
+        r"最高[^。；]{0,20}(?:营业额|营收|收入)[^。；]{0,10}%|罚款[^。；]{0,20}(?:欧元|美元|雷亚尔|泰铢|比索|卢布|里拉|盾|坚戈|迪拉姆|第纳尔|新元|日元|韩元|元|万))"
+    ),
+}
+_FALLBACK_TOC_RE = re.compile(r"[.…·]{4,}|^\s*(?:目\s*录|条文目录|CONTENTS|TABLE OF CONTENTS)\b", re.I)
+_FALLBACK_DISQUAL_RE = re.compile(
+    r"(?:主席|委员|成员|理事|局长|专员)[^。；\n]{0,24}(?:资格|禁止情形|任职条件|罢免|解职)|"
+    r"(?:未曾|不得曾|曾因)[^。；\n]{0,20}(?:判处|定罪|监禁|刑罚)|"
+    r"(?:委员会|办公室|管理局|监管机构)(?:具有|享有|履行)下列(?:职责|权力|职能)"
+)
+
+
+def _extract_focus_sentence(text: str, pat: re.Pattern) -> str:
+    # Iterate matches and skip disqualifier/qualification/agency-power contexts inside multi-article blocks
+    for m in pat.finditer(text or ""):
+        # Bound around the match by sentence / paragraph / embedded article boundaries
+        pre_nl = text.rfind("\n", 0, m.start())
+        pre_dot = text.rfind("。", 0, m.start())
+        pre_art = -1
+        for ma in re.finditer(r"第\s*\d{1,3}[A-Za-z]?\s*条", text[max(0, m.start() - 320) : m.start()]):
+            pre_art = max(0, m.start() - 320) + ma.start()
+        start = max(pre_nl + 1 if pre_nl >= 0 else 0, pre_dot + 1 if pre_dot >= 0 else 0, pre_art if pre_art >= 0 else 0)
+        end_nl = text.find("\n", m.end())
+        end_dot = text.find("。", m.end())
+        candidates = [p for p in (end_nl, end_dot) if p != -1]
+        end = min(candidates) + 1 if candidates else len(text)
+        sent = re.sub(r"\s+", " ", text[start:end]).strip(" ；;，,。.-—–")
+        # 若首句仅含条标题或数字款号（如“第12条——（国际传输）。1”），顺延纳入紧邻实质条款句
+        while len(re.sub(r"^第\s*[一二三四五六七八九十百\dA-Za-z]+\s*条[\s—–-]*|[（(][^）)]{1,18}[）)]|\d+\s*[。.]?", "", sent).strip()) < 16 and end < len(text):
+            next_dot = text.find("。", end + 1)
+            next_nl = text.find("\n", end + 1)
+            cands = [p for p in (next_dot, next_nl) if p != -1]
+            new_end = min(cands) + 1 if cands else min(len(text), end + 200)
+            if new_end <= end:
+                break
+            end = new_end
+            sent = re.sub(r"\s+", " ", text[start:end]).strip(" ；;，,。.-—–")
+        sent = re.sub(r"^\d{1,3}\s+(?=第\s*\d)", "", sent).strip()
+        sent = re.sub(r"^(?:[（(]由第[^）)]{1,30}纳入[）)]效力?\s*)+", "", sent).strip()
+        sent = re.sub(r"^(?:[第]?[一二三四五六七八九十\d]*[章节编]\s+)+", "", sent).strip()
+        sent = re.sub(r"\b([A-Za-z][A-Za-z\s-]{2,28})\s*[（(]([\u4e00-\u9fff]{2,16})[）)]", r"\2", sent)
+        if _FALLBACK_DISQUAL_RE.search(sent):
+            continue
+        return sent
+    return ""
+
+
+async def _clause_fallback_items(
+    session: AsyncSession, refs: _Refs, cc: str, code: str, *, limit: int = 6
+) -> list[Item]:
+    """Deterministic statutory-clause fallback for D3/D4/D5/D6 ONLY when the KG pool for that
+    dimension is empty. Every returned item is backed by a citable in-force clause (clickable
+    bilingual citation); returns [] on cold-start empty databases."""
+    from app.knowledge.library_view import USABLE_TRANSLATION
+    from app.knowledge.models import ClauseTranslation
+
+    pat = _FALLBACK_DIM_RE.get(code)
+    if pat is None:
+        return []
+    entries = await library(session, cc, in_force_only=True)
+    if not entries:
+        return []
+    # Prioritize data-protection core laws first, exclude peripheral documents
+    ver_rank: dict[Any, tuple[int, int, str]] = {}
+    ver_ids: list[Any] = []
+    for e in entries:
+        if e.document.business_weight == "peripheral":
+            continue
+        ver_ids.append(e.version.id)
+        ver_rank[e.version.id] = (
+            TOPIC_RANK.get(e.document.business_topic or "", 9),
+            WEIGHT_RANK.get(e.document.business_weight or "", 2),
+            _doc_title(e.document),
+        )
+    if not ver_ids:
+        return []
+    rows = (
+        await session.execute(
+            select(Clause.id, Clause.version_id, Clause.clause_number, Clause.ordinal, ClauseTranslation.translated_text)
+            .join(ClauseTranslation, ClauseTranslation.clause_id == Clause.id)
+            .where(
+                Clause.version_id.in_(ver_ids),
+                clause_layout_available(),
+                ClauseTranslation.is_current.is_(True),
+                ClauseTranslation.quality_check_passed.is_(True),
+                ClauseTranslation.review_status.in_(USABLE_TRANSLATION),
+            )
+            .order_by(Clause.ordinal)
+        )
+    ).all()
+    candidates: list[tuple[tuple, Any, str, str]] = []
+    for cid, vid, cnum, ordinal, zh in rows:
+        txt = for_reading(zh or "", is_translation=True)
+        if len(txt) < 25 or _FALLBACK_TOC_RE.search(txt[:300]):
+            continue
+        if not pat.search(txt):
+            continue
+        if code == "D3" and not re.search(r"必须|应当|须|不得|禁止|除非|同意|许可|授权|充分|合同|保障|协调|报告", txt):
+            continue
+        sent = _extract_focus_sentence(txt, pat)
+        if len(sent) < 16:
+            continue
+        # Score: data-protection core law first, quantified penalty amounts first for D6
+        t_rk, w_rk, _doc_lbl = ver_rank[vid]
+        quant_bonus = 0 if (code == "D6" and re.search(r"\d", sent)) else 1
+        candidates.append(((t_rk, w_rk, quant_bonus, ordinal), cid, cnum or "", sent))
+    candidates.sort(key=lambda x: x[0])
+    picked: list[tuple[Any, str, str]] = []
+    seen_keys: set[str] = set()
+    for _, cid, cnum, sent in candidates:
+        k = _key(sent[:36])
+        if k in seen_keys:
+            continue
+        seen_keys.add(k)
+        picked.append((cid, cnum, sent))
+        if len(picked) >= limit:
+            break
+    if not picked:
+        return []
+    await refs.preload([cid for cid, _, _ in picked])
+    items: list[Item] = []
+    for cid, _cnum, sent in picked:
+        ref_no = await refs.number(cid)
+        if ref_no is None:
+            continue
+        # Title: concise lead of the statutory rule; fact: full statutory sentence
+        clean_head = re.sub(
+            r"^(?:第\s*[一二三四五六七八九十百\dA-Za-z]+\s*条[\s—–-]*|[—–-]+\s*|\d+[°.)、-]+\s*)+",
+            "",
+            sent,
+        ).strip()
+        title = _clip(clean_head or sent, 42)
+        items.append(Item(title, [("条文要点", _clip(sent, 180))], ref_no))
+    return items
+
+
 async def build(session: AsyncSession, country_code: str) -> tuple[list[dict], dict]:
     from app.knowledge.router import public_doc_type
 
@@ -1165,6 +1362,8 @@ async def build(session: AsyncSession, country_code: str) -> tuple[list[dict], d
         if code == "D5":  # 这一方面讲“存储、留存、销毁时效”：保存期限、销毁、存储地点的要求排在一般安全措施前面
             pool = sorted(pool, key=lambda n: 0 if _attr(n, "retention_period") or _matches(n, STORAGE_WORDS) else 1)
         claim_list = await _claim_items(refs, pool)
+        if not claim_list and docs_total > 0:
+            claim_list = await _clause_fallback_items(session, refs, cc, code, limit=6)
         counts[code] = len(claim_list)
         sections[code] = (
             INTRO[code].format(name=name, n_total=len(claim_list), shown=len(claim_list)),
@@ -1173,6 +1372,8 @@ async def build(session: AsyncSession, country_code: str) -> tuple[list[dict], d
 
     # D6 处罚（全量展示，处罚节点本身排在前面，带罚则的义务其次）
     pen_list = await _claim_items(refs, pools["penalty"], penalty=True)
+    if not pen_list and docs_total > 0:
+        pen_list = await _clause_fallback_items(session, refs, cc, "D6", limit=6)
     counts["D6"] = len(pen_list)
     sections["D6"] = (
         INTRO["D6"].format(name=name, n_total=counts["D6"], shown=counts["D6"]),

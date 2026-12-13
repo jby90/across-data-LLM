@@ -82,13 +82,11 @@ async def post_model(payload, *, timeout, purpose, protected=None):
     eff_base_url, eff_model, eff_api_key, is_org_custom = effective_llm_endpoint(
         str(payload.get("model") or "") or None
     )
-    if not eff_api_key:
-        if ctx.has_org_context and not settings.allow_platform_llm_fallback:
-            raise LlmUnavailableError(
-                "请在右上角「账号与企业设置 → 本企业模型接口」中配置贵司自有模型密钥后再发起生成或问答",
-                kind="missing_api_key",
-            )
-        raise LlmUnavailableError("智能分析服务尚未配置可用密钥", kind="missing_api_key")
+    if not eff_api_key and ctx.has_org_context and not settings.allow_platform_llm_fallback:
+        raise LlmUnavailableError(
+            "请在右上角「账号与企业设置 → 本企业模型接口」中配置贵司自有模型密钥后再发起生成或问答",
+            kind="missing_api_key",
+        )
     factory = ctx.session_factory or get_sessionmaker()
     redactor = Redactor(ctx.aliases)
     safe_payload = dict(payload)
@@ -145,6 +143,8 @@ async def post_model(payload, *, timeout, purpose, protected=None):
         raise LlmUnavailableError(
             "模型出站审计不可用，未发送请求", kind="egress_audit_error"
         ) from None
+    if not eff_api_key:
+        raise LlmUnavailableError("智能分析服务尚未配置可用密钥", kind="missing_api_key")
     started = time.perf_counter()
     usage, stage = {}, "transport_error"
     try:
