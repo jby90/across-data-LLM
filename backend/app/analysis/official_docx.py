@@ -46,14 +46,27 @@ def _flat(text: str) -> str:
 
 
 def _register_namespaces(xml: bytes) -> None:
-    for prefix, uri in re.findall(rb'xmlns:([A-Za-z0-9]+)="([^"]+)"', xml[:5000]):
-        ET.register_namespace(prefix.decode(), uri.decode())
+    seen: set[bytes] = set()
+    for prefix, uri in re.findall(rb'xmlns:([A-Za-z0-9_.-]+)="([^"]+)"', xml):
+        if prefix not in seen:
+            seen.add(prefix)
+            ET.register_namespace(prefix.decode(), uri.decode())
 
 
 def _serialise(root, original: bytes) -> bytes:
     out = ET.tostring(root, encoding="utf-8", xml_declaration=False)
-    start = re.search(rb"<w:document\b[^>]*>", original).group(0)
-    out = re.sub(rb"^<w:document\b[^>]*>", start, out, count=1)
+    orig_start = re.search(rb"<w:document\b[^>]*>", original).group(0)
+    et_start_m = re.match(rb"^<w:document\b[^>]*>", out)
+    if et_start_m:
+        orig_ns = {p for p, _ in re.findall(rb'xmlns:([A-Za-z0-9_.-]+)="([^"]+)"', orig_start)}
+        extra_ns = [
+            b' xmlns:' + p + b'="' + u + b'"'
+            for p, u in re.findall(rb'xmlns:([A-Za-z0-9_.-]+)="([^"]+)"', et_start_m.group(0))
+            if p not in orig_ns
+        ]
+        if extra_ns:
+            orig_start = orig_start[:-1] + b"".join(extra_ns) + b">"
+    out = re.sub(rb"^<w:document\b[^>]*>", orig_start, out, count=1)
     return b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n' + out
 
 
@@ -530,10 +543,19 @@ _EN_COUNTRY_NAMES = frozenset(
         "sweden", "kingdom of sweden", "poland", "republic of poland",
         "austria", "republic of austria", "ireland", "portugal", "portuguese republic",
         "uk", "united kingdom", "switzerland", "swiss confederation", "norway", "kingdom of norway",
+        "russia", "russian federation", "turkey", "türkiye", "republic of türkiye",
         "japan", "korea", "south korea", "republic of korea", "thailand", "kingdom of thailand",
-        "malaysia", "indonesia", "republic of indonesia", "vietnam", "india", "republic of india",
+        "malaysia", "indonesia", "republic of indonesia", "vietnam", "viet nam", "philippines", "republic of the philippines",
+        "india", "republic of india", "pakistan", "islamic republic of pakistan", "bangladesh", "people's republic of bangladesh",
+        "kazakhstan", "republic of kazakhstan", "kyrgyzstan", "kyrgyz republic", "uzbekistan", "republic of uzbekistan",
         "uae", "united arab emirates", "saudi arabia", "kingdom of saudi arabia",
-        "usa", "united states", "united states of america", "canada", "mexico", "brazil", "australia",
+        "qatar", "state of qatar", "kuwait", "state of kuwait", "oman", "sultanate of oman", "israel", "state of israel",
+        "algeria", "people's democratic republic of algeria", "south africa", "republic of south africa",
+        "nigeria", "federal republic of nigeria",
+        "usa", "united states", "united states of america", "canada", "mexico", "united mexican states",
+        "brazil", "federative republic of brazil", "argentina", "argentine republic",
+        "chile", "republic of chile", "colombia", "republic of colombia", "peru", "republic of peru",
+        "australia", "commonwealth of australia", "new zealand",
         "eu", "european union", "maroc", "royaume du maroc", "égypte", "tunisie", "république tunisienne",
         "liban", "république libanaise", "allemagne", "chine", "singapour",
     }

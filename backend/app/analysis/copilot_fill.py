@@ -458,7 +458,7 @@ async def assist_official_form(
     raw_lang_code = str(form_info.get("language") or "zh").lower()
     is_pdf_form = str(form_info.get("kind") or "pdf").lower() != "docx"
     if raw_lang_code == "ar" and is_pdf_form:
-        if str(form_info.get("country") or "").upper() == "TN":
+        if str(form_info.get("country") or "").upper() in ("TN", "MA", "DZ"):
             lang_code = "fr"
             lang_label = "法语（Français，阿语印刷版 PDF 表格栏位须用拉丁字母法文填写）"
         else:

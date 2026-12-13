@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.admission.material_kinds import NEW_FACTS, fact_registry, plan_of
 from app.admission.models import AdmissionEntry, AdmissionProject
 from app.analysis.chat import SCENARIO_LABELS
+from app.analysis.document_basis import NAMES as _ALL_COUNTRY_NAMES
 from app.analysis.document_templates import (
     DOC_FACT_PREFIX,
     MAX_ANSWER_CHARS,
@@ -30,9 +31,15 @@ from app.analysis.workflow_engine import country_name_zh
 CODE = "admission"
 DOC_NAME = "申请材料"  # 全站统一的叫法：平台为这一事项生成的那份文件
 UNKNOWN = "待核实"
-# 申请人资格要求是当地的主体（当地登记的企业、当地代理商……）：不能拿国内公司名代填，得企业自己写
-LOCAL_APPLICANT = re.compile(r"当地|本地|境内|在(埃及|新加坡|突尼斯|摩洛哥|黎巴嫩|该国|本国)|商业登记|代理商|当地代理|籍")
-LANG_ZH = {"阿拉伯语": "阿拉伯语", "法语": "法语", "英语": "英语"}
+# 申请人资格要求是当地的主体（当地登记的企业、当地代理商……）：覆盖全部已收录国家名，不能拿国内公司名代填
+_OVERSEAS_CN_NAMES = "|".join(sorted({re.escape(v) for k, v in _ALL_COUNTRY_NAMES.items() if k != "CN" and v}, key=len, reverse=True))
+LOCAL_APPLICANT = re.compile(rf"当地|本地|境内|在(?:{_OVERSEAS_CN_NAMES}|该国|本国|欧盟|成员国)|商业登记|代理商|当地代理|籍")
+LANG_ZH = {
+    "阿拉伯语": "阿拉伯语", "法语": "法语", "英语": "英语", "德语": "德语", "日语": "日语",
+    "韩语": "韩语", "西班牙语": "西班牙语", "葡萄牙语": "葡萄牙语", "俄语": "俄语", "意大利语": "意大利语",
+    "荷兰语": "荷兰语", "泰语": "泰语", "越南语": "越南语", "印尼语": "印尼语", "马来语": "马来语",
+    "土耳其语": "土耳其语", "波兰语": "波兰语", "瑞典语": "瑞典语", "孟加拉语": "孟加拉语", "希伯来语": "希伯来语",
+}
 
 
 def doc_name(entry: AdmissionEntry) -> str:
@@ -561,7 +568,9 @@ def route_steps(detail: dict, forms: list[str], for_file: bool = False) -> list[
     portal = detail.get("portal")
     where = ""
     if portal:
-        where = "，递交入口为" + "、".join([f"官网 {portal['site']}", *(f"{x['label']} {x['url']}" for x in portal.get("links") or [])])  # 不用冒号：步骤表按冒号分“做什么”和“说明”
+        where = "，递交入口为" + "、".join(
+            [f"官网 {portal['site']}", *(f"{x.get('label') or x.get('label_zh') or '官网入口'} {x['url']}" for x in portal.get("links") or [] if x.get("url"))]
+        )  # 不用冒号：步骤表按冒号分“做什么”和“说明”
     out.append(f"向{name}递交{where}。")
     validity = known_value(detail.get("profile") or {}, "validity")
     if for_file:  # 下载的文件只写办理本身；在平台登记批文是页面上的提示

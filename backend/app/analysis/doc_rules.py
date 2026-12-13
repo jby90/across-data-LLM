@@ -495,7 +495,10 @@ async def core_clauses(session: AsyncSession, country: str | None, side: str) ->
                    {_SQL_SINGLE_CURRENT_TR}, k.language
                    from clauses k join document_versions v on v.id=k.version_id and v.state='parsed' join documents d on d.id=v.document_id
                    where d.country_code=:c and d.relevance in ('relevant','related')
-                     and (coalesce(d.title_zh, d.title) ~ '汽车数据' or d.title ~* '(vehicle|automobile|véhicule).{{0,20}}(data|données)')
+                     and (
+                       coalesce(d.title_zh, d.title) ~ '汽车数据|车联网|自动驾驶'
+                       or d.title ~* '(vehicle|automobile|véhicule|fahrzeug|kraftfahrzeug|veh[íi]culo|ve[íi]culo|veicolo|voertuig|pojazd|fordon|автомоб|ara[çc]|ta[şs][ıi]t|自動車|車両|자동차|차량|ยานยนต์|xe cơ giới|kendaraan|مركبة|سيارة).{{0,24}}(data|donn[ée]es|daten|datos|dados|dati|gegevens|dane|uppgifter|данные|veri|データ|데이터|ข้อมูล|dữ liệu|بيانات|安全|安全|cyber|sicher|sécur|secur)'
+                     )
                      {_SQL_ELIGIBLE_DOC_VER_CLAUSE}
                    order by k.ordinal"""
             ),
@@ -537,7 +540,9 @@ async def adequacy(session: AsyncSession, source: str | None, recipient: str | N
     article} from the list clause in the library; None when the library holds no such list."""
     if not source or not recipient or source == CN:
         return None
-    if (source, recipient) in ADEQUACY_SEEN:
+    from app.knowledge.cache_sync import use_cached
+
+    if use_cached((source, recipient) in ADEQUACY_SEEN):
         return ADEQUACY_SEEN[(source, recipient)]
     found = await _adequacy(session, source, recipient)
     ADEQUACY_SEEN[(source, recipient)] = found
@@ -790,7 +795,7 @@ async def main_data_law(session: AsyncSession, country: str | None) -> str:
             sql(
                 f"""select coalesce(d.title_zh, d.title), count(k.id), d.document_type,
                            coalesce(d.title, ''),
-                           sum(case when coalesce(k.original_text, '') ~* 'personal data|datos personales|dados pessoais|données (à caractère )?personnelles|персональн\\w+ данн|البيانات الشخصية' then 1 else 0 end)
+                           sum(case when coalesce(k.original_text, '') ~* 'personal data|datos personales|dados pessoais|données (à caractère )?personnelles|personenbezogene daten|dati personali|persoonsgegevens|dane osobowe|personuppgifter|ki[şs]isel veri|персональн\\w+ данн|البيانات الشخصية|個人情報|個人データ|개인정보|ข้อมูลส่วนบุคคล|dữ liệu cá nhân|data pribadi|data peribadi|מידע אישי' then 1 else 0 end)
                    from documents d join document_versions v on v.document_id=d.id and v.state='parsed'
                    join clauses k on k.version_id=v.id
                    where d.country_code=:c and d.relevance='relevant'

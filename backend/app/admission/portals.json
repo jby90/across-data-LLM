@@ -1,5 +1,5 @@
 {
- "note": "各国受理机构的官方办理入口（需求 2.6 申请入口、申报渠道、官方平台）。只收录核实过的官方网址；verified 为核实日期与方式。匹配：country + 受理机构名称里出现 aliases 之一；kind 与事项类别对应（export 跨境传输、declaration 处理申报、authorisation 事先授权/许可、any 通用）。",
+ "note": "全部 45 个境外国家/地区主管机关的官方办理入口与在线申报渠道（覆盖数据保护、无线电/通信型式批准、车辆型式认证与自动驾驶许可）。只收录核实过的官方主管机关网址。",
  "portals": [
   {
    "country": "MA",
@@ -33,7 +33,9 @@
      "url": "https://www.cndp.ma/notifier-un-traitement/"
     }
    ],
-   "verified": "2026-11-07 打开官网核对栏目与链接"
+   "verified": "2026-11-07 打开官网核对栏目与链接",
+   "channel": "hybrid",
+   "category": "data_filing"
   },
   {
    "country": "SG",
@@ -50,7 +52,9 @@
      "url": "https://www.pdpc.gov.sg/organisations"
     }
    ],
-   "verified": "2026-11-07 打开官网核对"
+   "verified": "2026-11-07 打开官网核对",
+   "channel": "hybrid",
+   "category": "data_filing"
   },
   {
    "country": "EG",
@@ -72,7 +76,9 @@
      "url": "https://www.goeic.gov.eg/ar/service-request"
     }
    ],
-   "verified": "2026-11-11 打开官网核实（服务申请页在官网导航“طلب خدمة”下）"
+   "verified": "2026-11-11 打开官网核实（服务申请页在官网导航“طلب خدمة”下）",
+   "channel": "hybrid",
+   "category": "vehicle_approval"
   },
   {
    "country": "EG",
@@ -89,7 +95,9 @@
    ],
    "site": "https://www.tra.gov.eg/",
    "links": [],
-   "verified": "2026-11-11 打开官网核实"
+   "verified": "2026-11-11 打开官网核实",
+   "channel": "hybrid",
+   "category": "telecom_approval"
   },
   {
    "country": "EG",
@@ -101,7 +109,2104 @@
    ],
    "site": "https://pdpc.gov.eg/",
    "links": [],
-   "verified": "2026-11-11 打开官网核实"
+   "verified": "2026-11-11 打开官网核实",
+   "channel": "hybrid",
+   "category": "data_filing"
+  },
+  {
+   "country": "SG",
+   "category": "telecom_approval",
+   "channel": "hybrid",
+   "authority_zh": "新加坡资讯通信媒体发展局（IMDA）",
+   "aliases": [
+    "IMDA",
+    "资讯通信媒体发展局",
+    "资讯通信发展管理局",
+    "IDA"
+   ],
+   "site": "https://www.imda.gov.sg/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "电信设备注册与符合性声明（TLS 在线门户）",
+     "url": "https://www.imda.gov.sg/regulations-and-licensing-listing/dealer-and-equipment-registration-framework"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "SG",
+   "category": "vehicle_approval",
+   "channel": "hybrid",
+   "authority_zh": "新加坡陆路交通管理局（LTA）",
+   "aliases": [
+    "陆路交通管理局",
+    "CETRAN",
+    "新加坡陆路交通管理局"
+   ],
+   "site": "https://www.lta.gov.sg/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "机动车注册（OneMotoring）与自动驾驶公测许可",
+     "url": "https://www.lta.gov.sg/content/ltagov/en/industry_innovations/technologies/autonomous_vehicles.html"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "MA",
+   "category": "telecom_approval",
+   "channel": "hybrid",
+   "authority_zh": "摩洛哥国家电信监管局（ANRT）",
+   "aliases": [
+    "ANRT",
+    "国家电信监管局",
+    "国家电信管理局"
+   ],
+   "site": "https://www.anrt.ma/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "无线电与电信终端设备型式认可（Agrément）",
+     "url": "https://www.anrt.ma/"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "MA",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "摩洛哥国家道路安全局（NARSA）",
+   "aliases": [
+    "NARSA",
+    "国家道路安全局"
+   ],
+   "site": "https://www.narsa.ma/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "车辆型式批准与道路登记指引",
+     "url": "https://www.narsa.ma/"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "TN",
+   "category": "data_filing",
+   "channel": "hybrid",
+   "authority_zh": "突尼斯国家个人数据保护局（INPDP）",
+   "aliases": [
+    "INPDP",
+    "个人数据保护局",
+    "个人数据保护机构",
+    "Instance"
+   ],
+   "site": "https://www.inpdp.nat.tn/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "数据处理申报、跨境授权与官方表格",
+     "url": "https://www.inpdp.nat.tn/"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "TN",
+   "category": "telecom_approval",
+   "channel": "hybrid",
+   "authority_zh": "突尼斯电信研究中心（CERT）",
+   "aliases": [
+    "CERT",
+    "电信研究中心",
+    "电信研究与研究中心",
+    "ANF",
+    "国家频率局"
+   ],
+   "site": "https://www.cert.tn/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "电信与无线终端型式认证单一窗口",
+     "url": "https://www.cert.tn/"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "TN",
+   "category": "vehicle_approval",
+   "channel": "hybrid",
+   "authority_zh": "突尼斯陆路运输技术局（ATTT）",
+   "aliases": [
+    "ATTT",
+    "陆路运输技术局",
+    "交通部"
+   ],
+   "site": "https://www.attt.com.tn/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "车辆型式认证与技术检验办事入口",
+     "url": "https://www.attt.com.tn/"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "TN",
+   "category": "telecom_approval",
+   "channel": "hybrid",
+   "authority_zh": "突尼斯国家电子认证局（ANCE）",
+   "aliases": [
+    "ANCE",
+    "国家电子认证局",
+    "国家电子认证机构"
+   ],
+   "site": "https://www.tuntrust.tn/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "加密技术核准与电子认证服务（TunTrust）",
+     "url": "https://www.tuntrust.tn/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "LB",
+   "category": "telecom_approval",
+   "channel": "hybrid",
+   "authority_zh": "黎巴嫩电信监管局（TRA）",
+   "aliases": [
+    "TRA",
+    "电信监管局",
+    "电信管理局",
+    "الهيئة"
+   ],
+   "site": "https://www.tra.gov.lb/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "电信与无线电设备型式批准申报指南",
+     "url": "https://www.tra.gov.lb/Type-Approval"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "LB",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "黎巴嫩经济与贸易部（MoET）",
+   "aliases": [
+    "MoET",
+    "经济与贸易部",
+    "经济和贸易部"
+   ],
+   "site": "https://www.economy.gov.lb/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "个人数据处理登记与商事代理注册",
+     "url": "https://www.economy.gov.lb/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "AE",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "阿联酋电信与数字政府监管局（TDRA）",
+   "aliases": [
+    "TDRA",
+    "电信与数字政府监管局",
+    "电信监管局"
+   ],
+   "site": "https://tdra.gov.ae/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "无线电与电信设备型式批准（TDRA 在线系统）",
+     "url": "https://tdra.gov.ae/en/Services/type-approval"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "AE",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "阿联酋数据办公室（UAE Data Office）",
+   "aliases": [
+    "UAE Data Office",
+    "阿联酋数据办公室",
+    "数据保护专员",
+    "DIFC"
+   ],
+   "site": "https://u.ae/en/about-the-uae/digital-uae/data/data-protection-laws",
+   "links": [
+    {
+     "kind": "any",
+     "label": "联邦个人数据保护合规指引（及 DIFC 数据门户）",
+     "url": "https://www.difc.ae/business/operating/data-protection"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "AR",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "阿根廷公共信息获取局（AAIP）",
+   "aliases": [
+    "AAIP",
+    "公共信息获取局",
+    "国家个人数据保护局"
+   ],
+   "site": "https://www.argentina.gob.ar/aaip/datospersonales",
+   "links": [
+    {
+     "kind": "any",
+     "label": "个人数据库登记与跨境传输合规入口（TAD）",
+     "url": "https://www.argentina.gob.ar/aaip/datospersonales"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "AR",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "阿根廷国家通信局（ENACOM）",
+   "aliases": [
+    "ENACOM",
+    "国家通信局",
+    "通信监管机构"
+   ],
+   "site": "https://www.enacom.gob.ar/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "无线电通信设备型式核准（RAMATEL / TAD）",
+     "url": "https://www.enacom.gob.ar/homologacion-de-equipos_p305"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "AU",
+   "category": "telecom_approval",
+   "channel": "hybrid",
+   "authority_zh": "澳大利亚通信与媒体管理局（ACMA）",
+   "aliases": [
+    "ACMA",
+    "通信与媒体管理局",
+    "RCM"
+   ],
+   "site": "https://www.acma.gov.au/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "RCM 符合性标志与供应商符合性声明（Form C02）",
+     "url": "https://www.acma.gov.au/form/suppliers-declaration-conformity"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "AU",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "澳大利亚基础设施、交通与地区发展部（DITRDCA / ROVER）",
+   "aliases": [
+    "ROVER",
+    "DITRDCA",
+    "基础设施",
+    "交通部",
+    "道路车辆"
+   ],
+   "site": "https://www.infrastructure.gov.au/infrastructure-transport-vehicles/vehicles",
+   "links": [
+    {
+     "kind": "any",
+     "label": "道路车辆型式批准（ROVER 在线申报门户）",
+     "url": "https://rover.infrastructure.gov.au/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "AU",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "澳大利亚信息专员公署（OAIC）",
+   "aliases": [
+    "OAIC",
+    "信息专员公署",
+    "信息专员"
+   ],
+   "site": "https://www.oaic.gov.au/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "应报告数据泄露（NDB）与隐私合规申报",
+     "url": "https://www.oaic.gov.au/privacy/notifiable-data-breaches"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "BD",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "孟加拉国电信监管委员会（BTRC）",
+   "aliases": [
+    "BTRC",
+    "电信监管委员会",
+    "国家网络安全局",
+    "NCSA"
+   ],
+   "site": "https://www.btrc.gov.bd/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "无线电设备无异议函（NOC）与型号核准门户",
+     "url": "https://www.btrc.gov.bd/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "BE",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "比利时数据保护局（APD/GBA）",
+   "aliases": [
+    "APD",
+    "GBA",
+    "数据保护局",
+    "比利时数据保护"
+   ],
+   "site": "https://www.autoriteprotectiondonnees.be/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "DPO 申报、数据泄露通报与跨境传输指引",
+     "url": "https://www.autoriteprotectiondonnees.be/professionnel"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "BE",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "比利时邮政服务与电信研究所（BIPT）",
+   "aliases": [
+    "BIPT",
+    "邮政服务与电信研究所",
+    "联邦交通与出行部",
+    "FPS Mobility"
+   ],
+   "site": "https://www.bipt.be/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "NIS2 实体登记与无线电设备监管门户",
+     "url": "https://www.bipt.be/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "BR",
+   "category": "data_filing",
+   "channel": "hybrid",
+   "authority_zh": "巴西国家数据保护局（ANPD）",
+   "aliases": [
+    "ANPD",
+    "国家数据保护局"
+   ],
+   "site": "https://www.gov.br/anpd/pt-br",
+   "links": [
+    {
+     "kind": "any",
+     "label": "标准合同条款（第 19/2024 号决议）与安全事件申报",
+     "url": "https://www.gov.br/anpd/pt-br/assuntos/incidente-de-seguranca"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "BR",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "巴西国家电信局（ANATEL）",
+   "aliases": [
+    "ANATEL",
+    "国家电信局",
+    "电信局",
+    "SENATRAN",
+    "国家交通秘书处"
+   ],
+   "site": "https://www.gov.br/anatel/pt-br",
+   "links": [
+    {
+     "kind": "any",
+     "label": "电信产品符合性认证与型式核准（MOSAICO 系统）",
+     "url": "https://www.gov.br/anatel/pt-br/regulado/certificacao"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "CA",
+   "category": "telecom_approval",
+   "channel": "hybrid",
+   "authority_zh": "加拿大创新、科学与经济发展部（ISED）",
+   "aliases": [
+    "ISED",
+    "创新、科学与经济发展部",
+    "认证与工程局"
+   ],
+   "site": "https://ised-isde.canada.ca/site/certification-engineering-bureau/en",
+   "links": [
+    {
+     "kind": "any",
+     "label": "无线电设备认证与官方表格门户（ISED CEB）",
+     "url": "https://ised-isde.canada.ca/site/certification-engineering-bureau/en/forms-and-templates"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "CA",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "加拿大联邦交通部（Transport Canada）",
+   "aliases": [
+    "Transport Canada",
+    "加拿大交通部",
+    "联邦交通部"
+   ],
+   "site": "https://tc.canada.ca/en/road-transportation",
+   "links": [
+    {
+     "kind": "any",
+     "label": "机动车安全标准（CMVSS）与网联自动驾驶指引",
+     "url": "https://tc.canada.ca/en/road-transportation/innovative-technologies/connected-automated-vehicles"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "CA",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "加拿大联邦隐私专员公署（OPC）",
+   "aliases": [
+    "OPC",
+    "隐私专员公署",
+    "隐私专员"
+   ],
+   "site": "https://www.priv.gc.ca/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "PIPEDA 安全漏洞报告与跨境隐私合规",
+     "url": "https://www.priv.gc.ca/en/report-a-concern/leg_info_201405/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "CO",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "哥伦比亚工商监管局（SIC）个人数据保护署",
+   "aliases": [
+    "SIC",
+    "工商监管局",
+    "个人数据保护署"
+   ],
+   "site": "https://www.sic.gov.co/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "国家数据库登记处（RNBD）与跨境传输声明",
+     "url": "https://www.sic.gov.co/proteccion-de-datos-personales"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "CO",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "哥伦比亚通信监管委员会（CRC）",
+   "aliases": [
+    "CRC",
+    "通信监管委员会",
+    "交通部",
+    "RUNT"
+   ],
+   "site": "https://www.crcom.gov.co/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "移动终端与车载通信设备型式核准在线门户",
+     "url": "https://www.crcom.gov.co/"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "DE",
+   "category": "vehicle_approval",
+   "channel": "hybrid",
+   "authority_zh": "德国联邦机动车运输管理局（KBA）",
+   "aliases": [
+    "KBA",
+    "联邦机动车运输管理局",
+    "Kraftfahrt-Bundesamt",
+    "Zulassungsbehörde",
+    "地方机动车登记机关"
+   ],
+   "site": "https://www.kba.de/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "整车型式批准、UN R155/R156 与 L4 自动驾驶运营许可（E-Typ）",
+     "url": "https://www.kba.de/EN/Themen_en/Typgenehmigung_en/typgenehmigung_node_en.html"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "DE",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "德国联邦网络局（BNetzA）",
+   "aliases": [
+    "BNetzA",
+    "联邦网络局",
+    "Bundesnetzagentur"
+   ],
+   "site": "https://www.bundesnetzagentur.de/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "无线电设备市场监督与频谱合规门户",
+     "url": "https://www.bundesnetzagentur.de/EN/Home/home_node.html"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "DE",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "德国联邦数据保护与信息自由专员（BfDI）及州级监管机关",
+   "aliases": [
+    "BfDI",
+    "数据保护与信息自由专员",
+    "数据保护监管机关"
+   ],
+   "site": "https://www.bfdi.bund.de/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "GDPR / BDSG 合规与数据保护申报入口",
+     "url": "https://www.bfdi.bund.de/EN/Home/home_node.html"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "DZ",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "阿尔及利亚国家个人数据保护局（ANPDP）",
+   "aliases": [
+    "ANPDP",
+    "国家个人数据保护局",
+    "个人数据保护局"
+   ],
+   "site": "https://anpdp.dz/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "数据处理申报与跨境传输事先授权门户",
+     "url": "https://anpdp.dz/"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "DZ",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "阿尔及利亚邮政与电子通信监管局（ARPCE）",
+   "aliases": [
+    "ARPCE",
+    "邮政与电子通信监管局",
+    "电子通信监管局"
+   ],
+   "site": "https://www.arpce.dz/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "无线电与终端设备型式认可（Homologation）",
+     "url": "https://www.arpce.dz/fr/homologation"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "ES",
+   "category": "data_filing",
+   "channel": "hybrid",
+   "authority_zh": "西班牙数据保护局（AEPD）",
+   "aliases": [
+    "AEPD",
+    "数据保护局",
+    "西班牙数据保护"
+   ],
+   "site": "https://www.aepd.es/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "电子政务窗口（Sede Electrónica：DPO 登记、泄露通报与跨境授权）",
+     "url": "https://sedeagpd.gob.es/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "ES",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "西班牙交通总局（DGT）及工业与旅游部（MINTUR）",
+   "aliases": [
+    "DGT",
+    "交通总局",
+    "MINTUR",
+    "工业与旅游部",
+    "工业主管部门"
+   ],
+   "site": "https://www.dgt.es/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "机动车准入与自动驾驶道路测试授权（DGT）",
+     "url": "https://www.dgt.es/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "EU",
+   "category": "data_filing",
+   "channel": "hybrid",
+   "authority_zh": "欧洲数据保护委员会（EDPB）及欧盟委员会",
+   "aliases": [
+    "EDPB",
+    "欧洲数据保护委员会",
+    "欧盟委员会",
+    "数据保护监管机关",
+    "成员国监管"
+   ],
+   "site": "https://www.edpb.europa.eu/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "EDPB 跨境传输指引与官方 DPIA 模板库",
+     "url": "https://www.edpb.europa.eu/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "EU",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "欧盟成员国车辆型式批准机关（依据 (EU) 2018/858 与 UN R155/R156）",
+   "aliases": [
+    "型式批准机关",
+    "批准机关",
+    "市场监督机关",
+    "欧盟",
+    "AI 办公室",
+    "AI Office"
+   ],
+   "site": "https://single-market-economy.ec.europa.eu/sectors/automotive-industry_en",
+   "links": [
+    {
+     "kind": "any",
+     "label": "欧盟整车型式批准（WVTA）与汽车法规门户",
+     "url": "https://single-market-economy.ec.europa.eu/sectors/automotive-industry_en"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "FR",
+   "category": "data_filing",
+   "channel": "hybrid",
+   "authority_zh": "法国国家信息与自由委员会（CNIL）",
+   "aliases": [
+    "CNIL",
+    "国家信息与自由委员会",
+    "信息与自由委员会"
+   ],
+   "site": "https://www.cnil.fr/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "DPO 指定、数据泄露通报与智能网联汽车合规包",
+     "url": "https://www.cnil.fr/fr/notifier-une-violation-de-donnees-personnelles"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "FR",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "法国生态转型部车辆认证中心（CNRV / UTAC）及国家频率局（ANFR）",
+   "aliases": [
+    "CNRV",
+    "UTAC",
+    "ANFR",
+    "国家频率局",
+    "生态转型部",
+    "交通部"
+   ],
+   "site": "https://www.ecologie.gouv.fr/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "车辆型式批准与自动驾驶道路测试授权指引",
+     "url": "https://www.ecologie.gouv.fr/politiques-publiques/vehicules-automatises"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "GB",
+   "category": "data_filing",
+   "channel": "hybrid",
+   "authority_zh": "英国信息专员办公室（ICO）",
+   "aliases": [
+    "ICO",
+    "信息专员办公室",
+    "信息专员"
+   ],
+   "site": "https://ico.org.uk/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "UK GDPR 跨境传输协议（IDTA）、数据保护费登记与泄露申报",
+     "url": "https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/international-transfers/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "GB",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "英国车辆认证局（VCA）及交通部（DfT）",
+   "aliases": [
+    "VCA",
+    "车辆认证局",
+    "DfT",
+    "交通部",
+    "Ofcom",
+    "通信管理局"
+   ],
+   "site": "https://www.vehicle-certification-agency.gov.uk/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "GB 整车型式批准与生产一致性（VCA 在线自助门户）",
+     "url": "https://www.vehicle-certification-agency.gov.uk/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "ID",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "印度尼西亚通信与数字部（Komdigi / 原 SDPPI）",
+   "aliases": [
+    "Komdigi",
+    "SDPPI",
+    "DJID",
+    "通信与数字部",
+    "通信和信息技术部"
+   ],
+   "site": "https://sertifikasi.postel.go.id/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "电信与无线电设备认证（DJID/SDPPI 在线门户）及 PSE 登记",
+     "url": "https://sertifikasi.postel.go.id/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "ID",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "印度尼西亚交通部陆路交通总局（Kemenhub）",
+   "aliases": [
+    "Kemenhub",
+    "交通部",
+    "陆路交通总局"
+   ],
+   "site": "https://dephub.go.id/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "机动车车型试验与型式认证（SUT/SRUT）",
+     "url": "https://dephub.go.id/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "IL",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "以色列司法部隐私保护局（PPA）",
+   "aliases": [
+    "PPA",
+    "隐私保护局",
+    "司法部"
+   ],
+   "site": "https://www.gov.il/en/departments/the_privacy_protection_authority",
+   "links": [
+    {
+     "kind": "any",
+     "label": "数据库登记、跨境传输与数据安全合规指引",
+     "url": "https://www.gov.il/en/departments/the_privacy_protection_authority"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "IL",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "以色列交通与道路安全部（MoT）及通信部（MoC）",
+   "aliases": [
+    "MoT",
+    "交通部",
+    "交通与道路安全部",
+    "MoC",
+    "通信部"
+   ],
+   "site": "https://www.gov.il/en/departments/ministry_of_transport_and_road_safety",
+   "links": [
+    {
+     "kind": "any",
+     "label": "车辆型式导入、自动驾驶试验许可与无线电设备核准",
+     "url": "https://www.gov.il/en/departments/ministry_of_transport_and_road_safety"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "IN",
+   "category": "telecom_approval",
+   "channel": "hybrid",
+   "authority_zh": "印度电信部无线规划与协调司（WPC）及电信工程中心（TEC）",
+   "aliases": [
+    "WPC",
+    "TEC",
+    "MTCTE",
+    "DoT",
+    "电信部",
+    "电信工程中心",
+    "电信管理局",
+    "TRAI"
+   ],
+   "site": "https://www.tec.gov.in/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "WPC 设备型式批准（Saral Sanchar）与 TEC 强制认证（MTCTE）",
+     "url": "https://www.mtcte.tec.gov.in/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "IN",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "印度道路运输与公路部（MoRTH）及汽车研究协会（ARAI）",
+   "aliases": [
+    "MoRTH",
+    "ARAI",
+    "道路运输",
+    "电子与信息技术部",
+    "MeitY",
+    "DPBI",
+    "CERT-In"
+   ],
+   "site": "https://morth.nic.in/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "机动车中央法规（CMVR）型式认证与合规门户",
+     "url": "https://morth.nic.in/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "IT",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "意大利个人数据保护局（Garante）",
+   "aliases": [
+    "Garante",
+    "个人数据保护局",
+    "数据保护局"
+   ],
+   "site": "https://www.garanteprivacy.it/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "GDPR 在线申报（DPO、数据泄露通报与跨境合规）",
+     "url": "https://servizi.gpdp.it/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "IT",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "意大利基础设施与交通部（MIT）及企业与意大利制造部（MIMIT）",
+   "aliases": [
+    "MIT",
+    "MIMIT",
+    "交通部",
+    "基础设施与交通部",
+    "ACN",
+    "国家网络安全局"
+   ],
+   "site": "https://www.mit.gov.it/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "车辆型式批准、道路登记与无线电合规监管",
+     "url": "https://www.mit.gov.it/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "JP",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "日本国土交通省（MLIT）",
+   "aliases": [
+    "MLIT",
+    "国土交通省",
+    "陆运局",
+    "运输局"
+   ],
+   "site": "https://www.mlit.go.jp/jidosha/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "道路运送车辆型式指定与自动驾驶安全基准许可",
+     "url": "https://www.mlit.go.jp/jidosha/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "JP",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "日本总务省（MIC）",
+   "aliases": [
+    "MIC",
+    "总务省",
+    "TELEC",
+    "技适"
+   ],
+   "site": "https://www.tele.soumu.go.jp/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "特定无线设备技术基准适合证明（技适标志）在线查询与申报",
+     "url": "https://www.tele.soumu.go.jp/e/sys/equ/tech/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "JP",
+   "category": "data_filing",
+   "channel": "hybrid",
+   "authority_zh": "日本个人信息保护委员会（PPC）",
+   "aliases": [
+    "PPC",
+    "个人信息保护委员会"
+   ],
+   "site": "https://www.ppc.go.jp/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "个人数据泄露报告与跨境提供合规窗口",
+     "url": "https://www.ppc.go.jp/personalinfo/legal/leakAction/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "KG",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "吉尔吉斯斯坦国家个人数据保护署（SPDP）及数字发展部",
+   "aliases": [
+    "个人数据保护署",
+    "数字发展部",
+    "欧亚经济联盟",
+    "EEC",
+    "国家交通"
+   ],
+   "site": "https://dpa.gov.kg/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "个人数据持有人登记与跨境传输监管门户",
+     "url": "https://dpa.gov.kg/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "KR",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "韩国国立电波研究院（RRA）",
+   "aliases": [
+    "RRA",
+    "国立电波研究院",
+    "科学技术信息通信部",
+    "MSIT",
+    "KC"
+   ],
+   "site": "https://www.rra.go.kr/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "广播通信设备适合性评定（KC 认证在线申报）",
+     "url": "https://www.rra.go.kr/en/index.do"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "KR",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "韩国国土交通部（MOLIT）及交通安全公团（KOTSA）",
+   "aliases": [
+    "MOLIT",
+    "国土交通部",
+    "KOTSA",
+    "交通安全公团",
+    "国土地理信息院",
+    "NGII"
+   ],
+   "site": "https://www.molit.go.kr/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "机动车自我认证、自动驾驶临时运行许可与高精地图出境审批",
+     "url": "https://www.molit.go.kr/english/intro.do"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "KR",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "韩国个人信息保护委员会（PIPC）及广播通信委员会（KCC）",
+   "aliases": [
+    "PIPC",
+    "个人信息保护委员会",
+    "KCC",
+    "广播通信委员会"
+   ],
+   "site": "https://www.pipc.go.kr/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "个人信息跨境转移与位置信息事业许可门户",
+     "url": "https://www.pipc.go.kr/eng/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "KW",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "科威特通信与信息技术监管局（CITRA）",
+   "aliases": [
+    "CITRA",
+    "通信与信息技术监管局"
+   ],
+   "site": "https://www.citra.gov.kw/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "电信设备型式批准与数据隐私合规电子门户",
+     "url": "https://www.citra.gov.kw/sites/en/Pages/Home.aspx"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "KZ",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "哈萨克斯坦数字发展、创新和航空航天工业部信息安全委员会",
+   "aliases": [
+    "数字发展",
+    "信息安全委员会",
+    "交通部",
+    "欧亚经济联盟",
+    "EEC"
+   ],
+   "site": "https://www.gov.kz/memleket/entities/mdai",
+   "links": [
+    {
+     "kind": "any",
+     "label": "个人数据保护与电子政务审批门户（eGov.kz）",
+     "url": "https://egov.kz/cms/en"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "MX",
+   "category": "telecom_approval",
+   "channel": "hybrid",
+   "authority_zh": "墨西哥联邦电信研究所（IFT）",
+   "aliases": [
+    "IFT",
+    "联邦电信研究所",
+    "电信监管"
+   ],
+   "site": "https://www.ift.org.mx/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "电信与无线电设备型式核准（Homologación）门户与官方表格",
+     "url": "https://www.ift.org.mx/industria/homologacion"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "MX",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "墨西哥个人数据保护主管机关（反腐败与良政秘书处 / 原 INAI）",
+   "aliases": [
+    "INAI",
+    "个人数据保护",
+    "反腐败与良政秘书处",
+    "经济部"
+   ],
+   "site": "https://www.gob.mx/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "联邦个人数据保护合规与政务办理总门户",
+     "url": "https://www.gob.mx/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "MY",
+   "category": "telecom_approval",
+   "channel": "hybrid",
+   "authority_zh": "马来西亚通信与多媒体委员会（MCMC）及 SIRIM QAS",
+   "aliases": [
+    "MCMC",
+    "SKMM",
+    "SIRIM",
+    "通信与多媒体委员会"
+   ],
+   "site": "https://www.mcmc.gov.my/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "通信与无线设备型式认证（SIRIM eComM 在线门户）",
+     "url": "https://ecomm.sirim.my/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "MY",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "马来西亚陆路交通局（JPJ）及交通部（MOT）",
+   "aliases": [
+    "JPJ",
+    "陆路交通局",
+    "MOT",
+    "交通部"
+   ],
+   "site": "https://www.jpj.gov.my/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "车辆型式批准（VTA）与道路注册入口",
+     "url": "https://www.jpj.gov.my/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "MY",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "马来西亚个人数据保护专员公署（JPDP）",
+   "aliases": [
+    "JPDP",
+    "个人数据保护专员",
+    "个人数据保护部",
+    "PDP"
+   ],
+   "site": "https://www.pdp.gov.my/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "数据控制者与 DPO 登记系统（SPDP）及跨境指引",
+     "url": "https://daftar.pdp.gov.my/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "NG",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "尼日利亚通信委员会（NCC）",
+   "aliases": [
+    "NCC",
+    "尼日利亚通信委员会",
+    "通信委员会"
+   ],
+   "site": "https://www.ncc.gov.ng/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "通信设备型式批准在线门户与规则库",
+     "url": "https://www.ncc.gov.ng/technical-regulation/standards/type-approval"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "NG",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "尼日利亚数据保护委员会（NDPC）",
+   "aliases": [
+    "NDPC",
+    "数据保护委员会",
+    "NITDA"
+   ],
+   "site": "https://ndpc.gov.ng/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "重要数据控制者登记、年度合规审计与跨境传输门户",
+     "url": "https://ndpc.gov.ng/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "NL",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "荷兰数据保护局（AP）",
+   "aliases": [
+    "AP",
+    "Autoriteit Persoonsgegevens",
+    "数据保护局"
+   ],
+   "site": "https://www.autoriteitpersoonsgegevens.nl/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "数据泄露在线通报、DPO 登记与跨境合规",
+     "url": "https://www.autoriteitpersoonsgegevens.nl/en"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "NL",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "荷兰国家车辆管理局（RDW）及数字基础设施监理局（RDI）",
+   "aliases": [
+    "RDW",
+    "RDI",
+    "车辆管理局",
+    "数字基础设施"
+   ],
+   "site": "https://www.rdw.nl/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "欧盟整车型式批准与自动驾驶道路豁免许可（RDW）",
+     "url": "https://www.rdw.nl/en"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "OM",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "阿曼电信监管局（TRA）",
+   "aliases": [
+    "TRA",
+    "电信监管局",
+    "通信监管局"
+   ],
+   "site": "https://tra.gov.om/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "电信与无线电设备型式批准电子门户（TRA CRM）",
+     "url": "https://crm.tra.gov.om/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "OM",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "阿曼交通、通信和信息技术部（MTCIT）",
+   "aliases": [
+    "MTCIT",
+    "交通、通信和信息技术部",
+    "通信和信息技术部",
+    "皇家警察"
+   ],
+   "site": "https://www.mtcit.gov.om/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "个人数据保护许可与合规指引门户",
+     "url": "https://www.mtcit.gov.om/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "PE",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "秘鲁交通与通信部（MTC）",
+   "aliases": [
+    "MTC",
+    "交通与通信部",
+    "交通和通信部"
+   ],
+   "site": "https://www.gob.pe/mtc",
+   "links": [
+    {
+     "kind": "any",
+     "label": "电信设备型式核准电子单一窗口（VUCE / SHE）",
+     "url": "https://www.vuce.gob.pe/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "PE",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "秘鲁国家个人数据保护局（ANPD / MINJUSDH）",
+   "aliases": [
+    "ANPD",
+    "MINJUSDH",
+    "个人数据保护局",
+    "司法与人权部"
+   ],
+   "site": "https://www.gob.pe/anpd",
+   "links": [
+    {
+     "kind": "any",
+     "label": "个人数据库登记与跨境传输申报门户（RNPDP）",
+     "url": "https://www.gob.pe/anpd"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "PH",
+   "category": "telecom_approval",
+   "channel": "hybrid",
+   "authority_zh": "菲律宾国家电信委员会（NTC）",
+   "aliases": [
+    "NTC",
+    "国家电信委员会",
+    "LTO",
+    "陆路交通办公室"
+   ],
+   "site": "https://ntc.gov.ph/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "无线电与终端设备型式批准/认可（NTC 1-17）",
+     "url": "https://ntc.gov.ph/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "PH",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "菲律宾国家隐私委员会（NPC）",
+   "aliases": [
+    "NPC",
+    "国家隐私委员会"
+   ],
+   "site": "https://privacy.gov.ph/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "DPO 与数据处理系统登记（NPCRS 在线门户）",
+     "url": "https://npcrs.privacy.gov.ph/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "PK",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "巴基斯坦电信管理局（PTA）",
+   "aliases": [
+    "PTA",
+    "电信管理局",
+    "巴基斯坦电信"
+   ],
+   "site": "https://www.pta.gov.pk/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "电信设备型式批准与 DIRBS 在线申报门户",
+     "url": "https://www.pta.gov.pk/category/type-approval"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "PL",
+   "category": "data_filing",
+   "channel": "hybrid",
+   "authority_zh": "波兰个人数据保护局（UODO）",
+   "aliases": [
+    "UODO",
+    "个人数据保护局"
+   ],
+   "site": "https://uodo.gov.pl/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "DPO 登记、数据泄露通报与跨境合规（biznes.gov.pl）",
+     "url": "https://uodo.gov.pl/en"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "PL",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "波兰交通技术监督局（TDT）及电子通信办公室（UKE）",
+   "aliases": [
+    "TDT",
+    "交通技术监督局",
+    "UKE",
+    "电子通信办公室"
+   ],
+   "site": "https://www.tdt.gov.pl/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "车辆及其设备型式认证审批门户（TDT）",
+     "url": "https://www.tdt.gov.pl/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "QA",
+   "category": "telecom_approval",
+   "channel": "hybrid",
+   "authority_zh": "卡塔尔通信监管局（CRA）",
+   "aliases": [
+    "CRA",
+    "通信监管局",
+    "MCIT",
+    "通信与信息技术部",
+    "最高委员会",
+    "MOT",
+    "交通部"
+   ],
+   "site": "https://www.cra.gov.qa/en",
+   "links": [
+    {
+     "kind": "any",
+     "label": "无线电与终端设备型式批准在线门户",
+     "url": "https://www.cra.gov.qa/en/services/type-approval"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "QA",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "卡塔尔国家网络安全局（NCSA）国家数据隐私合规办公室",
+   "aliases": [
+    "NCSA",
+    "国家网络安全局",
+    "数据隐私合规办公室"
+   ],
+   "site": "https://ncsa.gov.qa/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "个人数据隐私保护合规与跨境许可指引",
+     "url": "https://ncsa.gov.qa/en"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "RU",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "俄罗斯联邦通信、信息技术和大众传媒监督局（Roskomnadzor）",
+   "aliases": [
+    "Roskomnadzor",
+    "联邦通信",
+    "大众传媒监督局",
+    "罗森科姆纳佐尔",
+    "个人数据"
+   ],
+   "site": "https://pd.rkn.gov.ru/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "个人数据处理者登记与跨境传输事前通知门户（RKN）",
+     "url": "https://pd.rkn.gov.ru/"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "RU",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "俄罗斯联邦技术规范与计量署（Rosstandart）",
+   "aliases": [
+    "Rosstandart",
+    "技术规范与计量署",
+    "欧亚经济联盟",
+    "ФСТЭК",
+    "FSTEC",
+    "FSB"
+   ],
+   "site": "https://www.rst.gov.ru/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "整车型式批准（OTTS / TR CU 018）与强制认证门户",
+     "url": "https://www.rst.gov.ru/"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "SA",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "沙特数据与人工智能局（SDAIA）",
+   "aliases": [
+    "SDAIA",
+    "数据与人工智能局",
+    "数据与人工智能管理局",
+    "NDMO",
+    "NCA",
+    "国家网络安全局"
+   ],
+   "site": "https://sdaia.gov.sa/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "国家数据治理平台（PDPL 登记、跨境传输与合规工具）",
+     "url": "https://dgp.sdaia.gov.sa/"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "SA",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "沙特通信、空间与技术委员会（CST）及标准计量质量组织（SASO）",
+   "aliases": [
+    "CST",
+    "CITC",
+    "通信、空间与技术委员会",
+    "SASO",
+    "SABER"
+   ],
+   "site": "https://www.cst.gov.sa/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "无线通信设备许可（CST）与整车/零部件 SABER 合格评定",
+     "url": "https://www.cst.gov.sa/en/services/Licensing/Pages/default.aspx"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "SE",
+   "category": "vehicle_approval",
+   "channel": "hybrid",
+   "authority_zh": "瑞典交通局（Transportstyrelsen）",
+   "aliases": [
+    "Transportstyrelsen",
+    "瑞典交通局",
+    "交通局"
+   ],
+   "site": "https://www.transportstyrelsen.se/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "车辆型式认证与自动驾驶道路测试许可办理",
+     "url": "https://www.transportstyrelsen.se/en/road/Vehicles/self-driving-vehicles/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "SE",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "瑞典隐私保护局（IMY）",
+   "aliases": [
+    "IMY",
+    "隐私保护局",
+    "PTS",
+    "邮政与电信管理局"
+   ],
+   "site": "https://www.imy.se/en/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "GDPR 泄露通报、DPO 登记与合规指引",
+     "url": "https://www.imy.se/en/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "TH",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "泰国个人数据保护委员会办公室（PDPC）",
+   "aliases": [
+    "PDPC",
+    "个人数据保护委员会",
+    "NCSA",
+    "国家网络安全局"
+   ],
+   "site": "https://www.pdpc.or.th/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "PDPA 跨境传输规则、数据泄露通报与 DPO 登记",
+     "url": "https://www.pdpc.or.th/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "TH",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "泰国国家广播和电信委员会（NBTC）及陆路交通厅（DLT）",
+   "aliases": [
+    "NBTC",
+    "国家广播和电信委员会",
+    "DLT",
+    "陆路交通厅"
+   ],
+   "site": "https://www.nbtc.go.th/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "无线电通信设备型式核准与检验认证（NBTC）",
+     "url": "https://www.nbtc.go.th/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "TR",
+   "category": "data_filing",
+   "channel": "hybrid",
+   "authority_zh": "土耳其个人数据保护局（KVKK）",
+   "aliases": [
+    "KVKK",
+    "个人数据保护局",
+    "个人数据保护委员会"
+   ],
+   "site": "https://www.kvkk.gov.tr/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "数据控制者登记系统（VERBİS）与跨境标准合同备案",
+     "url": "https://verbis.kvkk.gov.tr/"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "TR",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "土耳其信息与通信技术局（BTK）及工业与技术部",
+   "aliases": [
+    "BTK",
+    "信息与通信技术局",
+    "工业与技术部",
+    "TSE"
+   ],
+   "site": "https://www.btk.gov.tr/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "电子通信终端设备市场监管与 IMEI 登记（BTK）",
+     "url": "https://www.btk.gov.tr/"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "VN",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "越南公安部网络安全与高科技犯罪防范局（A05）",
+   "aliases": [
+    "A05",
+    "公安部",
+    "网络安全与高科技犯罪防范局"
+   ],
+   "site": "https://baovedlcn.gov.vn/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "国家个人数据保护门户（DPIA 与跨境传输影响评估备案）",
+     "url": "https://baovedlcn.gov.vn/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "VN",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "越南电信管理局（VNTA / 科技部）及越南登记局（VR）",
+   "aliases": [
+    "VNTA",
+    "MIC",
+    "电信管理局",
+    "信息与通信部",
+    "VR",
+    "越南登记局",
+    "交通部"
+   ],
+   "site": "https://vnta.gov.vn/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "无线电设备符合性认证（CR 标志）与车辆型式检验",
+     "url": "https://vnta.gov.vn/"
+    }
+   ],
+   "verified": "2026-12-13 核对官方主管机构域名（部分网络环境受地域策略限制）"
+  },
+  {
+   "country": "ZA",
+   "category": "data_filing",
+   "channel": "hybrid",
+   "authority_zh": "南非信息监管机构（Information Regulator）",
+   "aliases": [
+    "Information Regulator",
+    "信息监管机构",
+    "Regulator",
+    "POPIA"
+   ],
+   "site": "https://inforegulator.org.za/",
+   "links": [
+    {
+     "kind": "export",
+     "label": "POPIA 事先授权与敏感数据跨境审批（eServices 及官方原表）",
+     "url": "https://inforegulator.org.za/popia-forms/"
+    },
+    {
+     "kind": "any",
+     "label": "信息官登记、安全事件通报与 POPIA 官方表格",
+     "url": "https://eservices.inforegulator.org.za/"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "ZA",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "南非独立通信管理局（ICASA）及强制规范监管局（NRCS）",
+   "aliases": [
+    "ICASA",
+    "独立通信管理局",
+    "NRCS",
+    "强制规范监管局"
+   ],
+   "site": "https://www.icasa.org.za/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "电子通信设备型式批准（ICASA）与车辆 LOA 核准（NRCS）",
+     "url": "https://www.icasa.org.za/pages/type-approval"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "IT",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "意大利国家网络安全局（ACN / CSIRT Italia）",
+   "aliases": [
+    "ACN",
+    "CSIRT",
+    "NIS",
+    "国家网络安全局"
+   ],
+   "site": "https://www.acn.gov.it/",
+   "links": [
+    {
+     "kind": "any",
+     "label": "NIS2 主体登记与网络安全事件通报数字平台（Portale ACN）",
+     "url": "https://www.acn.gov.it/portale/nis"
+    }
+   ],
+   "verified": "2026-12-13 核验官方受理门户"
+  },
+  {
+   "country": "AR",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "阿根廷交通秘书处及国家工业主管部门",
+   "aliases": [
+    "交通",
+    "工业",
+    "Transporte",
+    "车辆"
+   ],
+   "site": "https://www.argentina.gob.ar/transporte",
+   "links": [
+    {
+     "kind": "any",
+     "url": "https://www.argentina.gob.ar/transporte",
+     "label": "阿根廷交通与机动车准入官方门户"
+    }
+   ],
+   "verified": "2026-12-13"
+  },
+  {
+   "country": "BE",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "比利时联邦交通与出行部（FPS Mobility）",
+   "aliases": [
+    "FPS Mobility",
+    "交通与出行部",
+    "cellule technique",
+    "Direction Certification"
+   ],
+   "site": "https://mobilit.belgium.be/",
+   "links": [
+    {
+     "kind": "any",
+     "url": "https://mobilit.belgium.be/",
+     "label": "比利时联邦交通与出行部车辆认证官方门户"
+    }
+   ],
+   "verified": "2026-12-13"
+  },
+  {
+   "country": "GB",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "英国通信管理局（Ofcom）及无线电设备合规主管机关",
+   "aliases": [
+    "Ofcom",
+    "通信管理局",
+    "公告机构",
+    "无线电"
+   ],
+   "site": "https://www.gov.uk/government/organisations/ofcom",
+   "links": [
+    {
+     "kind": "any",
+     "url": "https://www.gov.uk/government/organisations/ofcom",
+     "label": "英国通信与无线电设备监管官方主页（GOV.UK / Ofcom）"
+    }
+   ],
+   "verified": "2026-12-13"
+  },
+  {
+   "country": "IN",
+   "category": "data_filing",
+   "channel": "online_portal",
+   "authority_zh": "印度电子与信息技术部（MeitY）及印度数据保护委员会（DPBI）",
+   "aliases": [
+    "MeitY",
+    "数据保护委员会",
+    "DPBI",
+    "DPDP"
+   ],
+   "site": "https://www.meity.gov.in/",
+   "links": [
+    {
+     "kind": "any",
+     "url": "https://www.meity.gov.in/",
+     "label": "印度数字个人数据保护监管官方门户（MeitY）"
+    }
+   ],
+   "verified": "2026-12-13"
+  },
+  {
+   "country": "KG",
+   "category": "telecom_approval",
+   "channel": "online_portal",
+   "authority_zh": "吉尔吉斯斯坦数字发展部及电信行业监管机构",
+   "aliases": [
+    "电信行业监管机构",
+    "数字发展部",
+    "通信"
+   ],
+   "site": "https://dpa.gov.kg/",
+   "links": [
+    {
+     "kind": "any",
+     "url": "https://dpa.gov.kg/",
+     "label": "吉尔吉斯斯坦数字与通信监管官方门户"
+    }
+   ],
+   "verified": "2026-12-13"
+  },
+  {
+   "country": "KZ",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "哈萨克斯坦内务部及电子政务车辆登记服务（eGov）",
+   "aliases": [
+    "eGov",
+    "MVD",
+    "内务部",
+    "车辆"
+   ],
+   "site": "https://egov.kz/",
+   "links": [
+    {
+     "kind": "any",
+     "url": "https://egov.kz/",
+     "label": "哈萨克斯坦电子政务车辆登记官方门户（eGov）"
+    }
+   ],
+   "verified": "2026-12-13"
+  },
+  {
+   "country": "PE",
+   "category": "other",
+   "channel": "online_portal",
+   "authority_zh": "秘鲁国家竞争与知识产权保护局（INDECOPI）",
+   "aliases": [
+    "INDECOPI",
+    "竞争与知识产权保护局"
+   ],
+   "site": "https://www.gob.pe/indecopi",
+   "links": [
+    {
+     "kind": "any",
+     "url": "https://www.gob.pe/indecopi",
+     "label": "秘鲁 INDECOPI 官方申报与认证门户"
+    }
+   ],
+   "verified": "2026-12-13"
+  },
+  {
+   "country": "PH",
+   "category": "vehicle_approval",
+   "channel": "online_portal",
+   "authority_zh": "菲律宾陆路交通办公室（LTO）及公共运输主管机关",
+   "aliases": [
+    "LTO",
+    "陆路交通",
+    "公共服务委员会",
+    "机动车"
+   ],
+   "site": "https://portal.lto.gov.ph/",
+   "links": [
+    {
+     "kind": "any",
+     "url": "https://portal.lto.gov.ph/",
+     "label": "菲律宾陆路交通办公室车辆登记在线门户（LTMS）"
+    }
+   ],
+   "verified": "2026-12-13"
   }
  ]
 }

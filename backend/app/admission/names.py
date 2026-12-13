@@ -45,7 +45,7 @@ def is_law(doc_id: str, doc_type: str | None, kind: str | None) -> bool:
     hit = _laws().get(str(doc_id))
     if hit is not None:
         return bool(hit.get("is_law"))
-    return (doc_type or "").upper() in ("LAW", "REGULATION") and kind != "ADMISSION_GUIDANCE"
+    return (doc_type or "").upper() in ("LAW", "REGULATION", "STATUTE", "DECREE", "ACT", "CODE", "DIRECTIVE") and kind != "ADMISSION_GUIDANCE"
 
 
 # 各国受理机构的规范名（国名 + 中文全称（缩写））和它在条文、表格里的各种短写法
@@ -126,9 +126,9 @@ async def build(session) -> dict:
 
     tokens = 0
     docs = (await session.execute(text("""select distinct d.id::text, d.country_code, d.title, coalesce(d.title_zh,'') from documents d
-        where d.relevance in ('relevant','related') and d.document_type in ('LAW','REGULATION','GUIDANCE','OTHER')
+        where d.relevance in ('relevant','related') and upper(coalesce(d.document_type,'')) in ('LAW','REGULATION','STATUTE','DECREE','GUIDANCE','GUIDELINE','OTHER')
         and (d.id in (select v.document_id from admission_entries e join clauses c on c.id=e.evidence_clause_id join document_versions v on v.id=c.version_id)
-             or d.document_type in ('LAW','REGULATION'))"""))).all()
+             or upper(coalesce(d.document_type,'')) in ('LAW','REGULATION','STATUTE','DECREE'))"""))).all()
     laws = {}
     for k in range(0, len(docs), 15):
         part = docs[k : k + 15]

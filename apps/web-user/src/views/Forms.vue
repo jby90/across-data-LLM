@@ -33,14 +33,24 @@ interface Instance {
 interface Row { id: string; form: FormSummary; task_id: string | null; task_title?: string; missing: number; ready: boolean; updated_at: string }
 
 const COUNTRIES: Record<string, string> = COUNTRY_NAMES
-const DIRECTION: Record<string, string> = { export: '数据从该国出境', import: '数据进入该国', processing: '在该国处理数据' }
+const DIRECTION: Record<string, string> = {
+  export: '数据从该国出境',
+  import: '数据进入该国',
+  processing: '在该国处理数据',
+  equipment: '车载通信与无线设备准入',
+  vehicle: '整车与自动驾驶准入',
+}
 async function remove(r: Row) {
   try {
     await ElMessageBox.confirm(`删除后本表已填写内容将不再保留（关联项目内的基础信息不受影响）。\n\n《${r.form.name_zh}》`, '确认删除表格', { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' })
   } catch { return }
   try { await api.delete(`/api/forms/instances/${r.id}`); await loadList(); ElMessage.success('已删除') } catch (e) { ElMessage.error((e as Error).message) }
 }
-const LANGUAGE_ZH: Record<string, string> = { fr: '法语', ar: '阿拉伯语', en: '英语', zh: '中文' }
+const LANGUAGE_ZH: Record<string, string> = {
+  fr: '法语', ar: '阿拉伯语', en: '英语', zh: '中文', de: '德语', es: '西班牙语', pt: '葡萄牙语',
+  it: '意大利语', nl: '荷兰语', pl: '波兰语', sv: '瑞典语', ru: '俄语', tr: '土耳其语',
+  ja: '日语', ko: '韩语', th: '泰语', vi: '越南语', id: '印尼语', ms: '马来语', bn: '孟加拉语', he: '希伯来语',
+}
 const OPTION_ZH: Record<string, string> = {
   physique: '自然人', morale: '法人', cni: '身份证（C.N.I）', passeport: '护照', autre: '其他', rc: '商事登记（RC）', siren: 'SIREN',
   oui: '是', non: '否', declaration: '申报', autorisation: '授权', succursales: '分支机构', siege: '总部', clients: '客户',
@@ -587,7 +597,7 @@ watch(instanceId, (id) => {
           </div>
           <div class="side"><el-button v-if="editable" @click="start(f.code)">开始填写</el-button><a :href="f.source_url" target="_blank" rel="noopener noreferrer">官方原件 ↗</a></div>
         </article>
-        <p class="hint">目前收录中国、新加坡、埃及、摩洛哥、突尼斯、黎巴嫩等国的官方申报与准入表格；暂未发布专用官方表格的事项，系统按目标国法条生成申请材料清单。</p>
+        <p class="hint">已收录全球多国主管机关公开发布的官方申报与准入空白原表，支持在线填报并按官方版式原样套打；对已全面转为线上政务网申的国家与事项，系统在「海外属地准入」中同步提供核验后的官方网申入口、材料清单及东道国法定语种正式申请书。</p>
       </section>
     </template>
 

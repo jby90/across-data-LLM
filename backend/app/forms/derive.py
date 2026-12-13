@@ -30,6 +30,7 @@ _NAMES = {
         "PK": "Pakistan", "BD": "Bangladesh", "KZ": "Kazakhstan", "KG": "Kirghizistan",
         "AE": "Émirats arabes unis", "SA": "Arabie saoudite", "QA": "Qatar", "KW": "Koweït",
         "OM": "Oman", "IL": "Israël", "DZ": "Algérie", "ZA": "Afrique du Sud", "NG": "Nigéria",
+        "UZ": "Ouzbékistan",
         "US": "États-Unis", "CA": "Canada", "MX": "Mexique", "BR": "Brésil", "AR": "Argentine",
         "CL": "Chili", "CO": "Colombie", "PE": "Pérou", "AU": "Australie", "NZ": "Nouvelle-Zélande",
     },
@@ -39,7 +40,7 @@ _NAMES = {
         "NL": "Netherlands", "BE": "Belgium", "SE": "Sweden", "PL": "Poland", "GB": "United Kingdom",
         "RU": "Russia", "TR": "Türkiye", "JP": "Japan", "KR": "Republic of Korea", "TH": "Thailand",
         "MY": "Malaysia", "ID": "Indonesia", "VN": "Vietnam", "PH": "Philippines", "IN": "India",
-        "PK": "Pakistan", "BD": "Bangladesh", "KZ": "Kazakhstan", "KG": "Kyrgyzstan",
+        "PK": "Pakistan", "BD": "Bangladesh", "KZ": "Kazakhstan", "KG": "Kyrgyzstan", "UZ": "Uzbekistan",
         "AE": "United Arab Emirates", "SA": "Saudi Arabia", "QA": "Qatar", "KW": "Kuwait",
         "OM": "Oman", "IL": "Israel", "DZ": "Algeria", "ZA": "South Africa", "NG": "Nigeria",
         "US": "United States", "CA": "Canada", "MX": "Mexico", "BR": "Brazil", "AR": "Argentina",
@@ -47,7 +48,12 @@ _NAMES = {
     },
 }
 # 设有数据保护监管机构的国家（其个人数据保护法设立了监管机构）
-_AUTHORITY = {"CN", "MA", "EG", "TN", "SG", "FR", "DE", "ES", "IT", "NL", "BE", "SE", "PL", "AT", "IE", "PT", "CZ", "HU", "GB", "CH", "NO", "JP", "KR", "TH", "MY", "ID", "VN", "PH", "IN", "TR", "AE", "SA", "QA", "IL", "JO", "DZ", "ZA", "NG", "KE", "BR", "AR", "CL", "PE", "CO", "MX", "CA", "AU", "NZ", "HK", "MO"}
+_AUTHORITY = {
+    "CN", "EU", "MA", "EG", "TN", "SG", "FR", "DE", "ES", "IT", "NL", "BE", "SE", "PL", "AT", "IE", "PT", "CZ", "HU",
+    "GB", "CH", "NO", "RU", "KZ", "KG", "UZ", "JP", "KR", "TH", "MY", "ID", "VN", "PH", "IN", "PK", "BD", "TR",
+    "AE", "SA", "QA", "KW", "OM", "IL", "JO", "DZ", "ZA", "NG", "KE", "US", "BR", "AR", "CL", "PE", "CO", "MX",
+    "CA", "AU", "NZ", "HK", "MO",
+}
 
 
 def _load_extended_form_country_names() -> None:

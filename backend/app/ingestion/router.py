@@ -658,7 +658,7 @@ async def download_original(
     import re
     from urllib.parse import quote
 
-    from app.analysis.workflow_engine import COUNTRY_NAMES_ZH
+    from app.analysis.document_basis import NAMES
 
     version = await _version_or_404(session, version_id)
     try:
@@ -669,7 +669,7 @@ async def download_original(
     if archive.sha256(raw) != version.content_hash or len(raw) != version.size_bytes:
         raise HTTPException(409, "归档原文与入库校验记录不一致，已拒绝下载")
     doc = await session.get(Document, version.document_id)
-    cc_zh = COUNTRY_NAMES_ZH.get(doc.country_code if doc else "", "官方")
+    cc_zh = NAMES.get((doc.country_code or "").upper() if doc else "", "官方")
     raw_title = (doc.title_zh or doc.title) if doc else "法规文件"
     safe_title = re.sub(r'[\\/:*?"<>|\r\n]+', "_", raw_title).strip()[:60] or "法规文件"
     mime_low = (version.mime_type or "").lower()

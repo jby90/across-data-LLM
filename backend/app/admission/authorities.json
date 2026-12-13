@@ -1,193 +1,367 @@
 {
- "EG": {
-  "埃及工业、贸易和中小企业部": "埃及工业、贸易和中小企业部（MoIT）",
-  "进口服务管理局；设备许可管理局（如适用）": "埃及进出口监管总局（GOEIC）进口服务管理局；埃及国家电信监管局（NTRA）设备许可管理局",
-  "埃及电信监管局（TRA）": "埃及国家电信监管局（NTRA）",
-  "频谱主管机构（الجهاز）": "埃及国家电信监管局（NTRA）",
-  "个人数据保护中心（PDPC）": "埃及个人数据保护中心（PDPC）",
-  "埃及国家电信监管局（NTRA）": "埃及国家电信监管局（NTRA）",
-  "埃及进出口监管总局（GOEIC）": "埃及进出口监管总局（GOEIC）",
-  "国家电信监管局（NTRA）": "埃及国家电信监管局（NTRA）",
-  "الجهاز（埃及通信监管机构）": "埃及国家电信监管局（NTRA）",
-  "设备许可管理局（国家电信监管局）": "埃及国家电信监管局（NTRA）设备许可管理局",
-  "通信管理局（الجهاز）": "埃及国家电信监管局（NTRA）",
-  "通信管理局": "埃及国家电信监管局（NTRA）",
-  "الجهاز": "",
-  "中心": "",
-  "电信监管机构（الجهاز）": "埃及国家电信监管局（NTRA）",
-  "埃及国家电信监管局（NTRA）设备许可管理局": "埃及国家电信监管局（NTRA）设备许可管理局",
-  "NTRA（埃及国家电信监管局）": "埃及国家电信监管局（NTRA）",
-  "进口服务管理局（إدارة خدمات الاستيراد）；设备许可管理局（إدارة تراخيص الأجهزة）（如适用）": "埃及进出口监管总局（GOEIC）进口服务管理局；埃及国家电信监管局（NTRA）设备许可管理局",
-  "中心（المركز）": "",
-  "数据保护中心（المركز）": "埃及个人数据保护中心（PDPC）",
-  "中心（个人数据保护中心）": "埃及个人数据保护中心（PDPC）",
-  "主管机构": "",
-  "NTRA（国家电信监管局）": "埃及国家电信监管局（NTRA）",
-  "国家电信监管局（الجهاز القومي لتنظيم الاتصالات）": "埃及国家电信监管局（NTRA）"
- },
- "LB": {
-  "الهيئة（电信管理局）": "黎巴嫩电信监管局（TRA）",
-  "主管机构": "",
-  "الهيئة（该局）": "黎巴嫩电信监管局（TRA）",
-  "主管机构（الهيئة）": "",
-  "国防部长与内政和市政部长（联合决定）、司法部长、公共卫生部长": "黎巴嫩国防部；黎巴嫩内政与市政部；黎巴嫩司法部；黎巴嫩公共卫生部",
-  "黎巴嫩电信管理局（TRA）": "黎巴嫩电信监管局（TRA）",
-  "黎巴嫩电信监管局（TRA）": "黎巴嫩电信监管局（TRA）",
-  "主管机关（المصلحة المختصة）": "",
-  "الهيئة（电信监管机构）": "黎巴嫩电信监管局（TRA）",
-  "部长会议": "黎巴嫩部长会议",
-  "主管机关": "",
-  "委员会（المجلس）": "",
-  "الهيئة（主管机构）": "",
-  "主管机构（المصلحة المختصة）": "",
-  "国防部长、内政与市政部长、司法部长、公共卫生部长（依数据类型）": "黎巴嫩国防部；黎巴嫩内政与市政部；黎巴嫩司法部；黎巴嫩公共卫生部",
-  "黎巴嫩电信管理局（الهيئة）": "黎巴嫩电信监管局（TRA）",
-  "电信监管局（TRA）": "黎巴嫩电信监管局（TRA）",
-  "电信监管局（الهيئة المنظمة للاتصالات）": "黎巴嫩电信监管局（TRA）",
-  "主管机构机械部门": "",
-  "主管官方机构": "",
-  "该局（الهيئة）": "黎巴嫩电信监管局（TRA）",
-  "经济与贸易部": "黎巴嫩经济与贸易部",
-  "主管机关（الدائرة المختصة）": "",
-  "电信管理局（الهيئة）": "黎巴嫩电信监管局（TRA）",
-  "TRA": "黎巴嫩电信监管局（TRA）",
-  "投资司司长（مدير الاستثمار）": "黎巴嫩经济与贸易部投资司"
- },
- "MA": {
-  "数据转移方主管机构": "",
-  "ANRT": "摩洛哥国家电信监管局（ANRT）",
-  "摩洛哥负责新技术的政府主管部门（ANRT提出建议/参与）": "摩洛哥数字转型与行政改革部（MTNRA）",
-  "摩洛哥国家个人数据保护监管委员会（CNDP）": "摩洛哥国家个人数据保护委员会（CNDP）",
-  "行政管理部门": "",
-  "国家委员会（Commission nationale）": "",
-  "国家主管机构": "",
-  "海关和间接税管理局": "摩洛哥海关和间接税管理局（ADII）",
-  "国家个人数据保护委员会（CNDP）": "摩洛哥国家个人数据保护委员会（CNDP）",
-  "主管部门（الإدارة）": "",
-  "IIV负责人": "",
-  "CNDP": "摩洛哥国家个人数据保护委员会（CNDP）",
-  "国家权威机构": "",
-  "关键基础设施（IIV）负责人": "",
-  "主管部门": "",
-  "国家当局": "",
-  "负责新技术的政府主管部门": "摩洛哥数字转型与行政改革部（MTNRA）",
-  "CNDP（国家个人数据保护委员会）": "摩洛哥国家个人数据保护委员会（CNDP）",
-  "ANRT或经ANRT认可的电信设备测试与测量实验室": "摩洛哥国家电信监管局（ANRT）；经摩洛哥国家电信监管局（ANRT）认可的电信设备测试与测量实验室",
-  "新科技主管部门": "摩洛哥数字转型与行政改革部（MTNRA）"
- },
- "SG": {
-  "LTA（陆路交通管理局）": "新加坡陆路交通管理局（LTA）",
-  "LTA": "新加坡陆路交通管理局（LTA）",
-  "CCC": "新加坡竞争与消费者委员会（CCCS）",
-  "新加坡资讯通信媒体发展局（IMDA）": "新加坡资讯通信媒体发展局（IMDA）",
-  "委员会（Commission）": "",
-  "CSA（新加坡网络安全局）/ CCC": "新加坡网络安全局（CSA）；新加坡竞争与消费者委员会（CCCS）",
-  "IMDA": "新加坡资讯通信媒体发展局（IMDA）",
-  "新加坡资讯通信发展管理局（IDA）": "新加坡资讯通信发展管理局（IDA）",
-  "CETRAN AV Test Centre；LTA（陆路交通管理局）": "新加坡CETRAN自动驾驶测试中心（CETRAN）；新加坡陆路交通管理局（LTA）",
-  "IMDA（新加坡资讯通信媒体发展局）": "新加坡资讯通信媒体发展局（IMDA）",
-  "新加坡网络安全局（CSA）；CCC": "新加坡网络安全局（CSA）；新加坡竞争与消费者委员会（CCCS）",
-  "主管机关（Authority）": "",
-  "陆路交通管理局（LTA）": "新加坡陆路交通管理局（LTA）"
- },
- "TN": {
-  "国家个人数据保护机构（Instance nationale de protection des données à caractère personnel）": "突尼斯国家个人数据保护局（INPDP）",
-  "电信研究与研究中心（centre d'études et de recherche des télécommunications）": "突尼斯电信研究中心（CERT）",
-  "主管机构": "",
-  "电信研究中心（Centre d'études et de recherche des télécommunications）": "突尼斯电信研究中心（CERT）",
-  "国防部长": "突尼斯国防部",
-  "国家电子认证机构": "突尼斯国家电子认证局（ANCE）",
-  "电信研究中心（在电信部监督下）": "突尼斯电信研究中心（CERT）",
-  "电信研究中心（Centre d'études et de recherches des télécommunications）单一窗口": "突尼斯电信研究中心单一窗口（CERT）",
-  "突尼斯通信主管部门": "突尼斯通信技术部",
-  "国家个人数据保护局": "突尼斯国家个人数据保护局（INPDP）",
-  "交通部专门服务机构": "突尼斯交通部专门服务机构",
-  "国家个人数据保护机构": "突尼斯国家个人数据保护局（INPDP）",
-  "主管机构（الهيئة）": "",
-  "电信研究中心服务处": "突尼斯电信研究中心服务处（CERT）",
-  "电信研究与研究中心": "突尼斯电信研究中心（CERT）",
-  "交通部专门服务部门（Ministère du Transport）": "突尼斯交通部专门服务部门",
-  "家庭法官": "突尼斯家庭法院",
-  "电信主管部长": "突尼斯通信技术部",
-  "电信部长": "突尼斯通信技术部",
-  "电信研究中心": "突尼斯电信研究中心（CERT）",
-  "交通部专门服务部门": "突尼斯交通部专门服务部门",
-  "国家频率局（Agence nationale des fréquences）；电信研究中心统一窗口（Guichet unique du Centre d'études et de recherches des télécommunications）": "突尼斯国家频率局（ANF）；突尼斯电信研究中心统一窗口（CERT）",
-  "交通部": "突尼斯交通部",
-  "机构（الهيئة）": "",
-  "国家电子认证局": "突尼斯国家电子认证局（ANCE）",
-  "Instance": "",
-  "负责电信的部": "突尼斯通信技术部",
-  "个人数据保护机构（Instance）": "突尼斯国家个人数据保护局（INPDP）",
-  "国家个人数据保护机构（Instance Nationale de Protection des Données à Caractère Personnel）": "突尼斯国家个人数据保护局（INPDP）"
- },
- "AE": {
-  "数据保护专员": "阿联酋数据办公室（UAE Data Office）",
-  "数据保护专员（Commissioner of Data Protection）": "阿联酋数据办公室（UAE Data Office）"
- },
- "AU": {
-  "信息专员（出具证明书）；负责部长（批准）": "澳大利亚信息专员公署（OAIC）；澳大利亚联邦律政部"
- },
- "CA": {
-  "部": "",
-  "部（Minister）": "",
-  "部长": "",
-  "部长（Minister）": ""
- },
- "DE": {
-  "联邦机动车运输管理局（Kraftfahrt-Bundesamt）": "德国联邦机动车运输管理局（KBA）",
-  "Kraftfahrt-Bundesamt（联邦机动车运输管理局）": "德国联邦机动车运输管理局（KBA）",
-  "联邦网络局（Bundesnetzagentur）": "德国联邦网络局（BNetzA）",
-  "Bundesnetzagentur（联邦网络局）": "德国联邦网络局（BNetzA）",
-  "联邦网络局": "德国联邦网络局（BNetzA）",
-  "联邦网络局（Bundesnetzagentur）和欧盟委员会": "德国联邦网络局（BNetzA）；欧盟委员会",
-  "Zulassungsbehörde": "德国地方机动车登记机关（Zulassungsbehörde）",
-  "Zulassungsbehörde（车辆准入主管机构）": "德国地方机动车登记机关（Zulassungsbehörde）",
-  "Zulassungsbehörde（车辆准入主管机关）": "德国地方机动车登记机关（Zulassungsbehörde）",
-  "Zulassungsbehörde（车辆登记主管机关）": "德国地方机动车登记机关（Zulassungsbehörde）",
-  "Zulassungsbehörde（车辆登记机关）": "德国地方机动车登记机关（Zulassungsbehörde）",
-  "车辆登记机关（Zulassungsbehörde）": "德国地方机动车登记机关（Zulassungsbehörde）",
-  "机动车登记机关（Zulassungsbehörde）": "德国地方机动车登记机关（Zulassungsbehörde）",
-  "主管车辆登记机关（zuständige Zulassungsbehörde）": "德国地方机动车登记机关（Zulassungsbehörde）",
-  "机动车登记机关": "德国地方机动车登记机关（Zulassungsbehörde）",
-  "车辆注册主管机构": "德国地方机动车登记机关（Zulassungsbehörde）",
-  "主管机关（车辆登记机关）": "德国地方机动车登记机关（Zulassungsbehörde）",
-  "zuständige Behörde": "",
-  "Genehmigungsbehörde（批准机关）": "德国联邦机动车运输管理局（KBA）",
-  "Genehmigungsbehörde（型式批准主管机关）": "德国联邦机动车运输管理局（KBA）"
- },
- "DZ": {
-  "国家个人数据保护局": "阿尔及利亚国家个人数据保护局（ANPDP）"
- },
- "ES": {
-  "工业主管部门": "西班牙工业与旅游部（MINTUR）",
-  "交通总局中央交通管理局（Jefatura Central de Tráfico）": "西班牙交通总局（DGT）"
- },
- "MY": {
-  "首席执行官": ""
- },
- "NG": {
-  "尼日利亚数据保护委员会": "尼日利亚数据保护委员会（NDPC）",
-  "The Commission": "尼日利亚数据保护委员会（NDPC）"
- },
- "PK": {
-  "管理局（Authority）或其为此指定的机构": "巴基斯坦电信管理局（PTA）"
- },
- "QA": {
-  "最高委员会": "卡塔尔通信与信息技术部（MCIT）"
- },
- "SA": {
-  "Competent Authority": "沙特数据与人工智能管理局（SDAIA）",
-  "主管机构（Competent Authority）": "沙特数据与人工智能管理局（SDAIA）"
- },
- "SE": {
-  "Transportstyrelsen（瑞典交通局）": "瑞典交通局（Transportstyrelsen）",
-  "godkännandemyndigheten（型式认证主管机构）": "瑞典交通局（Transportstyrelsen）",
-  "Godkännandemyndigheten（型式认证主管机构）": "瑞典交通局（Transportstyrelsen）",
-  "godkännandemyndigheten（型式认证批准机构）": "瑞典交通局（Transportstyrelsen）",
-  "godkännandemyndigheten（认证主管机构）": "瑞典交通局（Transportstyrelsen）"
- },
- "ZA": {
-  "Regulator": "南非信息监管机构（Information Regulator）"
- }
+  "EG": {
+    "埃及工业、贸易和中小企业部": "埃及工业、贸易和中小企业部（MoIT）",
+    "进口服务管理局；设备许可管理局（如适用）": "埃及进出口监管总局（GOEIC）进口服务管理局；埃及国家电信监管局（NTRA）设备许可管理局",
+    "埃及电信监管局（TRA）": "埃及国家电信监管局（NTRA）",
+    "频谱主管机构（الجهاز）": "埃及国家电信监管局（NTRA）",
+    "个人数据保护中心（PDPC）": "埃及个人数据保护中心（PDPC）",
+    "埃及国家电信监管局（NTRA）": "埃及国家电信监管局（NTRA）",
+    "埃及进出口监管总局（GOEIC）": "埃及进出口监管总局（GOEIC）",
+    "国家电信监管局（NTRA）": "埃及国家电信监管局（NTRA）",
+    "الجهاز（埃及通信监管机构）": "埃及国家电信监管局（NTRA）",
+    "设备许可管理局（国家电信监管局）": "埃及国家电信监管局（NTRA）设备许可管理局",
+    "通信管理局（الجهاز）": "埃及国家电信监管局（NTRA）",
+    "通信管理局": "埃及国家电信监管局（NTRA）",
+    "الجهاز": "",
+    "中心": "",
+    "电信监管机构（الجهاز）": "埃及国家电信监管局（NTRA）",
+    "埃及国家电信监管局（NTRA）设备许可管理局": "埃及国家电信监管局（NTRA）设备许可管理局",
+    "NTRA（埃及国家电信监管局）": "埃及国家电信监管局（NTRA）",
+    "进口服务管理局（إدارة خدمات الاستيراد）；设备许可管理局（إدارة تراخيص الأجهزة）（如适用）": "埃及进出口监管总局（GOEIC）进口服务管理局；埃及国家电信监管局（NTRA）设备许可管理局",
+    "中心（المركز）": "",
+    "数据保护中心（المركز）": "埃及个人数据保护中心（PDPC）",
+    "中心（个人数据保护中心）": "埃及个人数据保护中心（PDPC）",
+    "主管机构": "",
+    "NTRA（国家电信监管局）": "埃及国家电信监管局（NTRA）",
+    "国家电信监管局（الجهاز القومي لتنظيم الاتصالات）": "埃及国家电信监管局（NTRA）"
+  },
+  "LB": {
+    "الهيئة（电信管理局）": "黎巴嫩电信监管局（TRA）",
+    "主管机构": "",
+    "الهيئة（该局）": "黎巴嫩电信监管局（TRA）",
+    "主管机构（الهيئة）": "",
+    "国防部长与内政和市政部长（联合决定）、司法部长、公共卫生部长": "黎巴嫩国防部；黎巴嫩内政与市政部；黎巴嫩司法部；黎巴嫩公共卫生部",
+    "黎巴嫩电信管理局（TRA）": "黎巴嫩电信监管局（TRA）",
+    "黎巴嫩电信监管局（TRA）": "黎巴嫩电信监管局（TRA）",
+    "主管机关（المصلحة المختصة）": "",
+    "الهيئة（电信监管机构）": "黎巴嫩电信监管局（TRA）",
+    "部长会议": "黎巴嫩部长会议",
+    "主管机关": "",
+    "委员会（المجلس）": "",
+    "الهيئة（主管机构）": "",
+    "主管机构（المصلحة المختصة）": "",
+    "国防部长、内政与市政部长、司法部长、公共卫生部长（依数据类型）": "黎巴嫩国防部；黎巴嫩内政与市政部；黎巴嫩司法部；黎巴嫩公共卫生部",
+    "黎巴嫩电信管理局（الهيئة）": "黎巴嫩电信监管局（TRA）",
+    "电信监管局（TRA）": "黎巴嫩电信监管局（TRA）",
+    "电信监管局（الهيئة المنظمة للاتصالات）": "黎巴嫩电信监管局（TRA）",
+    "主管机构机械部门": "",
+    "主管官方机构": "",
+    "该局（الهيئة）": "黎巴嫩电信监管局（TRA）",
+    "经济与贸易部": "黎巴嫩经济与贸易部",
+    "主管机关（الدائرة المختصة）": "",
+    "电信管理局（الهيئة）": "黎巴嫩电信监管局（TRA）",
+    "TRA": "黎巴嫩电信监管局（TRA）",
+    "投资司司长（مدير الاستثمار）": "黎巴嫩经济与贸易部投资司"
+  },
+  "MA": {
+    "数据转移方主管机构": "",
+    "ANRT": "摩洛哥国家电信监管局（ANRT）",
+    "摩洛哥负责新技术的政府主管部门（ANRT提出建议/参与）": "摩洛哥数字转型与行政改革部（MTNRA）",
+    "摩洛哥国家个人数据保护监管委员会（CNDP）": "摩洛哥国家个人数据保护委员会（CNDP）",
+    "行政管理部门": "",
+    "国家委员会（Commission nationale）": "",
+    "国家主管机构": "",
+    "海关和间接税管理局": "摩洛哥海关和间接税管理局（ADII）",
+    "国家个人数据保护委员会（CNDP）": "摩洛哥国家个人数据保护委员会（CNDP）",
+    "主管部门（الإدارة）": "",
+    "IIV负责人": "",
+    "CNDP": "摩洛哥国家个人数据保护委员会（CNDP）",
+    "国家权威机构": "",
+    "关键基础设施（IIV）负责人": "",
+    "主管部门": "",
+    "国家当局": "",
+    "负责新技术的政府主管部门": "摩洛哥数字转型与行政改革部（MTNRA）",
+    "CNDP（国家个人数据保护委员会）": "摩洛哥国家个人数据保护委员会（CNDP）",
+    "ANRT或经ANRT认可的电信设备测试与测量实验室": "摩洛哥国家电信监管局（ANRT）；经摩洛哥国家电信监管局（ANRT）认可的电信设备测试与测量实验室",
+    "新科技主管部门": "摩洛哥数字转型与行政改革部（MTNRA）"
+  },
+  "SG": {
+    "LTA（陆路交通管理局）": "新加坡陆路交通管理局（LTA）",
+    "LTA": "新加坡陆路交通管理局（LTA）",
+    "CCC": "新加坡竞争与消费者委员会（CCCS）",
+    "新加坡资讯通信媒体发展局（IMDA）": "新加坡资讯通信媒体发展局（IMDA）",
+    "委员会（Commission）": "",
+    "CSA（新加坡网络安全局）/ CCC": "新加坡网络安全局（CSA）；新加坡竞争与消费者委员会（CCCS）",
+    "IMDA": "新加坡资讯通信媒体发展局（IMDA）",
+    "新加坡资讯通信发展管理局（IDA）": "新加坡资讯通信发展管理局（IDA）",
+    "CETRAN AV Test Centre；LTA（陆路交通管理局）": "新加坡CETRAN自动驾驶测试中心（CETRAN）；新加坡陆路交通管理局（LTA）",
+    "IMDA（新加坡资讯通信媒体发展局）": "新加坡资讯通信媒体发展局（IMDA）",
+    "新加坡网络安全局（CSA）；CCC": "新加坡网络安全局（CSA）；新加坡竞争与消费者委员会（CCCS）",
+    "主管机关（Authority）": "",
+    "陆路交通管理局（LTA）": "新加坡陆路交通管理局（LTA）"
+  },
+  "TN": {
+    "国家个人数据保护机构（Instance nationale de protection des données à caractère personnel）": "突尼斯国家个人数据保护局（INPDP）",
+    "电信研究与研究中心（centre d'études et de recherche des télécommunications）": "突尼斯电信研究中心（CERT）",
+    "主管机构": "",
+    "电信研究中心（Centre d'études et de recherche des télécommunications）": "突尼斯电信研究中心（CERT）",
+    "国防部长": "突尼斯国防部",
+    "国家电子认证机构": "突尼斯国家电子认证局（ANCE）",
+    "电信研究中心（在电信部监督下）": "突尼斯电信研究中心（CERT）",
+    "电信研究中心（Centre d'études et de recherches des télécommunications）单一窗口": "突尼斯电信研究中心单一窗口（CERT）",
+    "突尼斯通信主管部门": "突尼斯通信技术部",
+    "国家个人数据保护局": "突尼斯国家个人数据保护局（INPDP）",
+    "交通部专门服务机构": "突尼斯交通部专门服务机构",
+    "国家个人数据保护机构": "突尼斯国家个人数据保护局（INPDP）",
+    "主管机构（الهيئة）": "",
+    "电信研究中心服务处": "突尼斯电信研究中心服务处（CERT）",
+    "电信研究与研究中心": "突尼斯电信研究中心（CERT）",
+    "交通部专门服务部门（Ministère du Transport）": "突尼斯交通部专门服务部门",
+    "家庭法官": "突尼斯家庭法院",
+    "电信主管部长": "突尼斯通信技术部",
+    "电信部长": "突尼斯通信技术部",
+    "电信研究中心": "突尼斯电信研究中心（CERT）",
+    "交通部专门服务部门": "突尼斯交通部专门服务部门",
+    "国家频率局（Agence nationale des fréquences）；电信研究中心统一窗口（Guichet unique du Centre d'études et de recherches des télécommunications）": "突尼斯国家频率局（ANF）；突尼斯电信研究中心统一窗口（CERT）",
+    "交通部": "突尼斯交通部",
+    "机构（الهيئة）": "",
+    "国家电子认证局": "突尼斯国家电子认证局（ANCE）",
+    "Instance": "",
+    "负责电信的部": "突尼斯通信技术部",
+    "个人数据保护机构（Instance）": "突尼斯国家个人数据保护局（INPDP）",
+    "国家个人数据保护机构（Instance Nationale de Protection des Données à Caractère Personnel）": "突尼斯国家个人数据保护局（INPDP）"
+  },
+  "AE": {
+    "数据保护专员": "阿联酋数据办公室（UAE Data Office）",
+    "数据保护专员（Commissioner of Data Protection）": "阿联酋数据办公室（UAE Data Office）",
+    "TRA（阿联酋电信监管局）": "阿联酋电信监管局（TRA）",
+    "专员（Commissioner）": "",
+    "TRA": "阿联酋电信监管局（TRA）",
+    "电信与数字政府监管局（TDRA）": "阿联酋电信与数字政府监管局（TDRA）",
+    "TRA（Telecommunications Regulatory Authority，电信监管局）": "阿联酋电信监管局（TRA）",
+    "Commissioner": ""
+  },
+  "AU": {
+    "信息专员（出具证明书）；负责部长（批准）": "澳大利亚信息专员公署（OAIC）；澳大利亚联邦律政部",
+    "基础设施、交通、区域发展、通信和艺术部（Department）部长、秘书长或高级行政雇员": "澳大利亚基础设施、交通、区域发展、通信和艺术部（Department of Infrastructure, Transport, Regional Development, Communications and the Arts）",
+    "信息专员": "澳大利亚信息专员办公室（OAIC）"
+  },
+  "CA": {
+    "部": "",
+    "部（Minister）": "",
+    "部长": "",
+    "部长（Minister）": "",
+    "加拿大广播电视及电信委员会（Commission）": "加拿大广播电视及电信委员会（CRTC）",
+    "隐私专员办公室（OPC）": "加拿大隐私专员办公室（OPC）",
+    "加拿大创新、科学与经济发展部（ISED）": "加拿大创新、科学与经济发展部（ISED）",
+    "加拿大交通部长（Minister）": "加拿大交通部",
+    "Innovation, Science and Economic Development Canada (ISED)": "加拿大创新、科学与经济发展部（ISED）",
+    "加拿大交通部（Transport Canada）": "加拿大交通部"
+  },
+  "DE": {
+    "联邦机动车运输管理局（Kraftfahrt-Bundesamt）": "德国联邦机动车运输管理局（KBA）",
+    "Kraftfahrt-Bundesamt（联邦机动车运输管理局）": "德国联邦机动车运输管理局（KBA）",
+    "联邦网络局（Bundesnetzagentur）": "德国联邦网络局（BNetzA）",
+    "Bundesnetzagentur（联邦网络局）": "德国联邦网络局（BNetzA）",
+    "联邦网络局": "德国联邦网络局（BNetzA）",
+    "联邦网络局（Bundesnetzagentur）和欧盟委员会": "德国联邦网络局（BNetzA）；欧盟委员会",
+    "Zulassungsbehörde": "德国地方机动车登记机关（Zulassungsbehörde）",
+    "Zulassungsbehörde（车辆准入主管机构）": "德国地方机动车登记机关（Zulassungsbehörde）",
+    "Zulassungsbehörde（车辆准入主管机关）": "德国地方机动车登记机关（Zulassungsbehörde）",
+    "Zulassungsbehörde（车辆登记主管机关）": "德国地方机动车登记机关（Zulassungsbehörde）",
+    "Zulassungsbehörde（车辆登记机关）": "德国地方机动车登记机关（Zulassungsbehörde）",
+    "车辆登记机关（Zulassungsbehörde）": "德国地方机动车登记机关（Zulassungsbehörde）",
+    "机动车登记机关（Zulassungsbehörde）": "德国地方机动车登记机关（Zulassungsbehörde）",
+    "主管车辆登记机关（zuständige Zulassungsbehörde）": "德国地方机动车登记机关（Zulassungsbehörde）",
+    "机动车登记机关": "德国地方机动车登记机关（Zulassungsbehörde）",
+    "车辆注册主管机构": "德国地方机动车登记机关（Zulassungsbehörde）",
+    "主管机关（车辆登记机关）": "德国地方机动车登记机关（Zulassungsbehörde）",
+    "zuständige Behörde": "",
+    "Genehmigungsbehörde（批准机关）": "德国联邦机动车运输管理局（KBA）",
+    "Genehmigungsbehörde（型式批准主管机关）": "德国联邦机动车运输管理局（KBA）",
+    "负责进行试验的主管机构": "",
+    "联邦机动车运输管理局（Kraftfahrt-Bundesamt）；根据联邦法或州法主管的机关（运营范围批准）": "德国联邦机动车运输管理局（KBA）；德国州法主管机关",
+    "车辆登记机关（Zulassungsbehörde）；联邦机动车运输管理局（Kraftfahrt-Bundesamt）": "德国车辆登记机关（Zulassungsbehörde）；德国联邦机动车运输管理局（KBA）",
+    "依州法主管的机关（nach Landesrecht zuständige Behörde）": "德国州法主管机关",
+    "官方认可的机动车交通鉴定人或检验员（aaSoP）、官方认可的监督组织（Überwachungsorganisation）及其委托的检验工程师（PI）": "德国官方认可的机动车交通鉴定人或检验员（aaSoP）；德国官方认可的监督组织（Überwachungsorganisation）",
+    "负责颁发运营许可的主管机构": "",
+    "联邦机动车运输管理局（Kraftfahrt-Bundesamt）和车辆登记机关（Zulassungsbehörden）": "德国联邦机动车运输管理局（KBA）；德国车辆登记机关（Zulassungsbehörden）",
+    "依州法主管的机关（nach Landesrecht zuständige Behörde）或经授权实施定期检验的人员": "德国州法主管机关；德国经授权实施定期检验的人员"
+  },
+  "DZ": {
+    "国家个人数据保护局": "阿尔及利亚国家个人数据保护局（ANPDP）",
+    "监管局（Autorité de régulation）": "阿尔及利亚监管局（Autorité de régulation）",
+    "Autorité de régulation": "阿尔及利亚监管局（Autorité de régulation）",
+    "国家频率局（agence nationale des fréquences）；接入公共电子通信网的终端设备和无线电台由监管机构（Autorité de régulation）或其认可的测试实验室颁发": "阿尔及利亚国家频率局（ANF）；阿尔及利亚监管局（Autorité de régulation）"
+  },
+  "ES": {
+    "工业主管部门": "西班牙工业与旅游部（MINTUR）",
+    "交通总局中央交通管理局（Jefatura Central de Tráfico）": "西班牙交通总局（DGT）",
+    "行政机关主管部门或授权机构；欧盟制造商、进口商或其代表": "",
+    "交通总局（Jefatura de Tráfico）": "西班牙交通总局（DGT）"
+  },
+  "MY": {
+    "首席执行官": "",
+    "相关主管机关（含州主管机关）": "",
+    "委员会": "",
+    "Commissioner": "马来西亚个人数据保护专员（Commissioner）",
+    "Director General": "马来西亚个人数据保护局（JPDP）",
+    "数据保护专员（Commissioner）": "马来西亚个人数据保护专员（Commissioner）"
+  },
+  "NG": {
+    "尼日利亚数据保护委员会": "尼日利亚数据保护委员会（NDPC）",
+    "The Commission": "尼日利亚数据保护委员会（NDPC）",
+    "Commission": "",
+    "国民议会": "尼日利亚国民议会（National Assembly）",
+    "委员会（Commission）": ""
+  },
+  "PK": {
+    "管理局（Authority）或其为此指定的机构": "巴基斯坦电信管理局（PTA）",
+    "联邦政府；电子认证认可委员会": "巴基斯坦联邦政府；巴基斯坦电子认证认可委员会",
+    "巴基斯坦电信管理局（Authority）": "巴基斯坦电信管理局（PTA）"
+  },
+  "QA": {
+    "最高委员会": "卡塔尔通信与信息技术部（MCIT）",
+    "الإدارة المختصة": "",
+    "数据保护办公室（Data Protection Office，须经卡塔尔金融中心管理局QFCA批准）": "卡塔尔金融中心管理局（QFCA）",
+    "最高信息与通信技术委员会（ictQATAR）": "卡塔尔最高信息与通信技术委员会（ictQATAR）",
+    "ictQATAR": "卡塔尔最高信息与通信技术委员会（ictQATAR）",
+    "数据保护办公室": "卡塔尔金融中心管理局（QFCA）"
+  },
+  "SA": {
+    "Competent Authority": "沙特数据与人工智能管理局（SDAIA）",
+    "主管机构（Competent Authority）": "沙特数据与人工智能管理局（SDAIA）"
+  },
+  "SE": {
+    "Transportstyrelsen（瑞典交通局）": "瑞典交通局（Transportstyrelsen）",
+    "godkännandemyndigheten（型式认证主管机构）": "瑞典交通局（Transportstyrelsen）",
+    "Godkännandemyndigheten（型式认证主管机构）": "瑞典交通局（Transportstyrelsen）",
+    "godkännandemyndigheten（型式认证批准机构）": "瑞典交通局（Transportstyrelsen）",
+    "godkännandemyndigheten（认证主管机构）": "瑞典交通局（Transportstyrelsen）"
+  },
+  "ZA": {
+    "Regulator": "南非信息监管机构（Information Regulator）",
+    "管理者（Manager）": "",
+    "ICASA": "南非独立通信管理局（ICASA）",
+    "南非信息监管局": "南非信息监管机构（Information Regulator）",
+    "南非信息监管机构（Information Regulator）": "南非信息监管机构（Information Regulator）"
+  },
+  "AR": {
+    "信息技术与通信联邦管理局": "阿根廷信息技术与通信联邦管理局（ENACOM）",
+    "国家工业或交通主管部门": ""
+  },
+  "BD": {
+    "委员会（কমিশন）": ""
+  },
+  "BE": {
+    "SPF Mobilité（联邦交通公共服务部门）": "比利时联邦交通公共服务部门（SPF Mobilité）",
+    "Direction Certification et Surveillance 的技术单元（cellule technique）": "比利时联邦交通公共服务部门认证与监督司技术单元"
+  },
+  "BR": {
+    "ANPD": "巴西国家数据保护局（ANPD）",
+    "ANPD（巴西国家数据保护局）": "巴西国家数据保护局（ANPD）",
+    "巴西国家数据保护局（ANPD）": "巴西国家数据保护局（ANPD）"
+  },
+  "CO": {
+    "交通管理机构（organismo de tránsito）": "哥伦比亚交通部（MinTrabajo）",
+    "交通部": "哥伦比亚交通部（MinTrabajo）"
+  },
+  "EU": {
+    "Approval Authorities": "",
+    "监管机构": "",
+    "测试开展地所在成员国的市场监督机构": "",
+    "成员国国家主管机构": "",
+    "主管监管机构": "",
+    "主管监督机构": "",
+    "approval authority": "",
+    "成员国": "",
+    "国家主管机构": "",
+    "技术服务机构": "",
+    "市场监督机构": "",
+    "批准机构（approval authority）": "",
+    "型式认证机构或其技术服务机构": "",
+    "型式认证机关": "",
+    "欧盟委员会": "欧盟委员会（EC）"
+  },
+  "FR": {
+    "省长（préfet）": "法国内政部",
+    "CNIL（法国国家信息与自由委员会）": "法国国家信息与自由委员会（CNIL）"
+  },
+  "GB": {
+    "公告机构": "",
+    "approval authority": ""
+  },
+  "ID": {
+    "印度尼西亚通信与信息部长": "印度尼西亚通信与信息部"
+  },
+  "IL": {
+    "国家交通专员": "以色列交通与道路安全部国家交通专员",
+    "国家交通专员（National Traffic Commissioner）": "以色列交通与道路安全部国家交通专员"
+  },
+  "IN": {
+    "Regional Transport Authority": "印度地区运输管理局（RTA）",
+    "地区或邦运输管理局或任何规定的主管机构": "印度地区或邦运输管理局",
+    "数据保护委员会": "印度数据保护委员会",
+    "中央政府": "印度中央政府"
+  },
+  "JP": {
+    "国土交通省": "日本国土交通省（MLIT）",
+    "总务大臣": "日本总务省（MIC）",
+    "個人情報保護委員会": "日本个人信息保护委员会（PPC）",
+    "国土交通大臣": "日本国土交通省（MLIT）",
+    "日本个人信息保护委员会（PPC）": "日本个人信息保护委员会（PPC）"
+  },
+  "KG": {
+    "电信行业监管机构": "吉尔吉斯共和国国家通信局（SCS）"
+  },
+  "KR": {
+    "广播媒体通信委员会": "韩国广播媒体通信委员会（KMCC）",
+    "国土交通部长官": "韩国国土交通部（MOLIT）",
+    "国土交通部长官或市/道知事（自动驾驶汽车为国土交通部长官）": "韩国国土交通部（MOLIT）；韩国市/道知事",
+    "信息通信部长官": "韩国科学技术信息通信部（MSIT）",
+    "市郡区厅长": "韩国市郡区厅",
+    "科学技术信息通信部长官": "韩国科学技术信息通信部（MSIT）",
+    "市长/道知事": "韩国市长/道知事"
+  },
+  "KW": {
+    "The Authority": "科威特通信与信息技术监管局（CITRA）",
+    "CITRA": "科威特通信与信息技术监管局（CITRA）"
+  },
+  "KZ": {
+    "授权机构": "",
+    "车辆登记机关": "哈萨克斯坦内务部车辆登记机关"
+  },
+  "MX": {
+    "联邦电信协会（Instituto Federal de Telecomunicaciones）": "墨西哥联邦电信协会（IFT）",
+    "联邦电信协会（特许与服务处）": "墨西哥联邦电信协会（IFT）"
+  },
+  "NL": {
+    "Onze Minister（主管大臣，与司法与安全大臣协商）": "荷兰司法与安全部",
+    "Dienst Wegverkeer（车辆管理局）": "荷兰车辆管理局（RDW）"
+  },
+  "OM": {
+    "الوزارة": "阿曼部（Ministry）"
+  },
+  "PE": {
+    "交通通信部（Ministerio de Transportes y Comunicaciones）下属主管局（Dirección）": "秘鲁交通通信部（MTC）",
+    "国家竞争与知识产权保护局（INDECOPI）": "秘鲁国家竞争与知识产权保护局（INDECOPI）"
+  },
+  "PH": {
+    "Land Transportation Commission": "菲律宾陆地运输委员会（LTC）",
+    "Commission（菲律宾国家隐私委员会）": "菲律宾国家隐私委员会（NPC）",
+    "Public Service Commission": "菲律宾公共服务委员会（PSC）",
+    "陆地运输专员": "菲律宾陆地运输委员会（LTC）"
+  },
+  "RU": {
+    "个人数据主体权利保护授权机构": "俄罗斯联邦通信、信息技术和大众传媒监督局（Roskomnadzor）"
+  },
+  "TH": {
+    "สำนักงาน（泰国个人数据保护办公室）": "泰国个人数据保护委员会办公室（PDPC）"
+  },
+  "TR": {
+    "个人数据保护委员会（Kurul）": "土耳其个人数据保护委员会（KVKK）",
+    "网络安全局（Siber Güvenlik Başkanlığı）": "土耳其网络安全局（SGB）"
+  },
+  "VN": {
+    "公安部（网络安全与高技术犯罪防范局）": "越南公安部（网络安全与高技术犯罪防范局）",
+    "信息与传媒部指定的合格认证机构": "越南信息与传媒部"
+  },
+  "PL": {
+    "Transportowy Dozór Techniczny（运输技术监督局）": "波兰运输技术监督局（TDT）",
+    "TDT主任（Dyrektor TDT）": "波兰运输技术监督局（TDT）"
+  },
+  "IT": {
+    "CSIRT Italia": "意大利国家网络安全局（ACN / CSIRT Italia）",
+    "Autorità nazionale competente NIS（国家NIS主管机构）": "意大利国家网络安全局（ACN）"
+  }
 }

@@ -455,7 +455,7 @@ async def _both_ends(
     from app.knowledge.cache_sync import use_cached
 
     hit = _BASIS_CACHE.get(key)
-    if use_cached(hit):
+    if use_cached(hit) and (time.monotonic() - hit[0]) < BASIS_TTL_SECONDS:
         return list(hit[1])
     from app.knowledge.cache_sync import rebuilding
 
@@ -468,7 +468,7 @@ async def _both_ends(
     lock = _BASIS_LOCKS.setdefault(key, asyncio.Lock())
     async with lock:
         hit = _BASIS_CACHE.get(key)
-        if use_cached(hit):
+        if use_cached(hit) and (time.monotonic() - hit[0]) < BASIS_TTL_SECONDS:
             return list(hit[1])
         out = await _both_ends_uncached(session, task, values)
         while len(_BASIS_CACHE) >= 16 and key not in _BASIS_CACHE:

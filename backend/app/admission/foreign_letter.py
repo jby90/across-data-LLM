@@ -48,6 +48,12 @@ _LANG_BY_CODE: dict[str, tuple[str, str, str]] = {
     "sv": ("sv", "瑞典文", "Swedish"),
     "bn": ("bn", "孟加拉文", "Bengali"),
     "he": ("he", "希伯来文", "Hebrew"),
+    "kk": ("kk", "哈萨克文", "Kazakh"),
+    "ky": ("ky", "吉尔吉斯文", "Kyrgyz"),
+    "uz": ("uz", "乌兹别克文", "Uzbek"),
+    "ur": ("ur", "乌尔都文", "Urdu"),
+    "hi": ("hi", "印地文", "Hindi"),
+    "tl": ("tl", "菲律宾文", "Filipino"),
 }
 
 _LANG_PATTERNS: list[tuple[re.Pattern[str], str]] = [
@@ -94,6 +100,12 @@ _PLACEHOLDER_BY_LANG: dict[str, str] = {
     "vi": "[Tên chính thức của đơn vị nộp đơn]",
     "bn": "[আবেদনকারীর দাপ্তরিক নাম]",
     "he": "[השם הרשמי של המבקש]",
+    "kk": "[Өтініш берушінің ресми атауы]",
+    "ky": "[Арыз ээсинин расмий аталышы]",
+    "uz": "[Ariza beruvchining rasmiy nomi]",
+    "ur": "[درخواست گزار کا سرکاری نام]",
+    "hi": "[आवेदक का आधिकारिक नाम]",
+    "tl": "[Opisyal na Pangalan ng Aplikante]",
 }
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")

@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import uuid
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -448,7 +449,7 @@ def entry_forms(entry: AdmissionEntry) -> list[dict]:
     named = [f for f in forms if (c := code_of(f)) and len(c) >= 3 and c in flat and mentions(c) and not authority_only(f, c)]
     # 由原件读出的表格自带“适用于哪些事项”（matches_zh，对事项名称的表达式），再按表格类别把关
     name_ = entry.name_zh or ""
-    about_data = bool(_re.search(r"数据|处理|生物识别|面部识别|视频监控", name_))
+    about_data = bool(_re.search(r"数据|个人信息|隐私|处理|生物识别|面部识别|视频监控", name_))
     abroad = bool(_re.search(r"跨境|境外|出境|国外|另一国|转移至|传输至", name_))
     follow_up = bool(_re.search(r"经营|安装|运营|转让|续期|控制权|破封|封条", name_)) and not _re.search(r"型式|型号|类型", name_)
 
@@ -495,25 +496,69 @@ def entry_kind(entry: AdmissionEntry) -> str:
     return ""
 
 
-def entry_portal(entry: AdmissionEntry) -> dict | None:
-    """Where to apply: the authority's official site and the page for this kind of filing, from
-    the verified portal catalogue (portals.json) by country and authority name."""
+@lru_cache(maxsize=1)
+def _portals_catalogue() -> list[dict]:
     import json as _json
     from pathlib import Path as _Path
 
+    p = _Path(__file__).with_name("portals.json")
+    return list((_json.loads(p.read_text(encoding="utf-8")) or {}).get("portals") or []) if p.exists() else []
+
+
+def entry_portal(entry: AdmissionEntry) -> dict | None:
+    """Where to apply: the authority's official site and the page for this kind of filing, from
+    the verified portal catalogue (portals.json) by country and authority name."""
     own = (getattr(entry, "profile", None) or {}).get("portal")
     if own and own.get("site"):  # 管理员填的递交入口
-        return {"authority_zh": display_authority(entry.authority_zh or "", entry.country_code), "site": own["site"], "links": own.get("links") or [], "verified": "管理员填写"}
-    data = _json.loads((_Path(__file__).with_name("portals.json")).read_text(encoding="utf-8"))
-    authority = entry.authority_zh or ""
-    for p in data["portals"]:
-        if p["country"] != entry.country_code:
-            continue
-        if not any(a in authority for a in p["aliases"]):  # 受理机构不明的事项不猜入口
-            continue
-        kind = entry_kind(entry)
+        return {
+            "authority_zh": display_authority(entry.authority_zh or "", entry.country_code),
+            "site": own["site"],
+            "links": own.get("links") or [],
+            "channel": own.get("channel") or "online_portal",
+            "verified": "管理员填写",
+        }
+    raw_auth = entry.authority_zh or ""
+    norm_auth = display_authority(raw_auth, entry.country_code)
+    haystack = f"{raw_auth} {norm_auth}"
+    kind = entry_kind(entry)
+    cc = (entry.country_code or "").upper()
+    country_portals = [p for p in _portals_catalogue() if str(p.get("country") or "").upper() == cc]
+    for p in country_portals:
+        if any(a in haystack for a in p.get("aliases") or ()):
+            links = [link for link in p["links"] if link["kind"] == kind] or [link for link in p["links"] if link["kind"] == "any"]
+            return {
+                "authority_zh": p["authority_zh"],
+                "site": p["site"],
+                "links": links,
+                "channel": p.get("channel") or "online_portal",
+                "verified": p["verified"],
+            }
+    # 同一国家同类监管方向（如数据保护/通信型式批准/车辆认证）的官方主管门户兜底
+    cat = getattr(entry, "category", "") or ""
+    if cat == "av_testing":
+        cat_match = [p for p in country_portals if p.get("category") in ("av_testing", "vehicle_approval")]
+    elif cat in ("data_filing", "telecom_approval", "vehicle_approval"):
+        cat_match = [p for p in country_portals if p.get("category") == cat]
+    else:
+        nm = entry.name_zh or ""
+        if re.search(r"网络|安全|数据|隐私|个人信息", nm):
+            cat_match = [p for p in country_portals if p.get("category") in ("data_filing", "telecom_approval")]
+        elif re.search(r"电信|通信|无线电|频率", nm):
+            cat_match = [p for p in country_portals if p.get("category") == "telecom_approval"]
+        elif re.search(r"车|交通|驾驶|道路", nm):
+            cat_match = [p for p in country_portals if p.get("category") == "vehicle_approval"]
+        else:
+            cat_match = []
+    if cat_match:
+        p = cat_match[0]
         links = [link for link in p["links"] if link["kind"] == kind] or [link for link in p["links"] if link["kind"] == "any"]
-        return {"authority_zh": p["authority_zh"], "site": p["site"], "links": links, "verified": p["verified"]}
+        return {
+            "authority_zh": p["authority_zh"],
+            "site": p["site"],
+            "links": links,
+            "channel": p.get("channel") or "online_portal",
+            "verified": p["verified"],
+        }
     return None
 
 
@@ -788,6 +833,29 @@ async def list_admission_countries(user: UserDep, session: SessionDep) -> list[d
     return await _admission_countries(session, admin_view=False)
 
 
+@user_router.get("/portals")
+async def list_admission_portals(user: UserDep, country: str | None = None) -> list[dict]:
+    cc = (country or "").strip().upper()
+    out = []
+    for p in _portals_catalogue():
+        pcc = str(p.get("country") or "").upper()
+        if cc and pcc != cc:
+            continue
+        out.append(
+            {
+                "country": pcc,
+                "country_name": COUNTRY_ZH.get(pcc, pcc),
+                "authority_zh": p["authority_zh"],
+                "category": p.get("category") or "other",
+                "channel": p.get("channel") or "online_portal",
+                "site": p["site"],
+                "links": p.get("links") or [],
+                "verified": p.get("verified") or "",
+            }
+        )
+    return out
+
+
 @admin_router.get("/countries")
 async def list_admin_admission_countries(admin: AdminDep, session: SessionDep) -> list[dict[str, str]]:
     return await _admission_countries(session, admin_view=True)
@@ -845,7 +913,12 @@ def user_shown(o: dict) -> bool:
     return bool(o.get("laws")) and bool(o.get("step_count")) and not o.get("amount_conflicts")
 
 
-_MONEY = re.compile(r"(\d[\d,，]*(?:\.\d+)?)\s*(万|千)?\s*(?:埃及镑|英镑|EGP|新元|新加坡元|SGD|突尼斯第纳尔|第纳尔|TND|迪拉姆|MAD|黎巴嫩镑|LBP)|(?:EGP|SGD|TND|MAD|LBP)\s*(\d[\d,]*)\s*(千)?")
+_MONEY = re.compile(
+    r"(\d[\d,，]*(?:\.\d+)?)\s*(万|千|亿)?\s*"
+    r"(?:埃及镑|英镑|欧元|美元|日元|韩元|澳元|加元|雷亚尔|比索|索尔|卢布|里拉|里亚尔|迪拉姆|第纳尔|谢克尔|奈拉|兰特|林吉特|印尼盾|泰铢|越南盾|卢比|塔卡|坚戈|索姆|兹罗提|克朗|新元|新加坡元|突尼斯第纳尔|黎巴嫩镑|"
+    r"EGP|SGD|TND|MAD|LBP|EUR|USD|GBP|JPY|KRW|AUD|CAD|BRL|ARS|MXN|COP|PEN|RUB|TRY|SAR|AED|QAR|KWD|OMR|ILS|DZD|NGN|ZAR|MYR|IDR|THB|VND|PHP|INR|PKR|BDT|KZT|KGS|PLN|SEK)"
+    r"|(?:EGP|SGD|TND|MAD|LBP|EUR|USD|GBP|JPY|KRW|AUD|CAD|BRL|ARS|MXN|COP|PEN|RUB|TRY|SAR|AED|QAR|KWD|OMR|ILS|DZD|NGN|ZAR|MYR|IDR|THB|VND|PHP|INR|PKR|BDT|KZT|KGS|PLN|SEK)\s*(\d[\d,]*)\s*(千|万)?"
+)
 
 
 def _amounts(text_: str) -> dict[int, str]:
@@ -856,7 +929,7 @@ def _amounts(text_: str) -> dict[int, str]:
             v = float(num.replace(",", "").replace("，", ""))
         except ValueError:
             continue
-        out[int(round(v * {"万": 10000, "千": 1000}.get(unit or "", 1)))] = m.group(0).strip()
+        out[int(round(v * {"亿": 100000000, "万": 10000, "千": 1000}.get(unit or "", 1)))] = m.group(0).strip()
     return out
 
 

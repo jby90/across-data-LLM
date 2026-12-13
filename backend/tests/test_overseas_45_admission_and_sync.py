@@ -1,0 +1,253 @@
+"""回归测试：45 国海外准入全覆盖、新增 9 套官方原表（含 OOXML 命名空间保真与多语种续表）与 46 国合规生成同步。"""
+
+from __future__ import annotations
+
+import json
+import zipfile
+from xml.etree import ElementTree as ET
+
+import pypdfium2 as pdfium
+import pytest
+
+from .conftest import bearer, login
+
+NEW_FORM_CODES = (
+    "ZA_IR_PRIOR_AUTH",
+    "ZA_IR_IO_REG",
+    "ZA_IR_SCN1",
+    "ES_AEPD_ACCESO",
+    "ES_AEPD_OPOSICION",
+    "FR_CNIL_REGISTRE",
+    "BR_ANPD_CIS",
+    "JP_PPC_BREACH",
+    "SE_TS_AV_TRAFFIC",
+)
+
+ALL_45_OVERSEAS = {
+    "AE", "AR", "AU", "BD", "BE", "BR", "CA", "CO", "DE", "DZ", "EG", "ES", "EU", "FR", "GB",
+    "ID", "IL", "IN", "IT", "JP", "KG", "KR", "KW", "KZ", "LB", "MA", "MX", "MY", "NG", "NL",
+    "OM", "PE", "PH", "PK", "PL", "QA", "RU", "SA", "SE", "SG", "TH", "TN", "TR", "VN", "ZA",
+}
+
+
+def test_nine_new_official_forms_catalog_sha256_version_and_zero_jargon():
+    from app.forms import service
+    from app.forms.models import FormInstance
+
+    service.catalog.cache_clear()
+    cat = service.catalog()
+    assert len(cat) >= 29
+    ver_limit = FormInstance.__table__.c.form_version.type.length
+    for code in NEW_FORM_CODES:
+        assert code in cat, f"Missing registered official form: {code}"
+        f = cat[code]
+        assert len(str(f.get("version") or "")) <= ver_limit
+        dumped = json.dumps(f, ensure_ascii=False, default=str)
+        assert "OCR" not in dumped and "乱码" not in dumped
+
+
+def test_docx_official_forms_preserve_inner_xml_namespaces_and_japanese_text():
+    """回归：official_docx._serialise 必须保留内嵌图片/图形的 xmlns:a / xmlns:pic 命名空间，
+    且日语官方原表 foreign_only=True 时保留日文假名与全角标点。"""
+    from app.forms import service
+
+    facts = {
+        "company_name": "Qiheng Intelligent Mobility GmbH",
+        "company_address": "120 Innovation Parkway, Tokyo",
+        "company_city": "Tokyo",
+        "company_postcode": "100-0001",
+        "company_reg_no": "2024/889102/07",
+        "company_phone": "+81 3 5555 0198",
+        "company_email": "compliance@qiheng-mobility.com",
+        "legal_rep_name": "Li Ming",
+        "contact_name": "Zhang Wei",
+        "dpo_name": "Zhang Wei",
+        "dpo_phone": "+55 11 5555 0198",
+        "dpo_email": "dpo@qiheng-mobility.com",
+    }
+
+    # 1. Brazil ANPD DOCX (embeds ANPD logo using local xmlns:a / xmlns:pic)
+    br_bytes, br_rep, _ = service.render(
+        service.get_form("BR_ANPD_CIS"),
+        {"company_state": "SP", "date_occurred": "10/12/2026"},
+        facts,
+        foreign_only=True,
+    )
+    assert len(br_rep.placed) >= 10
+    with zipfile.ZipFile(io_bytes(br_bytes)) as zf:
+        root = ET.fromstring(zf.read("word/document.xml"))
+        assert root is not None
+
+    # 2. Japan PPC DOCX (Japanese Kanji + Kana preserved without ASCII-punctuation mangling)
+    jp_note = "2026年12月10日、コネクテッド車両向け基盤にて不正アクセス試行を検知しました。"
+    jp_bytes, jp_rep, _ = service.render(
+        service.get_form("JP_PPC_BREACH"),
+        {"incident_timeline": jp_note},
+        facts,
+        foreign_only=True,
+    )
+    assert len(jp_rep.placed) >= 4
+    with zipfile.ZipFile(io_bytes(jp_bytes)) as zf:
+        xml_bytes = zf.read("word/document.xml")
+        ET.fromstring(xml_bytes)
+        assert jp_note in xml_bytes.decode("utf-8")
+
+    # 3. Sweden Transportstyrelsen AV DOCX
+    se_bytes, se_rep, _ = service.render(
+        service.get_form("SE_TS_AV_TRAFFIC"),
+        {"ch2_traffic_signals": "Redundant dual cameras with deterministic stop fallback."},
+        facts,
+        foreign_only=True,
+    )
+    assert len(se_rep.placed) >= 1
+    with zipfile.ZipFile(io_bytes(se_bytes)) as zf:
+        ET.fromstring(zf.read("word/document.xml"))
+
+
+def io_bytes(b: bytes):
+    import io
+
+    return io.BytesIO(b)
+
+
+def test_spanish_official_form_overflow_uses_native_spanish_annex():
+    from app.forms import service
+
+    es_form = service.get_form("ES_AEPD_ACCESO")
+    # Pick a short field to intentionally trigger native Spanish continuation sheet
+    short_item = next(
+        it for s in es_form["sections"] for it in s["items"] if it["kind"] == "text" and (it.get("max_chars") or 99) <= 10
+    )
+    pdf_bytes, _, _ = service.render(
+        es_form,
+        {short_item["id"]: "Datos de telemetria conectados de vehiculos electricos para verificacion integral"},
+        {"company_name": "Qiheng Mobility S.L."},
+        allow_annex=True,
+        foreign_only=True,
+    )
+    doc = pdfium.PdfDocument(pdf_bytes)
+    assert len(doc) >= 2
+    p1 = doc[0].get_textpage().get_text_bounded() or ""
+    p_last = doc[len(doc) - 1].get_textpage().get_text_bounded() or ""
+    assert "Anexo" in p1 or "#1" in p1
+    assert "Anexo complementario" in p_last
+    doc.close()
+
+
+def test_portals_catalogue_covers_all_45_overseas_countries_with_valid_schema():
+    from app.admission import engine
+    from app.admission.router import _portals_catalogue
+
+    _portals_catalogue.cache_clear()
+    portals = _portals_catalogue()
+    assert len(portals) >= 100
+    countries = {p["country"] for p in portals}
+    assert ALL_45_OVERSEAS <= countries
+    pilot_5 = {"EG", "LB", "MA", "SG", "TN"}
+    for p in portals:
+        assert p["authority_zh"] and p["site"].startswith("https://")
+        assert p.get("channel") in ("online_portal", "hybrid", "paper_or_email")
+        links = p.get("links") or []
+        if p["country"] not in pilot_5:
+            assert links, f"Expanded portal without links: {p}"
+        for lk in links:
+            assert lk.get("label") and lk.get("url", "").startswith("https://")
+        # Ensure engine.route_steps never raises KeyError on any portal record
+        steps = engine.route_steps(
+            {
+                "name_zh": "测试准入事项",
+                "authority_zh": p["authority_zh"],
+                "portal": p,
+                "steps": [],
+                "profile": {},
+            },
+            [],
+        )
+        assert isinstance(steps, list)
+
+
+def test_admission_names_is_law_recognizes_lowercase_statute_and_decree():
+    from app.admission import names
+
+    for dtype in ("statute", "law", "regulation", "decree", "act", "code", "directive", "STATUTE", "LAW"):
+        assert names.is_law("00000000-0000-0000-0000-000000000000", dtype, None) is True
+
+
+def test_compliance_generation_generalized_for_expanded_countries():
+    from app.analysis import doc_sections, document_basis
+
+    # 1. Official forms & basis_kind automatically pick up South Africa export form
+    za_forms = document_basis.official_forms("ZA", "source")
+    assert any(f["code"] == "ZA_IR_PRIOR_AUTH" for f in za_forms)
+    kind, label = document_basis.basis_kind("declaration", {"source_country": "南非"})
+    assert kind == "official" and "南非" in label
+
+    # 2. Processing forms cover BR, JP, FR, ES, ZA
+    for cc, expected in (
+        ("BR", "BR_ANPD_CIS"),
+        ("JP", "JP_PPC_BREACH"),
+        ("FR", "FR_CNIL_REGISTRE"),
+        ("ES", "ES_AEPD_ACCESO"),
+        ("ZA", "ZA_IR_IO_REG"),
+    ):
+        assert any(f["code"] == expected for f in document_basis.processing_forms(cc)), f"{cc} missing {expected}"
+
+    # 3. Statutory supervisors & EU/EEA sets cover expanded jurisdictions
+    for cc in ("AE", "BR", "CL", "DZ", "GB", "IN", "JP", "MY", "NG", "NZ", "PH", "RU", "TH", "TR", "US", "UZ", "ZA"):
+        assert cc in doc_sections._STATUTORY_SUPERVISORS
+    assert len(doc_sections._EU_EEA_CODES) >= 30
+
+
+@pytest.mark.asyncio
+async def test_api_portals_and_compliance_overview_expanded_country_names(client, seed, session_factory):
+    from app.admission.models import AdmissionEntry, AdmissionProject, AdmissionStep
+
+    auth = bearer(await login(client, "user", "a-admin@example.com"))
+
+    # 1. GET /api/admission/portals returns verified portals across 45 overseas countries
+    r_p = await client.get("/api/admission/portals", headers=auth)
+    assert r_p.status_code == 200
+    portals = r_p.json()
+    assert len(portals) >= 100
+    assert ALL_45_OVERSEAS <= {p["country"] for p in portals}
+
+    # 2. Expanded-country admission project in compliance-overview renders Chinese name ("德国"), never raw "DE"
+    async with session_factory() as s:
+        entry = AdmissionEntry(
+            country_code="DE",
+            name_zh="车辆EG型式认证",
+            category="vehicle_approval",
+            authority_zh="德国联邦机动车运输管理局（KBA）",
+            summary_zh="投放市场前须取得车辆型式认证。",
+            profile={"cited_laws": ["德国道路交通许可条例"]},
+            edited=["profile:cited_laws"],
+        )
+        s.add(entry)
+        await s.flush()
+        s.add(
+            AdmissionStep(
+                entry_id=entry.id,
+                seq=1,
+                title_zh="提交型式认证申请",
+                detail_zh="向 KBA 提交整车与车载系统技术档案。",
+                materials=["技术档案"],
+                evidence_quote="Typgenehmigung",
+            )
+        )
+        s.add(
+            AdmissionProject(
+                org_id=seed["org_a"].id,
+                entry_id=entry.id,
+                title="德国 KBA 整车型式认证项目",
+                status="in_progress",
+            )
+        )
+        await s.commit()
+
+    r_ov = await client.get("/api/analysis/doc-projects/compliance-overview", headers=auth)
+    assert r_ov.status_code == 200
+    todos = r_ov.json().get("todos") or []
+    de_todo = next((t for t in todos if t.get("kind") == "admission_pending"), None)
+    assert de_todo is not None
+    assert "德国 属地准入" in (de_todo.get("detail") or "")
+    assert "DE 属地准入" not in (de_todo.get("detail") or "")

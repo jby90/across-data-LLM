@@ -19,13 +19,19 @@ from app.admission.models import AdmissionEntry, AdmissionStep
 from app.analysis.llm import LlmUnavailableError, call_llm_json
 from app.ingestion.models import Clause
 
-# 同一部法规里写到申请人条件、门槛、语言、有效期、当地代表、本地检测的条文（事项所依据的那一条常常不写这些）
+# 同一部法规里写到申请人条件、门槛、语言、有效期、当地代表、本地检测的条文（覆盖全部 46 国主要语种）
 HINTS = re.compile(
     r"langue|arabe|français|English|Arabic|language|لغة|العربية|valable|validit|durée|renouvel|valid for|period of|مدة|صلاحية|"
     r"représentant|mandataire|local agent|local representative|registered in|établi au|ممثل|وكيل|laboratoire|test report|testing|"
     r"essai|اختبار|مختبر|فحص|capital|رأس ?المال|رأسمال|turnover|chiffre d.affaires|حجم الأعمال|رقم الأعمال|"
     r"شريك|associé|partner|share|%|نسبة|السجل التجاري|registre du commerce|commercial regist|بطاقة|carte|card|"
-    r"الجنسية|nationalit|سنة على الأقل|at least one year|au moins|لا يقل|not less than|minimum",
+    r"الجنسية|nationalit|سنة على الأقل|at least one year|au moins|لا يقل|not less than|minimum|"
+    r"Sprache|Gültigkeit|gültig|Vertreter|Bevollmächtigt|Prüfbericht|Prüfstelle|technischer Dienst|"
+    r"idioma|español|português|validez|vigencia|validade|representante|laboratorio|laboratório|ensayo|ensaio|"
+    r"lingua|validità|rappresentante|taal|geldigheid|język|ważność|språk|giltighet|"
+    r"язык|срок действия|действителен|представитель|испытательн|лаборатори|"
+    r"dil|geçerlilik|temsilci|test raporu|日本語|有効期間|代理人|試験|検査|한국어|유효기간|대리인|시험성적서|"
+    r"ภาษา|อายุใบอนุญาต|ตัวแทน|ทดสอบ|ngôn ngữ|thời hạn|đại diện|thử nghiệm|bahasa|masa berlaku|tempoh sah|wakil|pengujian|שפה|תוקף|נציג",
     re.IGNORECASE,
 )
 WHOLE_DOC = 7000  # 依据文件不长（办事指南、单页规定）时整份给模型
@@ -140,7 +146,7 @@ async def fill(session: AsyncSession, *, redo: bool = False, country: str | None
     libs: dict = {}
     for cc in {e.country_code for e in rows}:
         found = (await session.execute(_text(
-            "select id, title_zh, title from documents where country_code=:c and relevance in ('relevant','related') and document_type in ('LAW','REGULATION') order by title_zh"), {"c": cc})).all()
+            "select id, title_zh, title from documents where country_code=:c and relevance in ('relevant','related') and upper(coalesce(document_type,'')) in ('LAW','REGULATION','STATUTE','DECREE') order by title_zh"), {"c": cc})).all()
         libs[cc] = [(str(r[0]), _names.law_name(str(r[0]), r[1] or r[2])) for r in found if _names.is_law(str(r[0]), "LAW", None)]
     for k in range(0, len(rows), 2):
         group = rows[k : k + 2]

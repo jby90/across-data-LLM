@@ -415,7 +415,8 @@ function cleanDiagText(raw?: unknown): string {
     (m) => SCENARIO_LABEL_MAP[m.toLowerCase()] || m,
   )
   s = s.replace(/\b(CRITICAL|HIGH|MEDIUM|LOW)\b/g, (m) => RISK_LABEL_MAP[m] || m)
-  s = s.replace(/\b(SG|EG|TN|MA|LB|CN|EU|DE|GB|US|JP|KR|TH|AE|BR)\b/g, (m) => COUNTRY_NAMES[m] || m)
+  const allCountryRe = new RegExp(`\\b(${Object.keys(COUNTRY_NAMES).join('|')})\\b`, 'g')
+  s = s.replace(allCountryRe, (m) => COUNTRY_NAMES[m] || m)
   s = s.replace(/\(\s*([^()（）]*[\u4e00-\u9fff][^()（）]*)\s*\)/g, '（$1）')
   return s.replace(/\s{2,}/g, ' ').trim()
 }

@@ -526,7 +526,8 @@ async def _progress_stamp(session: AsyncSession, task: AnalysisTask) -> tuple:
     from app.analysis.document_templates import DocumentTemplate
     from app.forms.models import FormInstance
     from app.iam.models import Organization
-    from app.knowledge.models import KgNode
+    from app.ingestion.models import Document, DocumentVersion
+    from app.knowledge.models import ClauseTranslation, KgNode
 
     if sa_inspect(task).expired_attributes:
         await session.refresh(task)
@@ -556,6 +557,17 @@ async def _progress_stamp(session: AsyncSession, task: AnalysisTask) -> tuple:
     kg_sig = (
         await session.execute(select(func.count(), func.max(KgNode.created_at)).where(KgNode.review_status != "superseded"))
     ).one()
+    doc_sig = (
+        await session.execute(select(func.count(), func.max(Document.updated_at)))
+    ).one()
+    ver_sig = (
+        await session.execute(select(func.count(), func.max(DocumentVersion.fetched_at)))
+    ).one()
+    tr_sig = (
+        await session.execute(
+            select(func.count(), func.max(ClauseTranslation.updated_at)).where(ClauseTranslation.is_current.is_(True))
+        )
+    ).one()
     from app.iam.service import strip_trial_org_suffix
 
     return (
@@ -570,6 +582,9 @@ async def _progress_stamp(session: AsyncSession, task: AnalysisTask) -> tuple:
         tpl_sig,
         adm_sig,
         kg_sig,
+        doc_sig,
+        ver_sig,
+        tr_sig,
     )
 
 
@@ -1037,8 +1052,8 @@ async def compliance_overview(user: UserDep, session: SessionDep) -> dict:
                 adm_ready += 1
                 continue
             entry = entry_map.get(str(ap.get("entry_id") or ""))
-            cc_raw = str(ap.get("country_code") or (entry.country_code if entry else ""))
-            adm_cc = COUNTRY_NAMES_ZH.get(cc_raw, cc_raw) if cc_raw else ""
+            cc_raw = str(ap.get("country_code") or (entry.country_code if entry else "")).upper()
+            adm_cc = LIBRARY_NAMES.get(cc_raw, COUNTRY_NAMES_ZH.get(cc_raw, cc_raw)) if cc_raw else ""
             summary_txt = str(ap.get("summary") or "").strip() or "存在待补齐的申报材料"
             todos.append(
                 {

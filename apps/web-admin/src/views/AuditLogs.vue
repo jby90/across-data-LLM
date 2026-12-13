@@ -11,7 +11,7 @@ interface Row {
   summary: string; before: unknown; after: unknown; before_text?: string; after_text?: string; content_hash: string
 }
 
-const FORM_CODE_ZH: Record<string, string> = {
+const FORM_CODE_ZH = ref<Record<string, string>>({
   SG_IMDA_SDOC: '《新加坡电信设备供应商符合性声明》',
   SG_LTA_R01: '《新加坡机动车注册与牌照申请表》',
   SG_LTA_AV: '《新加坡自动驾驶车辆公共道路测试与使用申请表》',
@@ -37,7 +37,7 @@ const FORM_CODE_ZH: Record<string, string> = {
   CN_CAC_SC: '《个人信息出境标准合同》',
   CN_CAC_SC_ANNEX5: '《个人信息保护影响评估报告（出境版）》',
   EU_EDPB_DPIA_2026: '《数据保护影响评估标准范本》',
-}
+})
 
 const TEMPLATE_CODE_ZH: Record<string, string> = {
   declaration: '《汽车数据出境评估申报表》',
@@ -53,7 +53,7 @@ const TEMPLATE_CODE_ZH: Record<string, string> = {
 function cleanAuditCodes(raw?: string | null): string {
   let s = String(raw || '').trim()
   if (!s) return ''
-  for (const [code, zh] of Object.entries(FORM_CODE_ZH)) {
+  for (const [code, zh] of Object.entries(FORM_CODE_ZH.value)) {
     s = s.replace(new RegExp(`\\b${code}\\b`, 'gi'), zh)
   }
   for (const [code, zh] of Object.entries(TEMPLATE_CODE_ZH)) {
@@ -381,6 +381,18 @@ onMounted(() => {
   window.addEventListener('resize', syncViewport)
   void load()
   void loadOrgLookup()
+  void api
+    .get<Array<{ code: string; name_zh: string }>>('/admin/document-templates/official')
+    .then((items) => {
+      const merged = { ...FORM_CODE_ZH.value }
+      for (const it of items || []) {
+        if (it.code && it.name_zh && !merged[it.code]) {
+          merged[it.code] = `《${it.name_zh.replace(/^[《「]+|[》」]+$/g, '')}》`
+        }
+      }
+      FORM_CODE_ZH.value = merged
+    })
+    .catch(() => {})
 })
 onUnmounted(() => {
   window.removeEventListener('resize', syncViewport)

@@ -227,9 +227,13 @@ def resolve(form: dict[str, Any], answers: dict[str, Any], facts: dict[str, str]
                 continue
             known = _from_assessment(item, facts)
             if known and item["kind"] == "text":
-                if is_foreign:
+                f_lang = str(form.get("language") or "fr").lower()
+                if is_foreign and f_lang != "ja":
                     known = latin_part_if_bilingual(known, f_country)
-                if is_foreign and _re.search(r"[\u4e00-\u9fff]", known):
+                is_pure_zh = bool(_re.search(r"[\u4e00-\u9fff]", known)) and not (
+                    f_lang == "ja" and bool(_re.search(r"[\u3040-\u30ff]", known))
+                )
+                if is_foreign and is_pure_zh:
                     derived_foreign = derive.value(item, facts, form)
                     if derived_foreign not in (None, "", []):
                         states.append(ItemState(item, derived_foreign, "assessment"))
@@ -328,13 +332,19 @@ def _translate_cjk_for_foreign_form(val: str, form: dict[str, Any]) -> str:
     import re as _re
     import unicodedata as _ud
 
-    if not val or not _re.search(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff01-\uff60]", val):
+    if not val:
+        return val
+    flang = str(form.get("language") or "fr").lower()
+    country = str(form.get("country") or "").upper()
+    if flang == "ja":
+        from app.analysis.multilingual_report import clean_and_gate_target_text
+
+        return clean_and_gate_target_text(val, "ja", fallback="添付資料に記載")
+    if not _re.search(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff01-\uff60]", val):
         return val
     norm_val = " ".join(_ud.normalize("NFKC", val).translate(_FULLWIDTH_ASCII_TRANS).split())
     if not _re.search(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]", norm_val):
         return norm_val
-    flang = str(form.get("language") or "fr").lower()
-    country = str(form.get("country") or "").upper()
     if flang in ("ar", "he", "th"):
         target_lg = "fr" if country in ("TN", "MA", "LB", "DZ") else "en"
     else:
@@ -348,7 +358,13 @@ def _translate_cjk_for_foreign_form(val: str, form: dict[str, Any]) -> str:
         return _ud.normalize("NFKC", out).translate(_FULLWIDTH_ASCII_TRANS)
     from app.analysis.multilingual_report import clean_and_gate_target_text
 
-    fb = "Voir dossier joint" if target_lg == "fr" else "Declared in attached dossier"
+    fb_map = {
+        "fr": "Voir dossier joint",
+        "es": "Véase el expediente adjunto",
+        "pt": "Vide dossiê anexo",
+        "de": "Siehe beigefügte Unterlagen",
+    }
+    fb = fb_map.get(target_lg, "Declared in attached dossier")
     out = clean_and_gate_target_text(norm_val, target_lg, fallback=fb)
     return _ud.normalize("NFKC", out).translate(_FULLWIDTH_ASCII_TRANS)
 
@@ -499,6 +515,48 @@ def _build_overflow_annex_pdf(
             },
         ]
         return _render_pdf(Rendered(blocks=blocks), title, foreign=True, rtl=False)
+    if lang == "es":
+        title = f"Anexo complementario — {code_ver}"
+        blocks = [
+            {"type": "title", "text": "Anexo complementario al formulario oficial"},
+            {"type": "paragraph", "text": f"Referencia del formulario oficial: {code_ver}"},
+            {
+                "type": "paragraph",
+                "text": (
+                    "Nota: El presente anexo forma parte integrante del formulario oficial firmado y "
+                    "recoge el texto íntegro de los campos cuya extensión supera la capacidad de la casilla impresa."
+                ),
+            },
+            {"type": "heading", "text": "Contenido íntegro de los campos trasladados"},
+            {
+                "type": "table",
+                "head": ["Ref.", "Campo del formulario", "Contenido íntegro declarado"],
+                "widths": [10, 30, 60],
+                "rows": annex_rows,
+            },
+        ]
+        return _render_pdf(Rendered(blocks=blocks), title, foreign=True, rtl=False)
+    if lang == "pt":
+        title = f"Anexo complementar — {code_ver}"
+        blocks = [
+            {"type": "title", "text": "Anexo complementar ao formulário oficial"},
+            {"type": "paragraph", "text": f"Referência do formulário oficial: {code_ver}"},
+            {
+                "type": "paragraph",
+                "text": (
+                    "Nota: Este anexo faz parte integrante do formulário oficial assinado e apresenta o "
+                    "texto integral dos campos cuja extensão ultrapassa o espaço impresso."
+                ),
+            },
+            {"type": "heading", "text": "Conteúdo integral dos campos complementados"},
+            {
+                "type": "table",
+                "head": ["Ref.", "Campo do formulário", "Conteúdo integral declarado"],
+                "widths": [10, 30, 60],
+                "rows": annex_rows,
+            },
+        ]
+        return _render_pdf(Rendered(blocks=blocks), title, foreign=True, rtl=False)
     title = f"Continuation Sheet — {code_ver}"
     blocks = [
         {"type": "title", "text": "Official Form Continuation Sheet"},
@@ -576,7 +634,7 @@ def render(
             "TN": "216", "MA": "212", "EG": "20", "SG": "65", "LB": "961", "CN": "86",
             "DE": "49", "FR": "33", "IT": "39", "ES": "34", "NL": "31", "BE": "32", "SE": "46", "PL": "48",
             "GB": "44", "RU": "7", "TR": "90", "JP": "81", "KR": "82", "TH": "66", "MY": "60", "ID": "62",
-            "VN": "84", "PH": "63", "IN": "91", "PK": "92", "BD": "880", "KZ": "7", "KG": "996",
+            "VN": "84", "PH": "63", "IN": "91", "PK": "92", "BD": "880", "KZ": "7", "KG": "996", "UZ": "998",
             "AE": "971", "SA": "966", "QA": "974", "KW": "965", "OM": "968", "IL": "972", "DZ": "213",
             "ZA": "27", "NG": "234", "US": "1", "CA": "1", "MX": "52", "BR": "55", "AR": "54",
             "CL": "56", "CO": "57", "PE": "51", "AU": "61", "NZ": "64",
@@ -616,14 +674,20 @@ def render(
             if not full_text:
                 continue
             idx = len(annex_rows) + 1
-            use_fr_col = str(lang).lower() == "fr" or (
-                str(lang).lower() == "ar" and str(form.get("country") or "").upper() in ("TN", "MA", "LB", "DZ")
+            lang_l = str(lang).lower()
+            use_fr_col = lang_l == "fr" or (
+                lang_l == "ar" and str(form.get("country") or "").upper() in ("TN", "MA", "LB", "DZ")
             )
-            ref_tag = (
-                f"（详见附页 #{idx}）"
-                if (str(lang).lower() == "zh" and not foreign_only)
-                else (f"(Voir Annexe #{idx})" if use_fr_col else f"(See Annex #{idx})")
-            )
+            if lang_l == "zh" and not foreign_only:
+                ref_tag = f"（详见附页 #{idx}）"
+            elif use_fr_col:
+                ref_tag = f"(Voir Annexe #{idx})"
+            elif lang_l == "es":
+                ref_tag = f"(Véase Anexo #{idx})"
+            elif lang_l == "pt":
+                ref_tag = f"(Ver Anexo #{idx})"
+            else:
+                ref_tag = f"(See Annex #{idx})"
             patched_texts[k] = fit_summary_for_box(data, f_obj, full_text, ref_tag)
             lbl_zh = meta.get("label_zh") or k
             lbl_orig = str(meta.get("label_original") or meta.get("label_fr") or "").strip()

@@ -46,6 +46,7 @@ def cockpit_router_warmed() -> bool:
 
 def clear_user_caches() -> None:
     """Drop every cached view (tests start from a clean state with this)."""
+    from app.admission import names as adm_names
     from app.admission import router as adm_router
     from app.analysis import (
         benchmarks,
@@ -63,6 +64,7 @@ def clear_user_caches() -> None:
     from app.ingestion.quality_card import clear_cards_cache
     from app.knowledge import library_view, router, whitepaper, whitepaper_graph, whitepaper_router
 
+    adm_names.reload()
     clear_cards_cache()
     cockpit_router._KB_POSTURE_CACHE.clear()
     benchmarks._BENCH_CACHE.clear()
@@ -92,6 +94,7 @@ def clear_user_caches() -> None:
     adm_router._BASIS_MEMO.clear()
     adm_router._LISTED_MEMO.clear()
     adm_router._DETAIL_MEMO.clear()
+    adm_router._portals_catalogue.cache_clear()
     doc_projects._PROGRESS_CACHE.clear()
     doc_projects._OVERVIEW_PROJECT_CACHE.clear()
     doc_projects._COMPLIANCE_OVERVIEW_CACHE.clear()
@@ -241,6 +244,7 @@ async def keeper() -> None:
                 async with get_sessionmaker()() as session:
                     current = await mark(session)
             if _last_mark is not None and current != _last_mark:
+                clear_user_caches()
                 schedule_rebuild()
         except Exception:  # noqa: BLE001 - 检查失败不影响使用，下一分钟再看
             log.warning("视图检查失败", exc_info=True)

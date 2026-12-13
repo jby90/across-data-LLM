@@ -184,7 +184,8 @@ _NON_DPA_NODE_RE = re.compile(
 )
 _DPA_PRIORITY_RE = re.compile(
     r"个人数据|个人信息|数据保护|数据隐私|隐私保护|国家隐私|信息与自由|信息专员|信息监管局|"
-    r"PDPC|INPDP|CNDP|CNIL|BfDI|ICO|EDPB|Garante|AEPD|UODO|IMY|APD|PPC|PIPC|ANPD|SDAIA|KVKK|NDPC|OPC|PPA|AAIP"
+    r"PDPC|INPDP|CNDP|CNIL|BfDI|ICO|EDPB|Garante|AEPD|UODO|IMY|APD|PPC|PIPC|ANPD|SDAIA|KVKK|NDPC|OPC|PPA|AAIP|"
+    r"OAIC|AP|DSB|DPC|NPC|JPDP|ANPDP|CITRA|MTCIT|SIC|Roskomnadzor|UAE Data Office|FTC|CPPA|NCSA|KISA|DGA|DPA"
 )
 
 
@@ -295,28 +296,47 @@ _EU_SUPERVISORS: dict[str, tuple[str, str]] = {
     "IE": ("欧盟《通用数据保护条例》（GDPR，Regulation (EU) 2016/679）", "爱尔兰数据保护委员会（DPC）"),
     "EU": ("欧盟《通用数据保护条例》（GDPR，Regulation (EU) 2016/679）", "欧洲数据保护委员会（EDPB）及成员国独立监管机关"),
 }
-_EU_EEA_CODES = set(_EU_SUPERVISORS) | {"PL", "PT", "CZ", "HU", "NO"}
+_EU_EEA_CODES = set(_EU_SUPERVISORS) | {
+    "PT", "CZ", "HU", "NO", "DK", "FI", "GR", "RO", "BG", "SK", "SI", "HR", "LT", "LV", "EE", "LU", "CY", "MT", "IS", "LI",
+}
 
 
 _STATUTORY_SUPERVISORS: dict[str, str] = {
+    "AE": "阿联酋数据办公室（UAE Data Office）",
     "AR": "阿根廷公共信息获取局（AAIP）",
     "AU": "澳大利亚信息专员公署（OAIC）",
     "BD": "孟加拉国国家网络安全局（NCSA）及电信监管委员会（BTRC）",
+    "BR": "巴西国家数据保护局（ANPD）",
     "CA": "加拿大联邦隐私专员公署（OPC）及省级信息与隐私监管机关",
+    "CL": "智利个人数据保护局（APDP）",
     "CO": "哥伦比亚工商监管局（SIC）个人数据保护署",
+    "DZ": "阿尔及利亚国家个人数据保护局（ANPDP）",
+    "GB": "英国信息专员办公室（ICO）",
     "ID": "印度尼西亚通信与数字部个人数据保护监管机关",
     "IL": "以色列隐私保护局（PPA）",
+    "IN": "印度数据保护委员会（DPBI）及电子与信息技术部（MeitY）",
+    "JP": "日本个人信息保护委员会（PPC）",
     "KG": "吉尔吉斯斯坦内阁下属个人数据保护署及数字发展部",
     "KR": "韩国个人信息保护委员会（PIPC）",
     "KW": "科威特通信与信息技术监管局（CITRA）",
     "KZ": "哈萨克斯坦数字发展、创新和航空航天工业部信息安全委员会",
     "MX": "墨西哥联邦个人数据保护主管机关（反腐败与良政秘书处 / 原 INAI）",
+    "MY": "马来西亚个人数据保护专员公署（JPDP）",
+    "NG": "尼日利亚数据保护委员会（NDPC）",
+    "NZ": "新西兰隐私专员公署（OPC）",
     "OM": "阿曼交通、通信和信息技术部（MTCIT）",
     "PE": "秘鲁国家个人数据保护局（ANPD）",
+    "PH": "菲律宾国家隐私委员会（NPC）",
     "PK": "巴基斯坦联邦政府指定电子与数据执法机关及电信管理局（PTA）",
     "QA": "卡塔尔国家网络安全局（NCSA）国家数据隐私合规办公室",
+    "RU": "俄罗斯联邦通信、信息技术和大众传媒监督局（Roskomnadzor）",
     "SA": "沙特数据与人工智能局（SDAIA）",
+    "TH": "泰国个人数据保护委员会（PDPC）",
+    "TR": "土耳其个人数据保护局（KVKK）",
+    "US": "美国联邦贸易委员会（FTC）及各州隐私监管机关（如加州 CPPA）",
+    "UZ": "乌兹别克斯坦内阁下属国家个性化中心及数字技术部",
     "VN": "越南公安部网络安全与高科技犯罪防范局（A05）",
+    "ZA": "南非信息监管机构（Information Regulator）",
 }
 
 
