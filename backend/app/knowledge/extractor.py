@@ -2025,6 +2025,7 @@ async def extract_knowledge_for_country(
     concurrency: int = 8,
     *,
     cache_only: bool = False,
+    only_document_ids: set[uuid.UUID] | None = None,
 ) -> dict:
     """Stage a replacement atomically. No failed/partial model batch can retire the old graph."""
     from sqlalchemy import text
@@ -2051,6 +2052,7 @@ async def extract_knowledge_for_country(
             max_clauses_per_doc,
             concurrency,
             cache_only=cache_only,
+            only_document_ids=only_document_ids,
         )
         if result.get("status") == "failed":
             await transaction.rollback()
@@ -2129,6 +2131,7 @@ async def _extract_knowledge_for_country_impl(
     concurrency: int = 8,
     *,
     cache_only: bool = False,
+    only_document_ids: set[uuid.UUID] | None = None,
 ) -> dict[str, int]:
     """对指定国家已解析的官方法规执行 S2 六要素+十二关系知识图谱抽取:
     1. 旧 kg-rule-extractor-v1 边全部标为 superseded;
@@ -2223,7 +2226,9 @@ async def _extract_knowledge_for_country_impl(
             continue
 
         prior_scope = (doc.relevance, doc.relevance_note, doc.relevance_source)
-        if cache_only and doc.relevance in ("relevant", "related", "irrelevant"):
+        if (
+            cache_only or (only_document_ids is not None and doc.id not in only_document_ids)
+        ) and doc.relevance in ("relevant", "related", "irrelevant", "out_of_scope"):
             rel_status, rel_note = doc.relevance, doc.relevance_note or ""
         else:
             rel_status, rel_note = await classify_document_relevance(doc, clauses[:3])
@@ -2380,6 +2385,8 @@ async def _extract_knowledge_for_country_impl(
         )
     )
     for doc, _ver, clauses, reg_node, inst_node, pub_name in relevant_docs_info:
+        if only_document_ids is not None and doc.id not in only_document_ids:
+            continue
         cand_clauses = (
             clauses
             if max_clauses_per_doc is None
