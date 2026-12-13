@@ -558,6 +558,12 @@ onUnmounted(() => {
 <style scoped>
 .role-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 24px; }
 @media (max-width: 1180px) { .role-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) {
+  .role-cards { grid-template-columns: 1fr; }
+  .org-detail { max-width: calc(100vw - 48px); position: sticky; left: 0; padding: 8px 6px 14px; overflow-x: auto; }
+  .detail-head { align-items: flex-start; }
+  .detail-head-actions { width: 100%; justify-content: flex-start; }
+}
 .role-card { background: #fff; border: 1px solid var(--cy-line); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
 .role-card__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .role-card__head strong { font-size: 15px; font-weight: 600; color: #20323f; display: inline-flex; align-items: center; gap: 8px; }

@@ -362,3 +362,33 @@ def test_audit_describe_auto_update_window_label():
 
     assert action_name("POST", "/api/admin/sites/auto-update-window") == "切换后台自动采集与补译总开关"
 
+
+def test_official_docx_serialise_handles_single_quoted_xmlns_without_duplicates():
+    """回归：原始 OOXML 根节点采用单引号声明 xmlns:w='...' / xmlns:r='...'（如网信办标准合同原件）时，
+    _serialise 不得重复追加双引号 xmlns:w="..." 导致 XML ParseError 与 PDF 导出 500。"""
+    from app.analysis import official_docx
+
+    original = (
+        b"<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\r\n"
+        b"<w:document xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main' "
+        b"xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships'>"
+        b"<w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p></w:body></w:document>"
+    )
+    official_docx._register_namespaces(original)
+    root = ET.fromstring(original)
+    serialised = official_docx._serialise(root, original)
+    reparsed = ET.fromstring(serialised)
+    assert reparsed is not None
+
+
+def test_whitepaper_clip_balances_quotes_and_unnamed_role_blocks_generic_bodies():
+    from app.knowledge.whitepaper_graph import UNNAMED_ROLE, _clip
+
+    clipped = _clip("违反“第17、18(1)(c)、19、20、21、22、23及25条所列犯罪为可审理犯罪”的法律责任", 34)
+    assert clipped.count("“") == clipped.count("”")
+    assert not clipped.endswith(("、…", "及…", "或…", "，…"))
+    assert UNNAMED_ROLE.search("授权机构") is not None
+    assert UNNAMED_ROLE.search("数据保护监管机构") is not None
+    assert UNNAMED_ROLE.search("日本国土交通省（MLIT）") is None
+
+

@@ -45,9 +45,12 @@ def _flat(text: str) -> str:
     return re.sub(r"\s+", "", text or "")
 
 
+_XMLNS_ATTR_RE = re.compile(rb"""xmlns:([A-Za-z0-9_.-]+)\s*=\s*(['"])([^'"]+)\2""")
+
+
 def _register_namespaces(xml: bytes) -> None:
     seen: set[bytes] = set()
-    for prefix, uri in re.findall(rb'xmlns:([A-Za-z0-9_.-]+)="([^"]+)"', xml):
+    for prefix, _q, uri in _XMLNS_ATTR_RE.findall(xml):
         if prefix not in seen:
             seen.add(prefix)
             ET.register_namespace(prefix.decode(), uri.decode())
@@ -58,12 +61,12 @@ def _serialise(root, original: bytes) -> bytes:
     orig_start = re.search(rb"<w:document\b[^>]*>", original).group(0)
     et_start_m = re.match(rb"^<w:document\b[^>]*>", out)
     if et_start_m:
-        orig_ns = {p for p, _ in re.findall(rb'xmlns:([A-Za-z0-9_.-]+)="([^"]+)"', orig_start)}
-        extra_ns = [
-            b' xmlns:' + p + b'="' + u + b'"'
-            for p, u in re.findall(rb'xmlns:([A-Za-z0-9_.-]+)="([^"]+)"', et_start_m.group(0))
-            if p not in orig_ns
-        ]
+        orig_ns = {p for p, _q, _u in _XMLNS_ATTR_RE.findall(orig_start)}
+        extra_ns: list[bytes] = []
+        for p, _q, u in _XMLNS_ATTR_RE.findall(et_start_m.group(0)):
+            if p not in orig_ns:
+                orig_ns.add(p)
+                extra_ns.append(b' xmlns:' + p + b'="' + u + b'"')
         if extra_ns:
             orig_start = orig_start[:-1] + b"".join(extra_ns) + b">"
     out = re.sub(rb"^<w:document\b[^>]*>", orig_start, out, count=1)

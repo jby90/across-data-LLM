@@ -218,7 +218,13 @@ class Item:
 
 def _clip(text: str, n: int) -> str:
     text = re.sub(r"\s+", " ", (text or "")).strip()
-    return text if len(text) <= n else text[: n - 1] + "…"
+    if len(text) <= n:
+        return text
+    cut = text[: n - 1].rstrip("、，,；;：:及或和与 ")
+    for op, cl in (("“", "”"), ("（", "）"), ("《", "》"), ("(", ")")):
+        if cut.count(op) > cut.count(cl):
+            cut = cut + cl * (cut.count(op) - cut.count(cl))
+    return cut + "…"
 
 
 _BILINGUAL = re.compile(r"^[\u0600-\u06FFA-Za-zÀ-ÿ][\u0600-\u06FFA-Za-zÀ-ÿ\s\-’'/]*[（(]([^）)]+)[）)]$")
@@ -605,7 +611,7 @@ def _about(node: KgNode, names: list[str]) -> bool:
 # 法条里没有点名的角色（“主管机关”“执法机构”“注册官或授权人员”）、司法咨询机关或多人并列职务，不是单独的行政监管机构
 UNNAMED_ROLE = re.compile(
     r"^(主管|执法|调查|有关|相关|主管调查)?(机关|机构|部门|当局)$|主管机关|主管部门|授权人员|^注册官"
-    r"|^(管理局|委员会|中心|监管局|监管机构|理事会|署|局|主管部长)$"
+    r"|^(管理局|委员会|中心|监管局|监管机构|理事会|署|局|主管部长|授权机构|数据保护监管机构)$"
     r"|部长[和与及]|国家协商委员会|法院$|法庭$|副警察总监|网络安全专员|^警察总监$"
 )
 

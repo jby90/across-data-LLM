@@ -1099,7 +1099,10 @@ async def _user_names(session: AsyncSession, ids) -> dict:
     ids = {i for i in ids if i}
     if not ids:
         return {}
-    return {u.id: u.email.split("@")[0] for u in (await session.scalars(select(User).where(User.id.in_(ids)))).all()}
+    return {
+        u.id: (getattr(u, "display_name", None) or "").strip() or u.email.split("@")[0]
+        for u in (await session.scalars(select(User).where(User.id.in_(ids)))).all()
+    }
 
 
 async def _known_company(session: AsyncSession, org_id, country: str | None = None) -> str:

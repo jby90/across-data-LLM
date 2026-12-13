@@ -1014,22 +1014,36 @@ onMounted(async () => {
       </section>
 
       <section v-else-if="tab === 'library'" v-loading="libBusy">
-        <div class="country-bar" role="group" aria-label="按国家筛选">
-          <el-check-tag :checked="!libCountry" @change="libCountry = ''; loadLibrary()">全部国家</el-check-tag>
-          <el-check-tag v-for="c in countryList" :key="c.code" :checked="libCountry === c.code" @change="libCountry = c.code; loadLibrary()">{{ c.name }}</el-check-tag>
-        </div>
-        <div class="country-bar" role="group" aria-label="按产品类别筛选" data-testid="admission-lib-product">
-          <el-check-tag :checked="!libProduct" @change="libProduct = ''; loadLibrary()">全部产品类别</el-check-tag>
-          <el-check-tag v-for="(label, key) in PRODUCTS" :key="key" :checked="libProduct === key" @change="libProduct = key; loadLibrary()">{{ label }}</el-check-tag>
+        <div class="forms-toolbar" role="group" aria-label="按国家与产品类别筛选准入事项">
+          <div class="forms-scope" data-testid="admission-lib-product">
+            <el-check-tag :checked="!libProduct" @change="libProduct = ''; loadLibrary()">全部产品类别</el-check-tag>
+            <el-check-tag v-for="(label, key) in PRODUCTS" :key="key" :checked="libProduct === key" @change="libProduct = key; loadLibrary()">{{ label }}</el-check-tag>
+          </div>
+          <el-select
+            v-model="libCountry"
+            clearable
+            filterable
+            placeholder="按国家或地区筛选（全部 45 国）"
+            class="forms-country-select"
+            @change="loadLibrary()"
+          >
+            <el-option v-for="c in countryList" :key="c.code" :label="c.name" :value="c.code" />
+          </el-select>
         </div>
         <div v-for="[cat, items] in grouped" :key="cat" class="category">
           <h2>{{ CATEGORY[cat] ?? cat }}<small>{{ items.length }} 项</small></h2>
-          <button v-for="e in items" :key="e.id" class="entry-row" data-testid="admission-entry" @click="openEntry(e.id)">
-            <span v-if="!libCountry" class="entry-country">{{ COUNTRIES[e.country_code] ?? e.country_code }}</span>
-            <span class="entry-main"><strong>{{ e.name_zh }}</strong><span>{{ e.summary_zh }}</span><span class="muted">适用：{{ e.products_zh }} · 依据法规：{{ e.laws?.length ? e.laws.map((l) => l.source).join('、') : UNNAMED_CLAUSE }}</span></span>
-            <span class="entry-meta">{{ e.step_count ? `${e.step_count} 个办理环节` : '暂无办理步骤资料' }}</span>
-            <span class="entry-view">查看 →</span>
-          </button>
+          <div class="portal-grid">
+            <button v-for="e in items" :key="e.id" type="button" class="portal-card portal-card--form" data-testid="admission-entry" @click="openEntry(e.id)">
+              <div class="portal-card-head">
+                <span class="portal-card-cc">{{ COUNTRIES[e.country_code] ?? e.country_code }}</span>
+                <span class="portal-card-tag">{{ e.step_count ? `${e.step_count} 个办理环节` : '暂无办理步骤资料' }}</span>
+              </div>
+              <strong class="portal-card-title">{{ e.name_zh }}</strong>
+              <span class="lib-card-summary">{{ e.summary_zh }}</span>
+              <span class="muted">适用：{{ e.products_zh }} · 依据法规：{{ e.laws?.length ? e.laws.map((l) => l.source).join('、') : UNNAMED_CLAUSE }}</span>
+              <span class="portal-card-act">查看详情 →</span>
+            </button>
+          </div>
         </div>
       </section>
 
@@ -1267,6 +1281,7 @@ onMounted(async () => {
 .portal-card-cc { font-size: 13px; font-weight: 600; color: var(--cy-text-2); }
 .portal-card-tag { font-size: 13px; font-weight: 400; color: var(--cy-text-2); }
 .portal-card-title { font-size: 14px; font-weight: 600; color: var(--cy-text-1); line-height: 1.5; }
+.lib-card-summary { font-size: 13px; color: var(--cy-text-2); line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .portal-card-act { margin-top: auto; padding-top: 2px; font-size: 13px; font-weight: 600; color: var(--el-color-primary); }
 .entry-row--portal { cursor: default; text-align: left; }
 .entry-row--portal:hover { background: var(--cy-surface); }

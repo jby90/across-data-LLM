@@ -461,7 +461,7 @@ onUnmounted(() => {
       max-height="calc(100vh - 240px)"
       scrollbar-always-on
     >
-      <el-table-column v-if="!country" label="国家" width="96" class-name="cy-col-nowrap">
+      <el-table-column v-if="!country" label="国家" width="120" class-name="cy-col-nowrap">
         <template #default="{ row }">{{ COUNTRY_NAMES[row.country_code] || row.country_code }}</template>
       </el-table-column>
       <el-table-column label="官方发布机构与门户入口" min-width="196">
@@ -535,7 +535,7 @@ onUnmounted(() => {
       max-height="calc(100vh - 240px)"
       scrollbar-always-on
     >
-      <el-table-column v-if="!country" label="国家" width="96" class-name="cy-col-nowrap">
+      <el-table-column v-if="!country" label="国家" width="120" class-name="cy-col-nowrap">
         <template #default="{ row }">{{ COUNTRY_NAMES[row.country_code] || row.country_code }}</template>
       </el-table-column>
       <el-table-column label="官方发布机构" min-width="156">
