@@ -566,3 +566,67 @@ def test_deterministic_semantic_judge_supports_japanese_and_multilingual_predica
         hint = _rule_relevance_hint(title)
         assert hint is not None and hint[0] == "relevant"
 
+
+def test_whitepaper_tidy_brackets_strips_decimal_section_before_ellipsis() -> None:
+    from app.analysis.document_narrative import _article_mismatch
+    from app.knowledge.whitepaper import _tidy_brackets
+
+    raw = "申请须以纸质或电子方式提交至监管机构。\n5.1.……"
+    cleaned = _tidy_brackets(raw)
+    assert "5.1." not in cleaned
+    assert cleaned.endswith("。……")
+
+    # Decimal statute numbers such as 第24.449号 must never be misclassified as mismatched section numbers
+    cited = [
+        {
+            "document": "阿根廷第24.449号道路交通法",
+            "clause": "第28条",
+            "text": "第28条 凡进口车辆均须符合主动和被动安全条件。",
+        }
+    ]
+    assert _article_mismatch("整车进口须依据第24.449号道路交通法第28条办理安全认证。", cited) == ""
+
+
+def test_real_label_and_article_mismatch_for_commonwealth_multi_section_and_toc() -> None:
+    from app.analysis.doc_rules import real_label
+    from app.analysis.document_narrative import _article_mismatch
+
+    # UK DPA 2018: Part/Chapter heading + Section 74 + inline cross-ref to Directive Art. 36 -> must be 第74条, NOT 第36条
+    orig_s74 = (
+        "Part 3 — Law enforcement processing\n"
+        "Chapter 5 — Transfers of personal data to third countries etc\n"
+        "74 Transfers on the basis of an adequacy decision\n"
+        "A transfer of personal data is based on an adequacy decision where—\n"
+        "(a) the European Commission has decided, in accordance with Article 36 of the Law Enforcement Directive...\n"
+        "75 Transfers on the basis of appropriate safeguards\n"
+        "(1) A transfer is based on appropriate safeguards where a binding instrument exists."
+    )
+    zh_s74 = (
+        "第3编 执法处理 第5章 向第三国等传输个人数据 74 基于充分性决定的传输 向第三国传输个人数据：\n"
+        "(a) 欧盟委员会已依照《执法指令》第36条作出决定。\n"
+        "75 基于适当保障措施的传输\n"
+        "（1）向第三国传输个人数据可基于具有约束力的法律文书进行。"
+    )
+    assert real_label(None, orig_s74, zh_s74, "2018年数据保护法") == "第74条"
+
+    # Multi-section chunk allows asserting Section 75 heading, while still blocking asserting inline cross-ref Article 36
+    cited = [{"document": "2018年数据保护法", "clause": "第74条", "text": zh_s74, "original": orig_s74}]
+    assert _article_mismatch("《2018年数据保护法》第75条规定可基于适当保障措施传输个人数据。", cited) == ""
+    assert _article_mismatch("《2018年数据保护法》第36条规定充分性决定要求。", cited) == "第36条"
+
+    # UK legislation TOC page without dot leaders must return None
+    toc_orig = (
+        "31 “The law enforcement purposes”\n"
+        "32 Meaning of “controller” and “processor”\n"
+        "33 Other definitions\n"
+        "34 Overview and general duty of controller\n"
+        "35 The first data protection principle\n"
+    )
+    assert real_label(None, toc_orig, "31 执法目的 32 控制者含义", "2018年数据保护法") is None
+
+    # GDPR chapter-section heading "Section 5 of Chapter IV" must not be mislabeled as Article 5
+    assert real_label(None, "Section 5 of Chapter IV of the GDPR (codes of conduct)", "", "2018年数据保护法") is None
+
+
+
+

@@ -281,15 +281,23 @@ def label_ok(raw: str | None, text: str | None) -> bool:
 
 _SECTION_HEAD = re.compile(r"^\s*(第\s*[0-9一二三四五六七八九十]+\s*(节|章|编|部分)|section\s+\d|chapitre|titre|القسم|الفصل|الباب)", re.IGNORECASE)
 _FIRST_ARTICLE = re.compile(r"第\s*([0-9]+)\s*条|\bArt(?:icle|\.)\s*([0-9]+)|المادة\s*\(?([0-9]+)", re.IGNORECASE)
-_COMMON_LAW_SECTION_HEAD = re.compile(r"^\s*Section\s+(\d{1,3}[A-Za-z]?)\b", re.IGNORECASE)
+_XREF_BEFORE = re.compile(
+    r"(?:》|依照|根据|按照|依据|参见|参照|符合|违反|适用|本法|该法|前款|下款|本条|第\d+条[及和与或]|"
+    r"\b(?:with|under|to|of|in|see|by|from|per|pursuant to)\s*)$",
+    re.IGNORECASE,
+)
+_COMMON_LAW_SECTION_HEAD = re.compile(
+    r"^\s*Section\s+(\d{1,3}[A-Za-z]?)\b(?!\s+of\s+(?:Chapter|Part|Title)\b)",
+    re.IGNORECASE,
+)
 _INLINE_ORIG_ARTICLE_RE = re.compile(
     r"(?:^|\n)\s*(?:"
-    r"(?i:(?:Article|Art\.|Section|Sec\.|Regulation)\s+(\d{1,3}[A-Za-z]?)\b(?![.\d]))"
+    r"(?i:(?:Article|Art\.|Section|Sec\.|Regulation)\s+(\d{1,3}[A-Za-z]?)\b(?![.\d])(?!\s+of\s+(?:Chapter|Part|Title)\b))"
     r"|(?:المادة|مادة)\s*\(?\s*(\d{1,3})\s*\)?(?=\s|$|[:：.\-–—])"
     r"|มาตรา\s*(\d{1,3})(?!\d)"
     r"|ม\s*า\s*ต\s*ร\s*า\s*(\d{1,3})(?!\d)"
     r"|(?:ধারা\s*)?(\d{1,3})\s*[৷|]\s+\S"
-    r"|(\d{1,3}[A-Z]?)\s+(?!(?:Working|Calendar|Business|Days|Months|Years|Hours|Percent)\b)[A-Z“\"][A-Za-z\s“”\"',\-]{3,75}\n"
+    r"|(\d{1,3}[A-Z]?)\s+(?!(?:Working|Calendar|Business|Days|Months|Years|Hours|Percent)\b)[A-Z“\"][A-Za-z\s“”\"',:\-]{3,75}\n"
     r")"
 )
 _INLINE_ZH_ARTICLE_RE = re.compile(
@@ -312,6 +320,12 @@ def _extract_inline_label(
     norm_orig = (text or "").translate(_ALL_DIGITS_MAP)
     norm_zh = (zh or "").translate(_ALL_DIGITS_MAP)
     if "....." in norm_orig[:240]:
+        return None
+    # 英美/英联邦法律目录页无省略点引导符，呈现连续多行“序号 + 简短标题”且无款项正文
+    if (
+        len(re.findall(r"(?m)^\s*\d{1,3}[A-Z]?\s+[^\n.;—:]{4,75}$", norm_orig[:600])) >= 4
+        and not re.search(r"(?m)^\s*\((?:1|a)\)\s+", norm_orig[:600])
+    ):
         return None
     if section_path:
         sp_norm = section_path.translate(_ALL_DIGITS_MAP)
@@ -365,11 +379,12 @@ def real_label(
     for body in (zh or "", text or ""):
         head = re.sub(r"\s+", " ", body.translate(_ALL_DIGITS_MAP).strip())[:160]
         if head and _SECTION_HEAD.match(head):
-            m = _FIRST_ARTICLE.search(head)
-            if m:
+            lead = re.split(r"[。；]|(?<!\S)[(（][a-z1-9一二三][)）]", head, maxsplit=1)[0]
+            m = _FIRST_ARTICLE.search(lead)
+            if m and not _XREF_BEFORE.search(lead[: m.start()].rstrip()):
                 return f"第{next(g for g in m.groups() if g)}条"
             if not label_ok(raw, text):
-                return None
+                return _extract_inline_label(text, zh, title, section_path)
     if not label_ok(raw, text):
         return _extract_inline_label(text, zh, title, section_path)
     label = article_label(raw) or raw

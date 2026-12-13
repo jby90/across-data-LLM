@@ -63,7 +63,7 @@ _DANGLING_BEFORE_ELLIPSIS = re.compile(
     r"[，,、；;：:\s”\"）)]*(?<![A-Za-zÀ-ž])(?:and|or|ou|et)(?![A-Za-zÀ-ž])|"
     r"(?<![\u0600-\u06ff])(?:أو|و)(?![\u0600-\u06ff])|"
     r"(?:^|\n)\s*(?:▼[A-Z]\d*|\([0-9a-zA-ZivxIVX一二三四五六七八九十]+\)|（[0-9a-zA-ZivxIVX一二三四五六七八九十]+）|\d{1,3}[.。、)）]|[a-zA-Z][.。、)）]|[一二三四五六七八九十]+[、.。])|"
-    r"(?:^|(?<=[\s（(；;。：:，,、\u4e00-\u9fff]))(?:\d+\.|[a-zA-Z]\.|[一二三四五六七八九十]+、))\s*$",
+    r"(?:^|(?<=[\s（(；;。：:，,、\u4e00-\u9fff]))(?:\d+(?:\.\d+)*\.|[a-zA-Z]\.|[一二三四五六七八九十]+、))\s*$",
     re.IGNORECASE,
 )
 
@@ -578,7 +578,7 @@ async def _write_dimension(
         blocks, why_dropped = _checked_blocks(code, data, offered, allowed, local_refs)
         for d in why_dropped:
             d["title"] = display_title(code, title)
-        if _chars(blocks) > _chars(best):
+        if _chars(blocks) > _chars(best) or (not best and why_dropped):
             best, best_refs, dropped = blocks, local_refs, why_dropped
         if _chars(best) >= min_chars or attempt == max_attempts - 1 or not why_dropped:
             break

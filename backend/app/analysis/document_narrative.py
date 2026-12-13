@@ -900,7 +900,19 @@ def _article_mismatch(text: str, cited: list[dict]) -> str:
         for x in re.findall(r"(?<![\d.])(?:\d+(?!\.\d)|[零一二两三四五六七八九十百]+)", label):  # 标签可以带几个条号（带小数点的段号不拆）
             if (n := _zh_number(x)) is not None:
                 own.add(n)
-        inside += str(c.get("text") or "") + str(c.get("original") or "")
+        body_text = str(c.get("text") or "")
+        orig_text = str(c.get("original") or "")
+        # 多条合并片段内独立成行的条文标题（如英美法“\n75 基于适当保障措施的传输\n”“\n第75条 …”）：均属该片段自身条号，不把行内交叉引用混入 own
+        for x in re.findall(r"(?:^|\n)\s*第\s*([0-9]+)\s*条(?=\s|[—–\-:：，。]|[\u4e00-\u9fff])", body_text):
+            own.add(int(x))
+        for x in re.findall(
+            r"(?:^|\n)\s*([1-9]\d{0,2})\s+(?![年月日天时分秒万亿元镑欧美元个位项款条章编节%％])[\u4e00-\u9fff：:（）()]{2,26}(?=\n|$)",
+            body_text,
+        ):
+            own.add(int(x))
+        for x in re.findall(r"(?:^|\n)\s*([1-9]\d{0,2})[A-Z]?\s+[A-Z][A-Za-z\s,'\"“”:\-]{3,75}(?=\n|$)", orig_text):
+            own.add(int(x))
+        inside += body_text + orig_text + " " + str(c.get("document") or "")
     inside_nums = {_zh_number(x) for x in re.findall(r"第\s*([0-9٠-٩]+|[零一二两三四五六七八九十百]+)\s*条", inside)}
     inside_nums |= {int(x) for x in re.findall(r"(?:article|art\.|section|المادة|الفصل)\s*([0-9]+)", inside, re.IGNORECASE)}
     for m in re.finditer(r"第\s*([0-9٠-٩]+|[零一二两三四五六七八九十百]+)\s*条", text):
@@ -912,6 +924,8 @@ def _article_mismatch(text: str, cited: list[dict]) -> str:
     dotted_own = {re.sub(r"[^0-9.]", "", _clause_label(str(c.get("clause") or ""))) for c in cited}
     for m in re.finditer(r"(?<![0-9.])(\d+(?:\.\d+){1,3})(?:\s*(段|条|项|节))?", text):
         num = m.group(1)
+        if not m.group(2) and text[m.end() : m.end() + 2].lstrip().startswith("号"):
+            continue  # “第24.449号”“第27.078号”是法典编号，不是条文段号
         if (m.group(2) or re.search(r"第\s*$", text[: m.start()])) and num not in dotted_own and num not in inside:
             return m.group(0)
     return ""
