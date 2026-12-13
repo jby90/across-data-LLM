@@ -370,3 +370,156 @@ async def test_auto_translate_aborts_batch_on_not_translated_and_trips_audit_bre
         assert calls == 1
     finally:
         get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_72h_auto_update_window_defaults_off_gates_worker_and_enforces_rbac(
+    client, seed, session_factory, tmp_path, monkeypatch
+) -> None:
+    from app.iam import service as iam_service
+    from app.iam.models import Role
+    from app.ingestion.archive import ArchiveStore
+    from app.sources.models import AutoUpdateWindow
+    from app.sources.scheduler import is_auto_update_window_active, run_due_once
+
+    from .conftest import PASSWORD, bearer, login
+    from .helpers import make_fetcher
+    from .test_pipeline import Site
+
+    async with session_factory() as s:
+        await iam_service.create_user(
+            s,
+            email="ops@example.com",
+            display_name="运维管理员",
+            password=PASSWORD,
+            role=Role.OPS_ADMIN,
+            org_id=None,
+        )
+        await s.commit()
+
+    admin_hdr = bearer(await login(client, "admin", "admin@example.com"))
+    ops_hdr = bearer(await login(client, "admin", "ops@example.com"))
+    user_hdr = bearer(await login(client, "user", "a-member@example.com"))
+
+    # 1. Default state is OFF (silent)
+    r_def = await client.get("/api/admin/sites/auto-update-window", headers=admin_hdr)
+    assert r_def.status_code == 200
+    d_def = r_def.json()
+    assert d_def["active"] is False and d_def["can_manage"] is True and d_def["remaining_seconds"] == 0
+
+    # Ops admin can view read-only (can_manage=False) and is blocked (403) from toggling
+    r_ops_get = await client.get("/api/admin/sites/auto-update-window", headers=ops_hdr)
+    assert r_ops_get.status_code == 200 and r_ops_get.json()["can_manage"] is False
+    r_ops_post = await client.post(
+        "/api/admin/sites/auto-update-window",
+        headers=ops_hdr,
+        json={"enabled": True, "hours": 72},
+    )
+    assert r_ops_post.status_code == 403
+
+    # User side cannot access admin gate at all
+    r_usr = await client.get("/api/admin/sites/auto-update-window", headers=user_hdr)
+    assert r_usr.status_code in (401, 403)
+
+    # 2. With gate OFF, worker (respect_auto_window=True) skips scheduled sites AND auto_translate,
+    #    while still allowing an explicit manual "立即检查" (run_requested=True).
+    now = datetime(2026, 12, 13, 10, 0, tzinfo=UTC)
+    state = Site()
+    archive = ArchiveStore(tmp_path / "arch_gate")
+    async with session_factory() as s:
+        sched_site = SourceSite(
+            country_code="SG",
+            publisher="Scheduled Portal",
+            language="en",
+            document_type="LAW",
+            entry_url="https://sched.example.org/index",
+            strategy="INDEX_PAGE",
+            config={"extensions": [".pdf", ".html"]},
+            enabled=True,
+            terms_status="approved",
+            next_run_at=now - timedelta(minutes=5),
+            interval_hours=168,
+            run_requested=False,
+        )
+        manual_site = SourceSite(
+            country_code="SG",
+            publisher="Manual Portal",
+            language="en",
+            document_type="LAW",
+            entry_url="https://manual.example.org/index",
+            strategy="INDEX_PAGE",
+            config={"extensions": [".pdf", ".html"]},
+            enabled=True,
+            terms_status="approved",
+            next_run_at=now - timedelta(minutes=5),
+            interval_hours=168,
+            run_requested=True,
+        )
+        s.add_all([sched_site, manual_site])
+        await s.commit()
+        sched_id, manual_id = sched_site.id, manual_site.id
+
+    comp_calls = 0
+
+    async def spy_compensator(*args, **kwargs):
+        nonlocal comp_calls
+        comp_calls += 1
+        return {"ran": False}
+
+    monkeypatch.setattr(at_mod, "run_due_translation_compensator_if_needed", spy_compensator)
+
+    runs_off = await run_due_once(
+        session_factory,
+        lambda: make_fetcher(state.handler),
+        archive,
+        now_fn=lambda: now,
+        respect_auto_window=True,
+    )
+    assert runs_off == 1  # ONLY manual_site ran; sched_site stayed silent!
+    assert comp_calls == 0  # Background auto_translate stayed completely silent!
+    async with session_factory() as s:
+        assert (await s.get(SourceSite, manual_id)).last_status == "success"
+        assert (await s.get(SourceSite, sched_id)).last_status is None
+
+    # 3. Super admin enables 72h window via API -> active=True, remaining ~72h
+    r_on = await client.post(
+        "/api/admin/sites/auto-update-window",
+        headers=admin_hdr,
+        json={"enabled": True, "hours": 72},
+    )
+    assert r_on.status_code == 200
+    d_on = r_on.json()
+    assert d_on["active"] is True and d_on["duration_hours"] == 72 and d_on["remaining_seconds"] > 71 * 3600
+
+    # Set exact enabled_until = now + 72h to test active vs expired boundary deterministically
+    async with session_factory() as s:
+        row = await s.get(AutoUpdateWindow, "global")
+        row.enabled_until = now + timedelta(hours=72)
+        await s.commit()
+
+    active_now, _ = await is_auto_update_window_active(session_factory, now + timedelta(hours=71))
+    assert active_now is True
+    active_expired, _ = await is_auto_update_window_active(session_factory, now + timedelta(hours=72, seconds=1))
+    assert active_expired is False
+
+    # Within 72h window: scheduled site AND background compensator run cleanly
+    runs_on = await run_due_once(
+        session_factory,
+        lambda: make_fetcher(state.handler),
+        archive,
+        now_fn=lambda: now + timedelta(hours=1),
+        respect_auto_window=True,
+    )
+    assert runs_on == 1
+    assert comp_calls == 1
+    async with session_factory() as s:
+        assert (await s.get(SourceSite, sched_id)).last_status == "success"
+
+    # 4. Super admin disables window early -> immediately back to OFF
+    r_off = await client.post(
+        "/api/admin/sites/auto-update-window",
+        headers=admin_hdr,
+        json={"enabled": False},
+    )
+    assert r_off.status_code == 200 and r_off.json()["active"] is False and r_off.json()["remaining_seconds"] == 0
+

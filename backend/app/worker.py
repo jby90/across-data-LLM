@@ -75,7 +75,9 @@ async def main(once: bool) -> None:
         )
         try:
             while True:
-                runs = await run_due_once(sf, make_fetcher, archive, ocr=ocr)
+                runs = await run_due_once(
+                    sf, make_fetcher, archive, ocr=ocr, respect_auto_window=True
+                )
                 if runs:
                     log.info("本轮执行了 %d 个站点", runs)
                 if once:

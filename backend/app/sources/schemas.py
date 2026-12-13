@@ -106,6 +106,25 @@ class ManualCheckConfirm(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
+class AutoUpdateWindowPatch(BaseModel):
+    """管理员启停全局后台自动采集与补译限时窗口（单次最长 72 小时，到期自动恢复关闭）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    hours: int = Field(default=72, ge=1, le=72)
+
+
+class AutoUpdateWindowOut(BaseModel):
+    active: bool
+    enabled_until: datetime | None = None
+    remaining_seconds: int = 0
+    duration_hours: int = 72
+    updated_by_name: str | None = None
+    updated_at: datetime | None = None
+    can_manage: bool = False
+
+
 class SiteOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

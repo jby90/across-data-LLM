@@ -119,3 +119,20 @@ class CrawlRun(Base):
     versions_new: Mapped[int] = mapped_column(Integer, default=0)
     errors: Mapped[int] = mapped_column(Integer, default=0)
     message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AutoUpdateWindow(Base):
+    """全局后台自动采集与补译限时窗口（默认关闭，超级管理员按需限时开启 72 小时后自动关闭）。"""
+
+    __tablename__ = "auto_update_windows"
+
+    key: Mapped[str] = mapped_column(String(32), primary_key=True, default="global")
+    enabled_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    duration_hours: Mapped[int] = mapped_column(Integer, default=72, server_default=text("72"))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    updated_by_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

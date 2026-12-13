@@ -249,6 +249,79 @@ async function showRuns(site: SiteOut) {
   runsDrawer.value = true
 }
 
+// ---- 全局后台自动采集与补译 72 小时限时总开关 ----
+interface AutoUpdateWindowState {
+  active: boolean
+  enabled_until: string | null
+  remaining_seconds: number
+  duration_hours: number
+  updated_by_name: string | null
+  updated_at: string | null
+  can_manage: boolean
+}
+const autoWindow = ref<AutoUpdateWindowState>({
+  active: false,
+  enabled_until: null,
+  remaining_seconds: 0,
+  duration_hours: 72,
+  updated_by_name: null,
+  updated_at: null,
+  can_manage: false,
+})
+const autoWindowBusy = ref(false)
+const remainingLabel = computed(() => {
+  const sec = Math.max(0, autoWindow.value.remaining_seconds || 0)
+  const hrs = Math.floor(sec / 3600)
+  const mins = Math.floor((sec % 3600) / 60)
+  if (hrs > 0) return `剩余 ${hrs} 小时 ${mins} 分`
+  if (mins > 0) return `剩余 ${mins} 分钟`
+  return '即将自动关闭'
+})
+
+async function loadAutoWindow() {
+  try {
+    autoWindow.value = await api.get<AutoUpdateWindowState>('/admin/sites/auto-update-window')
+  } catch {
+    // 加载失败保持默认关闭显示，不阻塞站点列表
+  }
+}
+
+async function toggleAutoWindow(enable: boolean) {
+  try {
+    await ElMessageBox.confirm(
+      enable
+        ? '确认临时开启后台自动采集与自动补译（限时 72 小时）？满 72 小时后系统将自动恢复为关闭静默状态，期间同步启用超长条款跳过与单日调用上限保护。'
+        : '确认立即关闭后台自动采集与自动补译？关闭后后台不再自动巡检与补译，不影响前台日常查阅、评估出报告及单个站点手动检查。',
+      enable ? '限时开启后台自动更新（72 小时）' : '关闭后台自动更新',
+      {
+        confirmButtonText: enable ? '确认开启 72 小时' : '确认立即关闭',
+        cancelButtonText: '取消',
+        type: enable ? 'warning' : 'info',
+      },
+    )
+  } catch {
+    return
+  }
+  autoWindowBusy.value = true
+  try {
+    autoWindow.value = await api.post<AutoUpdateWindowState>('/admin/sites/auto-update-window', {
+      enabled: enable,
+      hours: 72,
+    })
+    ElMessage.success(
+      enable
+        ? '已临时开启后台自动采集与补译，将在 72 小时后自动恢复关闭'
+        : '已关闭后台自动采集与补译，当前处于静默保护状态',
+    )
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    autoWindowBusy.value = false
+  }
+}
+
+let autoWindowTimer: number | null = null
+
 const isMobile = ref(typeof window !== 'undefined' ? window.innerWidth <= 768 : false)
 function syncViewport() {
   if (typeof window !== 'undefined') isMobile.value = window.innerWidth <= 768
@@ -257,9 +330,24 @@ onMounted(() => {
   syncViewport()
   window.addEventListener('resize', syncViewport)
   void load()
+  void loadAutoWindow()
+  autoWindowTimer = window.setInterval(() => {
+    if (autoWindow.value.active && autoWindow.value.remaining_seconds > 60) {
+      autoWindow.value = {
+        ...autoWindow.value,
+        remaining_seconds: Math.max(0, autoWindow.value.remaining_seconds - 60),
+      }
+    } else if (autoWindow.value.active) {
+      void loadAutoWindow()
+    }
+  }, 60000)
 })
 onUnmounted(() => {
   window.removeEventListener('resize', syncViewport)
+  if (autoWindowTimer !== null) {
+    window.clearInterval(autoWindowTimer)
+    autoWindowTimer = null
+  }
 })
 </script>
 
@@ -288,6 +376,65 @@ onUnmounted(() => {
         <el-button :type="createDialog ? 'default' : 'primary'" @click="createDialog = true">新增官方站点</el-button>
       </div>
     </div>
+
+    <div
+      class="auto-window-bar"
+      :class="{ 'is-muted': !autoWindow.active }"
+      data-testid="auto-update-window-bar"
+    >
+      <div class="auto-window-info">
+        <div class="auto-window-head">
+          <span class="auto-window-title">后台自动采集与补译总开关</span>
+          <el-tag :type="autoWindow.active ? 'success' : 'info'" size="small" data-testid="auto-window-status-tag">
+            {{ autoWindow.active ? `已开启 · ${remainingLabel}` : '已关闭（默认静默）' }}
+          </el-tag>
+        </div>
+        <div class="auto-window-desc">
+          <template v-if="autoWindow.active">
+            自动关闭时间：{{ fmt(autoWindow.enabled_until) }}<template v-if="autoWindow.updated_by_name"> · 操作人：{{ autoWindow.updated_by_name }}</template>；满 72 小时自动恢复关闭，运行期间同步启用超长条款跳过与单日调用上限保护。
+          </template>
+          <template v-else>
+            默认处于关闭静默状态，不触发后台定时巡检与自动补译，避免非预期费用消耗；日常查阅法规、合规评估、报告生成及单站手动检查均不受影响。
+          </template>
+        </div>
+      </div>
+      <div class="auto-window-actions">
+        <template v-if="autoWindow.can_manage">
+          <el-button
+            v-if="!autoWindow.active"
+            plain
+            :loading="autoWindowBusy"
+            data-testid="auto-window-enable-72h"
+            @click="toggleAutoWindow(true)"
+          >
+            临时开启 72 小时
+          </el-button>
+          <template v-else>
+            <el-button
+              plain
+              :loading="autoWindowBusy"
+              data-testid="auto-window-disable"
+              @click="toggleAutoWindow(false)"
+            >
+              立即关闭
+            </el-button>
+            <el-button
+              link
+              type="primary"
+              :disabled="autoWindowBusy"
+              data-testid="auto-window-extend-72h"
+              @click="toggleAutoWindow(true)"
+            >
+              重置为 72 小时
+            </el-button>
+          </template>
+        </template>
+        <el-button v-else plain disabled data-testid="auto-window-readonly-btn">
+          仅超级管理员可启停
+        </el-button>
+      </div>
+    </div>
+
     <el-alert
       :type="scope === 'monitor' && attentionCount > 0 ? 'warning' : 'info'"
       :closable="false"
@@ -512,4 +659,26 @@ onUnmounted(() => {
 .pager { margin-top: 16px; justify-content: flex-end; }
 .runs-table-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .runs-table { min-width: 656px; }
+.auto-window-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  background: #ffffff;
+  border: 1px solid #d5dbe3;
+  border-radius: 6px;
+}
+.auto-window-bar.is-muted {
+  background: #f7f8fa;
+  border-color: #dcdfe6;
+}
+.auto-window-info { flex: 1 1 420px; min-width: 0; }
+.auto-window-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.auto-window-title { font-size: 14px; font-weight: 600; color: #171a1f; }
+.auto-window-bar.is-muted .auto-window-title { color: #59616e; }
+.auto-window-desc { font-size: 13px; font-weight: 400; line-height: 1.55; color: #59616e; }
+.auto-window-actions { display: flex; align-items: center; gap: 10px; flex: none; flex-wrap: wrap; }
 </style>

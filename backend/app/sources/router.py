@@ -5,17 +5,20 @@ from typing import Literal
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import and_, not_, or_, select, update
+from sqlalchemy import and_, not_, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.service import set_detail
 from app.core.db import get_session
-from app.iam.deps import Principal, require_platform_admin
+from app.iam.deps import Principal, require_platform_admin, require_super_admin
+from app.iam.models import Role, User
 from app.ingestion.models import Document, DocumentVersion
-from app.sources.models import CrawlRun, SourceSite, TermsStatus
+from app.sources.models import AutoUpdateWindow, CrawlRun, SourceSite, TermsStatus
 from app.sources.permissions import terms_permit_crawl
 from app.sources.schemas import (
+    AutoUpdateWindowOut,
+    AutoUpdateWindowPatch,
     ManualCheckConfirm,
     RunOut,
     SiteCreate,
@@ -207,6 +210,94 @@ async def _attach_doc_summaries(session: AsyncSession, sites: list[SourceSite]) 
         item.latest_discovered_at = s_latest
         out.append(item)
     return out
+
+
+def _serialize_auto_window(
+    row: AutoUpdateWindow | None, *, can_manage: bool, now: datetime | None = None
+) -> AutoUpdateWindowOut:
+    cur = now or datetime.now(UTC)
+    until = row.enabled_until if row is not None else None
+    if until is not None and until.tzinfo is None:
+        until = until.replace(tzinfo=UTC)
+    active = bool(until is not None and until > cur)
+    remaining = max(0, int((until - cur).total_seconds())) if active and until is not None else 0
+    return AutoUpdateWindowOut(
+        active=active,
+        enabled_until=until if active else None,
+        remaining_seconds=remaining,
+        duration_hours=(row.duration_hours if row is not None else 72),
+        updated_by_name=row.updated_by_name if row is not None else None,
+        updated_at=row.updated_at if row is not None else None,
+        can_manage=can_manage,
+    )
+
+
+@router.get(
+    "/auto-update-window",
+    response_model=AutoUpdateWindowOut,
+    summary="查询全局后台自动采集与补译限时窗口状态",
+)
+async def get_auto_update_window(
+    p: Principal = Depends(require_platform_admin),
+    session: AsyncSession = Depends(get_session),
+) -> AutoUpdateWindowOut:
+    row = await session.get(AutoUpdateWindow, "global")
+    return _serialize_auto_window(row, can_manage=(p.role == Role.PLATFORM_ADMIN))
+
+
+@router.post(
+    "/auto-update-window",
+    response_model=AutoUpdateWindowOut,
+    summary="启停全局后台自动采集与补译限时窗口（默认关闭，开启最长 72 小时自动恢复关闭）",
+)
+async def set_auto_update_window(
+    body: AutoUpdateWindowPatch,
+    request: Request,
+    p: Principal = Depends(require_super_admin),
+    session: AsyncSession = Depends(get_session),
+) -> AutoUpdateWindowOut:
+    now = datetime.now(UTC)
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended('auto_update_window:global', 0))")
+    )
+    row = await session.get(AutoUpdateWindow, "global")
+    was_active = bool(
+        row is not None
+        and row.enabled_until is not None
+        and (
+            row.enabled_until
+            if row.enabled_until.tzinfo is not None
+            else row.enabled_until.replace(tzinfo=UTC)
+        )
+        > now
+    )
+    actor = await session.get(User, p.user_id)
+    actor_name = (actor.display_name if actor and actor.display_name else None) or "超级管理员"
+    if row is None:
+        row = AutoUpdateWindow(key="global")
+        session.add(row)
+    if body.enabled:
+        row.enabled_until = now + timedelta(hours=body.hours)
+        row.duration_hours = body.hours
+        summary = f"临时开启后台自动采集与补译（限时 {body.hours} 小时，到期自动恢复关闭）"
+    else:
+        row.enabled_until = None
+        summary = "关闭后台自动采集与补译，切换为静默保护状态"
+    row.updated_by = p.user_id
+    row.updated_by_name = actor_name
+    row.updated_at = now
+    set_detail(
+        request,
+        summary=summary,
+        before={"active": was_active},
+        after={
+            "active": body.enabled,
+            "duration_hours": body.hours if body.enabled else 0,
+            "enabled_until": row.enabled_until.isoformat() if row.enabled_until else None,
+        },
+    )
+    await session.commit()
+    return _serialize_auto_window(row, can_manage=True, now=now)
 
 
 @router.get("", response_model=list[SiteOut], summary="站点列表")
