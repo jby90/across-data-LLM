@@ -2067,6 +2067,7 @@ async def extract_knowledge_for_country(
     *,
     cache_only: bool = False,
     only_document_ids: set[uuid.UUID] | None = None,
+    ignore_cache: bool = False,
 ) -> dict:
     """Stage a replacement atomically. No failed/partial model batch can retire the old graph."""
     from sqlalchemy import text
@@ -2094,6 +2095,7 @@ async def extract_knowledge_for_country(
             concurrency,
             cache_only=cache_only,
             only_document_ids=only_document_ids,
+            ignore_cache=ignore_cache,
         )
         if result.get("status") == "failed":
             await transaction.rollback()
@@ -2173,6 +2175,7 @@ async def _extract_knowledge_for_country_impl(
     *,
     cache_only: bool = False,
     only_document_ids: set[uuid.UUID] | None = None,
+    ignore_cache: bool = False,
 ) -> dict[str, int]:
     """对指定国家已解析的官方法规执行 S2 六要素+十二关系知识图谱抽取:
     1. 旧 kg-rule-extractor-v1 边全部标为 superseded;
@@ -2474,7 +2477,7 @@ async def _extract_knowledge_for_country_impl(
     }
     cached, cache_records, completed, cache_hits = {}, [], 0, 0
     cached_prompt_versions = {}
-    if keys:
+    if keys and not ignore_cache:
         clause_hash_by_id = {clause.id: clause.text_hash for _d, clause, _r, _i, _p in extraction_tasks}
         for record in (
             await session.scalars(

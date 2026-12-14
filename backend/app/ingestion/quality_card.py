@@ -135,6 +135,7 @@ _CRITICAL_TR_POLLUTION_SQL = (
     r"(?:^|[^0-9])[0-9]{1,2}\s*年\s*(?:19[5-9][0-9]|20[0-2][0-9])\s*月"
 )
 _CRITICAL_TR_ISSUE_SQL = r"年/月/日错位|把“不得”译丢了|译文混入模型拒答|译文篇幅严重不足"
+_CRITICAL_TOC_EXEMPT_SQL = r"\.{5,}|…{3,}|(?:^|\n)\s*(?:目次|目錄|Table of Contents)\s*(?:\n|$)"
 
 
 def detect_dominant_language_conflict(texts: list[str], declared_lang: str) -> str | None:
@@ -438,7 +439,7 @@ async def _cards_in_locked(s, country: str | None, cc_key: str, stamp_row, stamp
                     "      length(coalesce(c.original_text, '')) >= 600 "
                     "      AND length(trim(coalesce(t.translated_text, ''))) BETWEEN 1 AND 120 "
                     "      AND length(trim(coalesce(t.translated_text, ''))) < length(c.original_text) * 0.12 "
-                    "      AND coalesce(c.original_text, '') !~ '\\.{5,}|…{3,}'"
+                    "      AND coalesce(c.original_text, '') !~ :toc_re"
                     "    )"
                     "  )"
                 ),
@@ -446,6 +447,7 @@ async def _cards_in_locked(s, country: str | None, cc_key: str, stamp_row, stamp
                     "vids": doc_ver_ids,
                     "poll_re": _CRITICAL_TR_POLLUTION_SQL,
                     "iss_re": _CRITICAL_TR_ISSUE_SQL,
+                    "toc_re": _CRITICAL_TOC_EXEMPT_SQL,
                 },
             )
         ).all()

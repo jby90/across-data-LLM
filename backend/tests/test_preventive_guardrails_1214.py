@@ -113,6 +113,24 @@ def test_guardrail1_blocks_blank_placeholder_and_think_tags():
     assert ok and not issues
 
 
+def test_guardrail1_protects_slash_and_french_year_dates_and_prompt_has_no_blank_placeholder():
+    from app.knowledge.translator import _build_translation_prompts, _protect_explicit_dates
+
+    prompt, _ = _build_translation_prompts("Article 1.", "en", [], [])
+    assert "统一译为“（官方原件留空待填）”" not in prompt
+
+    src = (
+        "Lei nº 13.848, de 25/6/2019, publicada em 26/6/2019, e Lei 44/2023; "
+        "au 31 décembre de l’année 2000."
+    )
+    protected, mapping = _protect_explicit_dates(src)
+    vals = set(mapping.values())
+    assert "2019年6月25日" in vals
+    assert "2019年6月26日" in vals
+    assert "2000年12月31日" in vals
+    assert "44/2023" in protected  # Two-part law number must NOT be misparsed as a date
+
+
 # ---------------------------------------------------------------------------
 # Guardrail 2: Single-clause critical defect veto in QualityCard
 # ---------------------------------------------------------------------------
@@ -220,6 +238,39 @@ async def test_guardrail2_single_clause_critical_defect_vetoes_95pct_doc(session
     row_c = next(r for r in rows_c if str(r["document_id"]) == str(doc_c.id))
     assert not row_c["card"].passed
     assert any("译文严重缺陷" in p for p in row_c["card"].problems)
+
+    # Case D: Explicit Japanese TOC preamble ("目次") whose chapters clean_text() strips must NOT false-positive
+    jp_toc = (
+        "平成十五年法律第五十七号\n個人情報の保護に関する法律\n目次\n"
+        + "\n".join(f"第{i}章　個人情報保護に関する規定（第{i}条―第{i + 5}条）" for i in range(1, 35))
+    )
+    assert len(jp_toc) >= 600
+    async with session_factory() as s:
+        texts_d = [jp_toc] + [f"第{i}条 個人情報取扱事業者は個人データを適切に管理しなければならない。" for i in range(1, 12)]
+        doc_d, _ver_d, clauses_d = await _make_doc(s, country="JP", slug="g2-d", texts=texts_d, language="ja")
+        for idx, c in enumerate(clauses_d):
+            s.add(
+                ClauseTranslation(
+                    clause_id=c.id,
+                    is_current=True,
+                    translated_text=(
+                        "2003年法律第57号 个人信息保护法 目录"
+                        if idx == 0
+                        else f"第{idx}条 个人信息处理者应当妥善管理个人数据。"
+                    ),
+                    engine="llm",
+                    model_name="test",
+                    quality_check_passed=True,
+                    review_status="machine_translated",
+                )
+            )
+        await s.commit()
+
+    clear_cards_cache()
+    async with session_factory() as s:
+        rows_d = await cards_in(s, country="JP")
+    row_d = next(r for r in rows_d if str(r["document_id"]) == str(doc_d.id))
+    assert row_d["card"].passed, f"Japanese TOC should not false-positive: {row_d['card'].problems}"
 
 
 # ---------------------------------------------------------------------------

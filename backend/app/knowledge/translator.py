@@ -293,12 +293,12 @@ def _protect_explicit_dates(text: str) -> tuple[str, dict[str, str]]:
         return marker
 
     for pattern in (
-        rf"(?<![\d.])(?P<day>\d{{1,2}})(?:st|nd|rd|th|er|º|°|\.)?(?:\s+(?:day\s+of|de|del))?\s+(?P<month>{month_words})\.?(?:\s+(?:de|del|tahun|سنة|لسنة|عام))?\s*[,،]?\s*(?P<year>\d{{4}})(?!\d)",
+        rf"(?<![\d.])(?P<day>\d{{1,2}})(?:st|nd|rd|th|er|º|°|\.)?(?:\s+(?:day\s+of|de|del))?\s+(?P<month>{month_words})\.?(?:\s+(?:de\s+l['’]année|de|del|tahun|سنة|لسنة|عام))?\s*[,،]?\s*(?P<year>\d{{4}})(?!\d)",
         rf"\b(?P<month>{month_words})\.?\s+(?P<day>\d{{1,2}})(?:,|\s+de)?\s+(?P<year>\d{{4}})(?!\d)",
         r"(?<!\d)(?P<year>\d{4})\s*년\s*(?P<month>\d{1,2})\s*월\s*(?P<day>\d{1,2})\s*일",
         r"(?<!\d)(?:ngày\s*)?(?P<day>\d{1,2})\s*tháng\s*(?P<month>\d{1,2})\s*năm\s*(?P<year>\d{4})(?!\d)",
         r"(?<!\d)(?P<year>(?:19|20)\d{2})\.\s*(?P<month>1[0-2]|0?[1-9])\.\s*(?P<day>[12]\d|3[01]|0?[1-9])\.(?!\d)",
-        r"(?<![vV\d./\-])(?P<day>[12]\d|3[01]|0?[1-9])([.\-])(?P<month>1[0-2]|0?[1-9])\2(?P<year>(?:18|19|20)\d{2})(?!\.\d)(?![\d/\-])",
+        r"(?<![vV\d./\-])(?P<day>[12]\d|3[01]|0?[1-9])([.\-/])(?P<month>1[0-2]|0?[1-9])\2(?P<year>(?:18|19|20)\d{2})(?!\.\d)(?![\d/\-])",
     ):
         text = re.sub(pattern, replace, text, flags=re.IGNORECASE)
     return text, mapping
@@ -880,7 +880,9 @@ def _build_translation_prompts(
             "5. 【纯译文输出】：只输出翻译后的简体中文法条正文，"
             "不要输出任何前言、后记、Markdown 代码块标记或说明；"
             "严禁输出“无法执行翻译”“待翻译原文仅包含”“版面行号”“受保护内容”等元解释。"
-            "若原文含 <Placeholder>，统一译为“（官方原件留空待填）”，不得输出 <Placeholder> 或 <占位符>。"
+            "严禁输出 <Placeholder>、<占位符>、“（官方原件留空待填）”或“[待译]”；"
+            "如原文为已删条款（如 [Omitted]/[Repealed]），规范译为“[已删除]”或“[已废止]”；"
+            "如原文为填表空栏，保留冒号或省略号即可，严禁杜撰占位说明。"
         ),
         "6. 【币种与单位】：保留原文货币符号/代码（如原文含 AED、SAR、QAR、KWD、OMR、DZD、INR、PKR、PHP、MXN、ARS、COP、CLP、AUD、CAD、BRL、KRW、JPY、THB、MYR、IDR、VND、RUB、TRY、ZAR、NGN、PLN、SEK 等，须原样保留代码或使用带国别的全称如“阿联酋迪拉姆（AED）”“沙特里亚尔（SAR）”“印度卢比（INR）”“菲律宾比索（PHP）”），$ 不得自行改成美元、新元或欧元。"
         "不得把金额改写为万元/百万；百分比保留 %，日期月份和引用条号必须精确对应原文。",
@@ -1384,8 +1386,8 @@ async def translate_clause(
     sem_cache: dict[str, list[str]] = {}  # 同一段译文只做一次语义核验
 
     if not source_text.strip():
-        # 原文空白的官方表单留空行或空解析单元严禁裸送大模型（会诱发“请提供待翻译的原文”拒答话术）
-        translated_text = "（官方原件留空待填）"
+        # 原文空白的官方表单留空行或空解析单元严禁裸送大模型，也不得注入占位话术
+        translated_text = ""
         model_name = "not_called"
         sem_cache[translated_text] = []
     elif is_numeric_only(source_text) or not any(ch.isalpha() for ch in source_text):
