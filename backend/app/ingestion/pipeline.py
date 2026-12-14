@@ -327,6 +327,28 @@ async def parse_version(
         )
         if not drafts:
             raise ParseError("没有解析出任何文字内容")
+        from app.ingestion.quality_card import detect_dominant_language_conflict
+
+        effective_lang = language
+        detected_lang = detect_dominant_language_conflict(
+            [d.text for d in drafts[:40]], language
+        )
+        if detected_lang is not None:
+            effective_lang = detected_lang
+            parent_doc = await session.get(Document, version.document_id)
+            if parent_doc is not None:
+                parent_doc.language = detected_lang
+            session.add(
+                PipelineEvent(
+                    version_id=version.id,
+                    step="language_guard",
+                    status="ok",
+                    message=(
+                        f"正文文字与原语种标注（{language}）明显不符，"
+                        f"已自动校正为 {detected_lang}"
+                    ),
+                )
+            )
         for d in drafts:
             session.add(
                 Clause(
@@ -339,7 +361,7 @@ async def parse_version(
                     page_start=d.page_start,
                     page_end=d.page_end,
                     text_hash=ArchiveStore.sha256(clean_text(d.text).encode("utf-8")),
-                    language=language,
+                    language=effective_lang,
                     ocr_required=bool(version.ocr_required),
                     needs_review=True,
                 )
@@ -489,9 +511,12 @@ async def screen_document(
         )
     )
     if verdict.nature == "non_legal" and verdict.confidence == "high":
+        from app.ingestion.safety import cascade_retire_for_inactive_document
+
         doc.relevance = "out_of_scope"
         doc.relevance_source = "llm"
         doc.relevance_note = f"非法律资料，不进入法律库：{verdict.reason}"
+        await cascade_retire_for_inactive_document(s, doc.id, reason="判定为非法律资料自动退场")
     elif verdict.confidence == "low" and doc.relevance == "relevant":
         # 没把握：不擅自排除，但也不当作已确认——放进待确认，由管理端处理
         doc.relevance = "needs_review"

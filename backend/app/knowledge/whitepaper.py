@@ -1678,9 +1678,42 @@ async def latest(session: AsyncSession, country_code: str) -> CountryWhitepaper 
     )
 
 
+_WP_DANGLING_ELLIPSIS_RE = re.compile(
+    r"(?:(?:[\s\n]+|(?<=[。；;！!？?]))(?:\d+(?:\.\d+)*\.|[a-zA-Z]\.|（\d+）|\(\d+\)|第[一二三四五六七八九十百千\d]+[条款项节章])"
+    r"|(?:以及|或者|并且|而且|但是|然而|、|，|,|：|:|；|;))\s*……+$"
+)
+
+
+def sanitize_whitepaper_blocks(blocks: list[dict]) -> list[dict]:
+    """Strip dangling section-number or conjunction stubs right before `……` in briefing blocks."""
+
+    def _fix_str(val: str) -> str:
+        if "……" not in val:
+            return val
+        cur = val
+        for _ in range(4):
+            nxt = _WP_DANGLING_ELLIPSIS_RE.sub("……", cur)
+            if nxt == cur:
+                break
+            cur = nxt
+        return cur
+
+    def _walk(obj):
+        if isinstance(obj, str):
+            return _fix_str(obj)
+        if isinstance(obj, list):
+            return [_walk(x) for x in obj]
+        if isinstance(obj, dict):
+            return {k: _walk(v) for k, v in obj.items()}
+        return obj
+
+    return _walk(blocks)
+
+
 async def save(session: AsyncSession, country_code: str, blocks: list[dict], meta: dict) -> CountryWhitepaper:
     from sqlalchemy import text as sa_text
 
+    clean_blocks = sanitize_whitepaper_blocks(blocks)
     await session.execute(
         sa_text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
         {"k": f"whitepaper:{country_code}"},
@@ -1691,7 +1724,7 @@ async def save(session: AsyncSession, country_code: str, blocks: list[dict], met
     row = CountryWhitepaper(
         country_code=country_code,
         version_no=(last or 0) + 1,
-        blocks=blocks,
+        blocks=clean_blocks,
         source_hash=meta["source_hash"],
         tokens=meta["tokens"],
         report=meta["report"],

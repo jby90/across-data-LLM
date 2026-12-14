@@ -1728,6 +1728,7 @@ async def review_knowledge_node(
         _PENALTY_QUANTIFIER_IN_TARGET_RE,
         _QUOTE_NUMERIC_PENALTY_RE,
         _ULTRA_VAGUE_ENTITY_NAMES_ZH,
+        has_foreign_only_node_name,
     )
     from app.knowledge.graph_verify import verify_node
     from app.knowledge.history import snapshot
@@ -1763,6 +1764,10 @@ async def review_knowledge_node(
         ):
             raise HTTPException(
                 409, f"节点名称“{node.name_zh}”颗粒度过于宽泛空洞，请先修改补充限定语后再确认"
+            )
+        if has_foreign_only_node_name(node.name_zh or "", node.node_type):
+            raise HTTPException(
+                409, f"节点名称“{node.name_zh}”尚未翻译为规范中文，请先补充中文名称后再确认"
             )
         if node.node_type == "PENALTY":
             if clean_nm in _GENERIC_HOLLOW_PENALTY_NAMES:

@@ -128,6 +128,57 @@ def _readable_ratio(texts: list[str], language: str) -> float | None:
     return max(0.0, (good - broken) / letters)
 
 
+_CRITICAL_TR_POLLUTION_SQL = (
+    r"官方原件留空待填|__CYSH_SECRET_|<think>|\[待译\]|"
+    r"无法执行.{0,2}翻译|无法完成.{0,2}翻译|不含任何可翻译|"
+    r"(?:19[0-9]{2}|20[0-9]{2})\s*年\s*(?:1[3-9]|[2-9][0-9])\s*月|"
+    r"(?:^|[^0-9])[0-9]{1,2}\s*年\s*(?:19[5-9][0-9]|20[0-2][0-9])\s*月"
+)
+_CRITICAL_TR_ISSUE_SQL = r"年/月/日错位|把“不得”译丢了|译文混入模型拒答|译文篇幅严重不足"
+
+
+def detect_dominant_language_conflict(texts: list[str], declared_lang: str) -> str | None:
+    """Detect obvious script-vs-language mismatches (e.g. an English PDF tagged 'ar').
+
+    Only triggers when there are >= 200 alphabetic characters, the declared script accounts for
+    < 45% of raw alphabetic characters, and a distinct script accounts for >= 80% (gap >= 35%).
+    Never triggers between two languages sharing the Latin script (e.g. en/fr/de/es).
+    """
+    lang_key = (declared_lang or "en").split("-")[0].lower()
+    declared_script = _SCRIPTS.get(lang_key, _LATIN)
+    joined = "\n".join(t[:1200] for t in texts[:40] if t)
+    alpha_only = _NON_LETTER.sub("", joined)
+    total = len(alpha_only)
+    if total < 200:
+        return None
+    declared_ratio = len(declared_script.findall(alpha_only)) / total
+    if declared_ratio >= 0.45:
+        return None
+    candidates: tuple[tuple[str, re.Pattern[str]], ...] = (
+        ("en", _LATIN),
+        ("ar", _SCRIPTS["ar"]),
+        ("zh", _SCRIPTS["zh"]),
+        ("ru", _SCRIPTS["ru"]),
+        ("ja", _SCRIPTS["ja"]),
+        ("ko", _SCRIPTS["ko"]),
+        ("th", _SCRIPTS["th"]),
+        ("he", _SCRIPTS["he"]),
+        ("bn", _SCRIPTS["bn"]),
+    )
+    best_code: str | None = None
+    best_ratio = 0.0
+    for code, pat in candidates:
+        if pat is declared_script:
+            continue
+        r = len(pat.findall(alpha_only)) / total
+        if r > best_ratio:
+            best_ratio = r
+            best_code = code
+    if best_code and best_ratio >= 0.80 and (best_ratio - declared_ratio) >= 0.35:
+        return best_code
+    return None
+
+
 def todo(card: QualityCard, pages: list[int], scanned: bool) -> list[dict]:
     """入库质量页“还要做什么”：每件事一句话，配一个去做的动作（review 去核对 / translate 补译）。检查通过的不列。"""
     out = []
@@ -137,7 +188,9 @@ def todo(card: QualityCard, pages: list[int], scanned: bool) -> list[dict]:
             out.append({"text": f"{where}{p.replace('有 ', '有 ', 1)}" if where else p, "action": "review", "label": "去核对"})
         elif p.startswith("有些条没识别出来"):
             out.append({"text": p.replace("有些条没识别出来（", "有些条没识别出来（"), "action": "review", "label": "去核对"})
-        elif p.startswith("还有 ") and p.endswith("没有中文"):
+        elif "语种标注与正文文字" in p:
+            out.append({"text": p, "action": "review", "label": "去核对"})
+        elif (p.startswith("还有 ") and p.endswith("没有中文")) or "译文严重缺陷" in p:
             out.append({"text": p, "action": "translate", "label": "补译"})
         else:
             out.append({"text": p, "action": "review", "label": "去看看"})
@@ -168,6 +221,8 @@ def assess(
     if readable is not None and readable < MIN_READABLE:
         bad = sum(1 for c in clauses if (r := _readable_ratio([c.text], language)) is not None and r < MIN_READABLE)
         problems.append(f"有 {bad} 段文字可能识别错了")
+    elif detect_dominant_language_conflict([c.text for c in clauses], language) is not None:
+        problems.append("语种标注与正文文字明显不符，请核对语种")
 
     _in_annex = re.compile(
         r"^(?:(?:THE\s+)?(?:(?:FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH)\s+)?SCHEDULE|ANNEX|APPENDIX|JADUAL)\b",
@@ -259,7 +314,7 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
             text(
                 "select (select md5(coalesce(string_agg(id::text || country_code || title || relevance || language || coalesce(instrument_kind,'') || coalesce(intake_scope::text,''), ',' order by id), '')) from documents where relevance in ('relevant','related')),"
                 " (select md5(coalesce(string_agg(id::text || version_no::text || state || coalesce(text_source,'') || coalesce(review_status,'') || coalesce(check_note,'') || coalesce(legal_status,''), ',' order by id), '')) from document_versions where state='parsed'),"
-                " (select count(*)::text || ':' || coalesce(max(id::text), '') || ':' || coalesce(max(updated_at)::text, '') from clause_translations where is_current and quality_check_passed and review_status in ('machine_translated','pending_review','approved')),"
+                " (select count(*)::text || ':' || coalesce(max(id::text), '') || ':' || coalesce(max(updated_at)::text, '') from clause_translations where is_current),"
                 " (select count(*)::text || ':' || md5(coalesce(string_agg(coalesce(clause_number,'') || ':' || text_hash, ',' order by id), '')) from clauses),"
                 " (select count(*)::text || ':' || md5(coalesce(string_agg(clause_id::text || ':' || md5(reading_text), ',' order by clause_id), '')) from clause_readings)"
             )
@@ -360,6 +415,42 @@ async def _cards_in_locked(s, country: str | None, cc_key: str, stamp_row, stamp
             )
         ).all()
     )
+
+    # Single-clause critical defect veto (Redline 2 & Prevention Guardrail 2):
+    # Even if >=95% of clauses are translated, even 1 critical defect (placeholder pollution,
+    # date swap, polarity flip, or severe long-clause truncation) blocks ready status.
+    from sqlalchemy import text as sa_text
+
+    doc_ver_ids = [row[6] for row in doc_snapshots]
+    crit_ords_by_ver: dict = {}
+    if doc_ver_ids:
+        crit_rows = (
+            await s.execute(
+                sa_text(
+                    "SELECT c.version_id, c.ordinal "
+                    "FROM clauses c "
+                    "JOIN clause_translations t ON t.clause_id = c.id AND t.is_current = true "
+                    "WHERE c.version_id = ANY(:vids) "
+                    "  AND ("
+                    "    t.translated_text ~* :poll_re "
+                    "    OR (NOT t.quality_check_passed AND coalesce(t.quality_issues::text, '') ~ :iss_re) "
+                    "    OR ("
+                    "      length(coalesce(c.original_text, '')) >= 600 "
+                    "      AND length(trim(coalesce(t.translated_text, ''))) BETWEEN 1 AND 120 "
+                    "      AND length(trim(coalesce(t.translated_text, ''))) < length(c.original_text) * 0.12 "
+                    "      AND coalesce(c.original_text, '') !~ '\\.{5,}|…{3,}'"
+                    "    )"
+                    "  )"
+                ),
+                {
+                    "vids": doc_ver_ids,
+                    "poll_re": _CRITICAL_TR_POLLUTION_SQL,
+                    "iss_re": _CRITICAL_TR_ISSUE_SQL,
+                },
+            )
+        ).all()
+        for cvid, cord in crit_rows:
+            crit_ords_by_ver.setdefault(cvid, set()).add(cord)
 
     # Stream uncached versions in small batches (32 at a time) so 46-country cold start stays <25 MiB RAM
     uncached_snaps = [
@@ -537,6 +628,12 @@ async def _cards_in_locked(s, country: str | None, cc_key: str, stamp_row, stamp
             if translated < MIN_TRANSLATED:
                 missing = len(counted) - tr_ok
                 problems.append(f"还有 {missing} 条没有中文")
+            crit_ords = crit_ords_by_ver.get(ver_id)
+            if crit_ords:
+                counted_ords = {o for _cid, o in counted}
+                crit_cnt = len(crit_ords & counted_ords)
+                if crit_cnt > 0:
+                    problems.append(f"存在 {crit_cnt} 条译文严重缺陷（占位词/长文截断/日期或极性异常）")
         card = QualityCard(
             base["clauses"],
             base["readable"],

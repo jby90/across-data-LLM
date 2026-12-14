@@ -636,6 +636,12 @@ async def override_document_relevance(
     doc.relevance = body.relevance
     doc.relevance_source = "manual"
     doc.relevance_note = (body.note or "").strip() or "管理员人工覆盖相关性判定"
+    if body.relevance in ("out_of_scope", "irrelevant"):
+        from app.ingestion.safety import cascade_retire_for_inactive_document
+
+        await cascade_retire_for_inactive_document(
+            session, doc.id, reason=doc.relevance_note
+        )
     await session.commit()
     await session.refresh(doc)
     return DocumentOut.model_validate(doc)

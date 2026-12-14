@@ -252,7 +252,7 @@ _DANGLING_LINE_TAIL_RE = re.compile(
     r"(?<![埃涉普提及触危顾波遍企力合吞兼归并参给赐赋授予相交总求饱温柔调附唱应缓中平失让赠尚姑苟暂权施祥谐亲违契])[及和或且并与]|"
     r"(?<![A-Za-zÀ-ž])(?:and|or|ou|et)(?![A-Za-zÀ-ž])|"
     r"(?<![\u0600-\u06ff])(?:أو|و)(?![\u0600-\u06ff])|"
-    r"(?:^|(?<=[\s（(；;。：:，,、\u4e00-\u9fff]))(?:\d+\.|[a-zA-Z]\.|[一二三四五六七八九十]+、))\s*$",
+    r"(?:^|(?<=[\s（(；;。：:，,、\u4e00-\u9fff]))(?:\d+(?:\.\d+)*\.|[a-zA-Z]\.|[一二三四五六七八九十]+、|（\d+）|\(\d+\)|第[一二三四五六七八九十百千\d]+[条款项节章]))\s*$",
     re.IGNORECASE,
 )
 
@@ -274,7 +274,11 @@ def find_clean_sentence_cut(text: str, limit: int) -> int:
     for m in re.finditer(r'[A-Za-z0-9)\]"”\u2019]\.(?=\s|$)', prefix):
         dot_end = m.end()
         before_dot = prefix[: dot_end - 1]
-        if not _ABBREV_BEFORE_DOT_RE.search(before_dot) and dot_end > best:
+        if (
+            not _ABBREV_BEFORE_DOT_RE.search(before_dot)
+            and not re.search(r"(?:^|[\s\n（(])\d+(?:\.\d+)*$", before_dot)
+            and dot_end > best
+        ):
             best = dot_end
     for sep in ("\n", " / "):
         pos = prefix.rfind(sep)

@@ -131,6 +131,41 @@ _GENERIC_HOLLOW_PENALTY_NAMES = frozenset(
 )
 
 
+_NON_ZH_NODE_SCRIPT_RE = re.compile(
+    r"[\u0600-\u06FF\u0400-\u04FF\u0E00-\u0E7F\u3040-\u30FF\uAC00-\uD7AF\u0900-\u097F\u0980-\u09FF\u0590-\u05FF]"
+)
+_NODE_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+_NODE_LATIN_WORD_RE = re.compile(r"[A-Za-z]{4,}")
+_NODE_ALLOWED_ACRONYM_RE = re.compile(
+    r"\b(?:GDPR|PDPA|PDPL|CCPA|CPRA|LGPD|PIPA|APPI|POPIA|DPDP|NDPA|NDPR|CNIL|CNDP|INPDP|SDAIA|NDMO|"
+    r"NTRA|IMDA|PDPC|LTA|TRA|ATTT|UNECE|ISO|IEC|ITU|ETSI|NIS2|DORA|eCall|OTA|VIN|IMEI|GPS|GNSS|OEM|"
+    r"DPIA|DPO|SCC|BCR|TIA|LIA|ICT|IoT|WLAN|WiFi|GSM|WCDMA|LTE|WEEE|PVoC|CITRA|BTRC|ENISA|EDPB|"
+    r"RXSWIN|HVIN|ICCID|IMSI|MSISDN|ADAS|V2X|CAN|ECU|TCU|TSP|SIM|eSIM|IPv4|IPv6)\b",
+    re.IGNORECASE,
+)
+
+
+def has_foreign_only_node_name(name_zh: str, node_type: str | NodeType) -> bool:
+    """Return True when a non-LAW/non-INSTRUMENT KG node lacks a Chinese compliance label
+    (e.g. raw foreign-language name like 'Abgasproben' or 'Sveriges riksdag')."""
+    nt = node_type.value if isinstance(node_type, NodeType) else str(node_type or "")
+    if nt in ("LAW", "INSTRUMENT"):
+        return False
+    nm = (name_zh or "").strip()
+    if not nm:
+        return False
+    nm_no_parens = re.sub(r"[（(][^（）()]{1,120}[）)]", "", nm).strip()
+    if not nm_no_parens:
+        return False
+    if _NON_ZH_NODE_SCRIPT_RE.search(nm_no_parens):
+        return True
+    if not _NODE_CJK_RE.search(nm_no_parens):
+        stripped = _NODE_ALLOWED_ACRONYM_RE.sub("", nm_no_parens)
+        if _NODE_LATIN_WORD_RE.search(stripped):
+            return True
+    return False
+
+
 def validate_entity_specificity_and_penalty_fidelity(
     *,
     relation_type: RelationType,
@@ -140,7 +175,7 @@ def validate_entity_specificity_and_penalty_fidelity(
     target_name: str,
     evidence_quote: str,
 ) -> tuple[bool, str, str]:
-    """第4道图谱质量闸门：实体颗粒度专属性与罚则量化保真校验。"""
+    """第4道图谱质量闸门：实体颗粒度专属性、非法规节点中文化与罚则量化保真校验。"""
     for ntype, raw_name, role in (
         (source_type, source_name, "源节点"),
         (target_type, target_name, "目标节点"),
@@ -153,6 +188,12 @@ def validate_entity_specificity_and_penalty_fidelity(
                     "entity_specificity",
                     f"{role}名称“{raw_name}”颗粒度过于宽泛空洞，缺乏可操作的合规限定语",
                 )
+        if has_foreign_only_node_name(raw_name, ntype):
+            return (
+                False,
+                "entity_language_localization",
+                f"{role}名称“{raw_name}”未翻译为规范中文，非法规实体节点须包含中文名称",
+            )
 
     if relation_type == RelationType.PENALIZES and target_type == NodeType.PENALTY:
         tgt_clean = (target_name or "").strip()

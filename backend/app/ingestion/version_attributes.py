@@ -147,9 +147,14 @@ async def fill_versions(sf, *, country: str | None = None, limit: int | None = N
                     stats["amended_filled"] += 1
                     notes.append(f"修订日 {len(got['amended_dates'])} 个")
                 if got["repealed"] and v.legal_status == "unknown":
+                    from app.ingestion.safety import cascade_retire_for_inactive_document
+
                     v.legal_status = "repealed"
                     stats["repealed_marked"] += 1
                     notes.append("文本自称已废止")
+                    await cascade_retire_for_inactive_document(
+                        s, v.document_id, reason="法规已废止自动退场"
+                    )
                 if notes:
                     v.metadata_source = "text_extract"
                     s.add(
