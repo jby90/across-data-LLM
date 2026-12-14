@@ -143,3 +143,48 @@ def test_english_letterhead_lines_in_an_arabic_scan_are_not_misreadings():
     assert _readable_ratio(["الممسوحة ضوئياً بـ CamScanner"], "ar") == 1.0
     assert _readable_ratio(["toXIM WICYOEO"], "ar") == 0.0
     assert _readable_ratio(["قانون toXIM WICYOEO الاستيراد"], "ar") < 0.9
+
+
+async def test_cards_in_concurrent_cold_rebuilds_never_drop_cached_versions(session_factory):
+    import asyncio
+
+    from app.ingestion.quality_card import cards_in, clear_cards_cache
+    from app.knowledge.models import ClauseTranslation
+
+    from .review_s1_s2_contracts import make_document
+
+    async with session_factory() as session:
+        doc, ver, clauses = await make_document(
+            session,
+            [
+                f"Article {n}: Organisations shall safeguard automotive data record {n}."
+                for n in range(1, 9)
+            ],
+        )
+        doc.language = "en"
+        ver.state = "parsed"
+        for c in clauses:
+            session.add(
+                ClauseTranslation(
+                    clause_id=c.id,
+                    translated_text=f"第{c.clause_number or 1}条 组织应当保护汽车数据记录。",
+                    engine="llm",
+                    model_name="t",
+                    prompt_version="t",
+                    is_current=True,
+                    quality_check_passed=True,
+                    review_status="approved",
+                )
+            )
+        await session.commit()
+
+    clear_cards_cache()
+
+    async def _one():
+        async with session_factory() as s:
+            return await cards_in(s)
+
+    r1, r2, r3 = await asyncio.gather(_one(), _one(), _one())
+    for res in (r1, r2, r3):
+        assert len(res) >= 1
+        assert all(row["card"].clauses >= 8 and row["card"].passed for row in res)

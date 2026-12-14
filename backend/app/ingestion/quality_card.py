@@ -214,10 +214,27 @@ _CARDS_CACHE: dict[tuple, list[dict]] = {}
 _EXEMPT_FRAG_CACHE: dict[tuple, bool] = {}
 _VER_BASE_SIG: tuple | None = None
 _VER_BASE_CACHE: dict[tuple, dict] = {}
+_CACHE_EPOCH: int = 0
+_CARDS_LOCKS: dict[int, object] = {}
+
+
+def _loop_cards_lock():
+    import asyncio
+
+    loop = asyncio.get_running_loop()
+    lid = id(loop)
+    lock = _CARDS_LOCKS.get(lid)
+    if lock is None:
+        if len(_CARDS_LOCKS) > 16:
+            _CARDS_LOCKS.clear()
+        lock = asyncio.Lock()
+        _CARDS_LOCKS[lid] = lock
+    return lock
 
 
 def clear_cards_cache() -> None:
-    global _VER_BASE_SIG
+    global _VER_BASE_SIG, _CACHE_EPOCH
+    _CACHE_EPOCH += 1
     _CARDS_CACHE.clear()
     _EXEMPT_FRAG_CACHE.clear()
     _VER_BASE_CACHE.clear()
@@ -234,13 +251,7 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
     """A card for the latest parsed version of every in-scope document (optionally one country)."""
     import copy
 
-    from sqlalchemy import func, select, text
-
-    from app.ingestion.intake_scope import scoped
-    from app.ingestion.models import Clause, Document, DocumentVersion
-    from app.ingestion.noise import clean_text
-    from app.knowledge.models import ClauseTranslation
-    from app.knowledge.numeric_integrity import is_numeric_only
+    from sqlalchemy import text
 
     cc_key = country.upper() if country else "*"
     stamp_row = (
@@ -258,6 +269,26 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
     cached = _CARDS_CACHE.get(stamp)
     if cached is not None:
         return copy.deepcopy(cached)
+
+    # Single-flight lock prevents concurrent Cockpit + IntakeQuality cold requests
+    # from wiping _VER_BASE_CACHE out from under each other mid-rebuild.
+    async with _loop_cards_lock():
+        cached = _CARDS_CACHE.get(stamp)
+        if cached is not None:
+            return copy.deepcopy(cached)
+        return await _cards_in_locked(s, country, cc_key, stamp_row, stamp)
+
+
+async def _cards_in_locked(s, country: str | None, cc_key: str, stamp_row, stamp: tuple) -> list[dict]:
+    import copy
+
+    from sqlalchemy import func, select
+
+    from app.ingestion.intake_scope import scoped
+    from app.ingestion.models import Clause, Document, DocumentVersion
+    from app.ingestion.noise import clean_text
+    from app.knowledge.models import ClauseTranslation
+    from app.knowledge.numeric_integrity import is_numeric_only
 
     latest = (
         select(
@@ -298,10 +329,20 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
         return []
 
     global _VER_BASE_SIG
+    start_epoch = _CACHE_EPOCH
     ver_clauses_sig = (stamp_row[1], stamp_row[3])
     if _VER_BASE_SIG != ver_clauses_sig:
         _VER_BASE_CACHE.clear()
-        _VER_BASE_SIG = ver_clauses_sig
+        _VER_BASE_SIG = None
+
+    # Keep a call-local snapshot of version bases so a concurrent clear_cards_cache()
+    # can never leave a document without its computed base during assembly.
+    local_bases: dict[tuple, dict] = {}
+    for row in doc_snapshots:
+        k_ver = (row[6], row[3], row[4])
+        hit = _VER_BASE_CACHE.get(k_ver)
+        if hit is not None:
+            local_bases[k_ver] = hit
 
     qualified_ids = set(
         (
@@ -322,7 +363,7 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
 
     # Stream uncached versions in small batches (32 at a time) so 46-country cold start stays <25 MiB RAM
     uncached_snaps = [
-        row for row in doc_snapshots if (row[6], row[3], row[4]) not in _VER_BASE_CACHE
+        row for row in doc_snapshots if (row[6], row[3], row[4]) not in local_bases
     ]
     import asyncio
 
@@ -407,9 +448,13 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
             return res
 
         for k_ver, base_entry in await asyncio.to_thread(_proc_batch):
-            if len(_VER_BASE_CACHE) < 2000:
+            local_bases[k_ver] = base_entry
+            if _CACHE_EPOCH == start_epoch and len(_VER_BASE_CACHE) < 2000:
                 _VER_BASE_CACHE[k_ver] = base_entry
         by_ver.clear()
+
+    if _CACHE_EPOCH == start_epoch:
+        _VER_BASE_SIG = ver_clauses_sig
 
     # Check if any cached version has a newly untranslated clause missing from _EXEMPT_FRAG_CACHE
     missing_exempt_cids: list = []
@@ -417,7 +462,7 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
         ver_id, lang_val, inst_kind = row[6], row[3], row[4]
         if lang_val.lower().startswith("zh"):
             continue
-        base = _VER_BASE_CACHE.get((ver_id, lang_val, inst_kind))
+        base = local_bases.get((ver_id, lang_val, inst_kind))
         if not base:
             continue
         for cid, o in base["clause_ids_ord"]:
@@ -456,7 +501,7 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
         chk_note,
         leg_st,
     ) in doc_snapshots:
-        base = _VER_BASE_CACHE.get((ver_id, lang_val, inst_kind))
+        base = local_bases.get((ver_id, lang_val, inst_kind))
         if base is None:
             base = {
                 "clauses": 0,
@@ -524,11 +569,12 @@ async def cards_in(s, country: str | None = None) -> list[dict]:
 
     del qualified_ids
     doc_snapshots.clear()
-    for k in [k for k in _CARDS_CACHE if k[0] == cc_key]:
-        _CARDS_CACHE.pop(k, None)
-    if len(_CARDS_CACHE) > 6:
-        _CARDS_CACHE.clear()
-    _CARDS_CACHE[stamp] = copy.deepcopy(out)
+    if _CACHE_EPOCH == start_epoch:
+        for k in [k for k in _CARDS_CACHE if k[0] == cc_key]:
+            _CARDS_CACHE.pop(k, None)
+        if len(_CARDS_CACHE) > 6:
+            _CARDS_CACHE.clear()
+        _CARDS_CACHE[stamp] = copy.deepcopy(out)
     return out
 
 
