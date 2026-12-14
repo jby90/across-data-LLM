@@ -478,10 +478,31 @@ const vaultOpen = ref(false)
 const vaultLoading = ref(false)
 const vaultPickingId = ref('')
 const vaultDocs = ref<PolicyVaultDoc[]>([])
+const vaultActiveFolder = ref('__ALL__')
+const vaultSearch = ref('')
+const vaultFolderTabs = computed(() => {
+  const counts = new Map<string, number>()
+  for (const d of vaultDocs.value) {
+    const c = (d.category || '其他内部资料').trim() || '其他内部资料'
+    counts.set(c, (counts.get(c) || 0) + 1)
+  }
+  return Array.from(counts.entries()).map(([name, count]) => ({ name, count }))
+})
+const filteredVaultDocs = computed(() => {
+  const kw = vaultSearch.value.trim().toLowerCase()
+  return vaultDocs.value.filter((d) => {
+    const c = (d.category || '其他内部资料').trim() || '其他内部资料'
+    if (vaultActiveFolder.value !== '__ALL__' && c !== vaultActiveFolder.value) return false
+    if (kw && !(d.title || '').toLowerCase().includes(kw) && !(d.filename || '').toLowerCase().includes(kw)) return false
+    return true
+  })
+})
 
 async function openVaultPicker() {
   if (!detail.value || inputDisabled.value) return
   vaultOpen.value = true
+  vaultActiveFolder.value = '__ALL__'
+  vaultSearch.value = ''
   vaultLoading.value = true
   try {
     vaultDocs.value = await api.get<PolicyVaultDoc[]>('/api/user/policy-docs')
@@ -1707,8 +1728,31 @@ onUnmounted(() => {
           选用后将直接载入当前对话待发送区，无需重复上传原文件；仅本企业授权成员可见。
           <el-button link type="primary" @click="openVaultManageModal">管理本企业制度资料库 →</el-button>
         </p>
-        <div v-if="vaultDocs.length" class="vault-doc-list">
-          <div v-for="doc in vaultDocs" :key="doc.id" class="vault-doc-item" data-testid="vault-doc-row">
+        <div v-if="vaultDocs.length" class="vault-picker-filters">
+          <div class="vault-picker-tabs">
+            <button
+              type="button"
+              class="vault-cat-chip"
+              :class="{ active: vaultActiveFolder === '__ALL__' }"
+              @click="vaultActiveFolder = '__ALL__'"
+            >
+              全部（{{ vaultDocs.length }}）
+            </button>
+            <button
+              v-for="tab in vaultFolderTabs"
+              :key="tab.name"
+              type="button"
+              class="vault-cat-chip"
+              :class="{ active: vaultActiveFolder === tab.name }"
+              @click="vaultActiveFolder = tab.name"
+            >
+              {{ tab.name }}（{{ tab.count }}）
+            </button>
+          </div>
+          <el-input v-model="vaultSearch" clearable size="small" placeholder="按名称筛选制度文档" style="max-width: 240px" />
+        </div>
+        <div v-if="filteredVaultDocs.length" class="vault-doc-list">
+          <div v-for="doc in filteredVaultDocs" :key="doc.id" class="vault-doc-item" data-testid="vault-doc-row">
             <div class="vault-doc-meta">
               <strong>{{ doc.title || doc.filename }}</strong>
               <span>{{ doc.category }} · {{ doc.pages ? `${doc.pages} 页 · ` : '' }}约 {{ doc.chars }} 字 · {{ localTime(doc.updated_at, 'date') || '已归档' }}</span>
@@ -2459,6 +2503,38 @@ onUnmounted(() => {
   font-size: 13px;
   line-height: 1.6;
   color: #475569;
+}
+.vault-picker-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vault-picker-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vault-cat-chip {
+  appearance: none;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.vault-cat-chip:hover {
+  border-color: #94b7e1;
+  background: #f8fafc;
+}
+.vault-cat-chip.active {
+  border-color: #1d4ed8;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 600;
 }
 .vault-doc-list {
   display: flex;

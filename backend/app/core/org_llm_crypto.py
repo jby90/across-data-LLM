@@ -81,6 +81,13 @@ ORG_LLM_PRESETS: list[dict[str, str]] = [
         "hint": "填写火山方舟接入点或模型标识即可调用",
     },
     {
+        "provider": "local_ollama",
+        "label": "本地私有化小模型服务（Ollama / vLLM / LM Studio）",
+        "base_url": "http://127.0.0.1:11434/v1",
+        "default_model": "qwen2.5:7b",
+        "hint": "适用于企业本地或内网私有化部署的标准兼容推理服务；免鉴权本地服务可不填访问密钥",
+    },
+    {
         "provider": "custom",
         "label": "自定义兼容接口 / 企业内网私有化服务",
         "base_url": "",
@@ -88,6 +95,22 @@ ORG_LLM_PRESETS: list[dict[str, str]] = [
         "hint": "适用于企业自建推理服务或集团统一模型网关",
     },
 ]
+
+LOCAL_NO_AUTH_KEY = "local-no-auth"
+
+
+def is_private_or_loopback_url(clean_url: str) -> bool:
+    """Whether a validated base URL targets a local/intranet inference service (loopback or RFC1918)."""
+    host = (urlparse(clean_url).hostname or "").strip().lower()
+    if not host:
+        return False
+    if host in {"localhost", "host.docker.internal"} or host.endswith(".local"):
+        return True
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        return ip_obj.is_loopback or ip_obj.is_private
+    except ValueError:
+        return False
 
 
 def _derive_subkeys(master_secret: str) -> tuple[bytes, bytes]:
@@ -155,6 +178,8 @@ def mask_api_key(plain_key: str | None) -> str:
     clean = (plain_key or "").strip()
     if not clean:
         return ""
+    if clean == LOCAL_NO_AUTH_KEY:
+        return "本地免密钥模式"
     if len(clean) <= 8:
         return clean[:2] + "****"
     prefix = clean[:4] if not clean.startswith("sk-") else "sk-"

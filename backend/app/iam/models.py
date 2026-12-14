@@ -39,6 +39,10 @@ class Organization(Base):
     builtin_redaction_enabled: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=text("true")
     )
+    # 企业合规制度资料库自定义目录列表（与默认目录合并展示，仅本租户可见）
+    policy_vault_folders: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
     # 企业账号自主配置的大模型连接信息（静态加密存储，与管理端后台自有模型资源物理隔离）
     custom_llm_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")

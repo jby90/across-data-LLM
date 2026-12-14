@@ -68,6 +68,8 @@ AUTOMOTIVE_REDACTION_PRESET_PACKS: list[dict[str, object]] = [
         "title": "车企研发代号与商业秘密推荐模板（可一键载入后按需改名）",
         "mode": "template",
         "items": [
+            "QH-*",
+            "PRJ-*",
             "内部未上市车型研发代号",
             "智驾封闭测试场桩号",
             "定点供应商保密协议编号",
@@ -77,6 +79,77 @@ AUTOMOTIVE_REDACTION_PRESET_PACKS: list[dict[str, object]] = [
         ],
     },
 ]
+
+REDACTION_USAGE_GUIDE: list[dict[str, str]] = [
+    {
+        "rule": "固定专有名词精确匹配",
+        "syntax": "每行填写一个完整名称或代号（如：鲲鹏智驾平台）",
+        "example_in": "本次路测依托鲲鹏智驾平台采集数据",
+        "example_out": "本次路测依托【已脱敏·敏感词#1】采集数据（返回后自动还原）",
+    },
+    {
+        "rule": "前缀 + 星号（*）通配屏蔽",
+        "syntax": "针对“固定前缀 + 随机编号”类无规律代号，使用星号 * 代替可变尾部（如：QH-*、PRJ-2026-*）",
+        "example_in": "测试车 QH-S9-008 与项目编号 PRJ-2026-AD12 参与出海联调",
+        "example_out": "测试车 【已脱敏·敏感词#1】 与项目编号 【已脱敏·敏感词#2】 参与出海联调",
+    },
+    {
+        "rule": "后缀 / 双向星号通配屏蔽",
+        "syntax": "支持“*后缀”或“前缀*后缀”（如：*-绝密、标定*参数表），星号自动停在空格或标点前，不会误删整句话",
+        "example_in": "附件含底盘控制-绝密及标定V3参数表",
+        "example_out": "附件含【已脱敏·敏感词#1】及【已脱敏·敏感词#2】",
+    },
+    {
+        "rule": "系统默认强制保护项",
+        "syntax": "无需手工填写，自动识别 17 位车架号、车牌号、身份证号、手机号、邮箱、银行卡号及高精度经纬度坐标",
+        "example_in": "联系人 zhang@demo.cn，手机 13812345678，车架号 LSVAA4182N2123456",
+        "example_out": "联系人 【已脱敏·电子邮箱#1】，手机 【已脱敏·联系电话#1】，车架号 【已脱敏·车辆识别代号#1】",
+    },
+]
+
+REDACTION_DEMO_SAMPLE = (
+    "启航新能源项目 PRJ-2026-AD08 拟将测试车 QH-S9-008（车架号 LSVAA4182N2123456，"
+    "高精度定位 31.230416, 121.473701）采集的数据发送至境外，联系人 zhang@qihang-auto.cn，"
+    "电话 13812345678，涉及底盘标定-绝密及激光雷达原始点云。"
+)
+
+_WILDCARD_BODY = r"[^\s，。；！？、：（）()【】《》“”\"'<>,;!?]{1,32}"
+
+
+def normalize_redaction_term(raw: str) -> str:
+    """Normalize full-width asterisk and collapse repeated wildcards."""
+    clean = (raw or "").strip().replace("＊", "*")
+    return re.sub(r"\*{2,}", "*", clean)
+
+
+def compile_alias_regex(aliases: list[str] | tuple[str, ...]) -> re.Pattern | None:
+    """Compile exact aliases and bounded wildcard rules (`QH-*`, `*-绝密`) into one safe regex.
+
+    Exact literals precede wildcard rules; every `*` expands to a bounded non-punctuation token
+    (1–32 chars) so a rule can never swallow an entire sentence or trigger catastrophic backtracking.
+    """
+    exact: list[str] = []
+    wild: list[str] = []
+    seen: set[str] = set()
+    for raw in aliases:
+        term = normalize_redaction_term(str(raw or ""))
+        if not term or term in seen:
+            continue
+        seen.add(term)
+        if "*" in term:
+            non_star = term.replace("*", "").strip()
+            if len(non_star) < 2:
+                continue
+            parts = [re.escape(seg) for seg in term.split("*")]
+            wild.append(_WILDCARD_BODY.join(parts))
+        else:
+            exact.append(re.escape(term))
+    exact.sort(key=len, reverse=True)
+    wild.sort(key=len, reverse=True)
+    combined = exact + wild
+    if not combined:
+        return None
+    return re.compile("|".join(combined), re.I)
 
 
 @contextmanager
@@ -243,9 +316,8 @@ class Redactor:
 
     def redact(self, text):
         # A single substitution over the original avoids re-matching placeholders.
-        rules = [("ORG", re.compile("|".join(map(re.escape, self.aliases)), re.I))]
-        if not self.aliases:
-            rules = []
+        alias_re = compile_alias_regex(self.aliases)
+        rules = [("ORG", alias_re)] if alias_re is not None else []
         rules += self.patterns
         spans = []
         for priority, (kind, pattern) in enumerate(rules):
@@ -315,6 +387,53 @@ KIND_LABELS_ZH = {
     "COORD": "高精度测绘坐标",
     "CREDENTIAL": "通信访问密钥标识",
 }
+
+
+def preview_redaction(text: str, aliases: tuple[str, ...] = ()) -> dict:
+    """Run real in-memory redaction + local restoration roundtrip and return a clean Chinese
+    display preview (zero internal placeholder tokens, zero external requests)."""
+    if not text or not text.strip():
+        return {
+            "redacted_preview": "",
+            "restored_verified": True,
+            "total": 0,
+            "by_kind": {},
+            "labels": [],
+        }
+    r = Redactor(aliases)
+    redacted = r.redact(text)
+    restored_ok = r.restore(redacted) == text
+
+    # Map internal markers back to readable Chinese preview tags for UI inspection
+    kind_seq: Counter[str] = Counter()
+    marker_kind: dict[str, str] = {}
+    alias_re = compile_alias_regex(r.aliases)
+    rules = [("ORG", alias_re)] if alias_re is not None else []
+    rules += r.patterns
+    # Reconstruct kind per distinct matched original value deterministically
+    val_to_kind: dict[str, str] = {}
+    for _priority, (kind, pat) in enumerate(rules):
+        for m in pat.finditer(text):
+            val = m.group()
+            if val not in val_to_kind:
+                val_to_kind[val] = kind
+    display_text = redacted
+    for marker, orig_val in r.mapping.items():
+        k = val_to_kind.get(orig_val, "ORG")
+        marker_kind[marker] = k
+        kind_seq[k] += 1
+        tag_label = "自定义敏感词" if k == "ORG" else KIND_LABELS_ZH.get(k, "敏感信息")
+        display_text = display_text.replace(marker, f"【已脱敏·{tag_label}#{kind_seq[k]}】")
+
+    by_kind = {k: int(v) for k, v in r.counts.items() if v}
+    labels = [f"{KIND_LABELS_ZH.get(k, k)} {v} 处" for k, v in by_kind.items()]
+    return {
+        "redacted_preview": display_text,
+        "restored_verified": restored_ok,
+        "total": int(sum(by_kind.values())),
+        "by_kind": by_kind,
+        "labels": labels,
+    }
 
 
 def summarize_redaction(text: str, aliases: tuple[str, ...] = ()) -> dict:

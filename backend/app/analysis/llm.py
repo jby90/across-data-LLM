@@ -209,15 +209,33 @@ class LlmResult:
         return self.prompt_tokens + self.completion_tokens
 
 
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.S | re.I)
+
+
 def parse_model_json(content: str) -> dict[str, Any]:
-    """解析模型返回的 JSON;容忍代码围栏和非法反斜杠转义(只修格式,不改内容)。"""
-    text = content.strip()
+    """解析模型返回的 JSON;容忍思考块、代码围栏、前后说明文字与非法反斜杠转义(只修格式,不改内容)。"""
+    text = _THINK_BLOCK_RE.sub("", content or "").strip()
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text).strip()
+    elif "```" in text:
+        m_fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
+        if m_fence:
+            text = m_fence.group(1).strip()
+
+    def _loads(raw: str) -> Any:
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return json.loads(_BAD_ESCAPE.sub(r"\\\\", raw))
+
     try:
-        data = json.loads(text)
+        data = _loads(text)
     except json.JSONDecodeError:
-        data = json.loads(_BAD_ESCAPE.sub(r"\\\\", text))
+        first, last = text.find("{"), text.rfind("}")
+        if first >= 0 and last > first:
+            data = _loads(text[first : last + 1])
+        else:
+            raise
     if not isinstance(data, dict):
         raise ValueError("模型未返回 JSON 对象")
     return data

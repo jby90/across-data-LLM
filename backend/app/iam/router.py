@@ -29,6 +29,7 @@ from app.iam.schemas import (
     PasswordChangeRequest,
     PortalExchangeRequest,
     PortalRegisterRequest,
+    RedactionPreviewIn,
     RedactionTermsIn,
     TokenResponse,
     TrialPromoteIn,
@@ -492,7 +493,11 @@ async def _require_user_org(p: Principal, session: AsyncSession) -> Organization
 def _build_org_settings_out(org: Organization, role: Role) -> dict:
     from app.core.config import get_settings
     from app.core.org_llm_crypto import ORG_LLM_PRESETS, org_llm_status_summary
-    from app.core.redaction import AUTOMOTIVE_REDACTION_PRESET_PACKS
+    from app.core.redaction import (
+        AUTOMOTIVE_REDACTION_PRESET_PACKS,
+        REDACTION_DEMO_SAMPLE,
+        REDACTION_USAGE_GUIDE,
+    )
 
     can_manage = role == Role.MEMBER
     llm_info = org_llm_status_summary(org)
@@ -514,6 +519,8 @@ def _build_org_settings_out(org: Organization, role: Role) -> dict:
             "builtin_enabled": bool(getattr(org, "builtin_redaction_enabled", True)),
             "custom_terms": list(org.llm_redaction_terms or []),
             "preset_packs": AUTOMOTIVE_REDACTION_PRESET_PACKS,
+            "usage_guide": REDACTION_USAGE_GUIDE,
+            "demo_sample": REDACTION_DEMO_SAMPLE,
         },
         "enterprise_doc_vault_enabled": bool(get_settings().enterprise_doc_vault_enabled),
     }
@@ -538,9 +545,12 @@ async def save_user_org_llm(
     from datetime import UTC, datetime
 
     from app.audit.service import set_detail
+    from app.core.config import get_settings
     from app.core.org_llm_crypto import (
+        LOCAL_NO_AUTH_KEY,
         ORG_LLM_PRESETS,
         encrypt_api_key,
+        is_private_or_loopback_url,
         mask_api_key,
         validate_custom_llm_base_url,
         validate_custom_llm_model,
@@ -561,6 +571,7 @@ async def save_user_org_llm(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
 
+    allow_local_no_key = bool(get_settings().allow_private_llm_endpoints) and is_private_or_loopback_url(clean_url)
     raw_key = (body.api_key or "").strip()
     if raw_key:
         try:
@@ -571,6 +582,9 @@ async def save_user_org_llm(
     elif org.custom_llm_api_key_enc:
         enc_key = org.custom_llm_api_key_enc
         key_hint = org.custom_llm_key_hint or "已配置密钥"
+    elif allow_local_no_key:
+        enc_key = encrypt_api_key(LOCAL_NO_AUTH_KEY)
+        key_hint = mask_api_key(LOCAL_NO_AUTH_KEY)
     else:
         raise HTTPException(422, "首次配置请填写有效的模型服务访问密钥")
 
@@ -634,6 +648,7 @@ async def clear_user_org_llm(
         )
     )
     org.custom_llm_enabled = False
+    org.custom_llm_provider = None
     org.custom_llm_base_url = None
     org.custom_llm_model = None
     org.custom_llm_api_key_enc = None
@@ -654,8 +669,11 @@ async def test_user_org_llm(
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
     from app.analysis.llm import LlmUnavailableError, post_model
+    from app.core.config import get_settings
     from app.core.org_llm_crypto import (
+        LOCAL_NO_AUTH_KEY,
         decrypt_api_key,
+        is_private_or_loopback_url,
         validate_custom_llm_base_url,
         validate_custom_llm_model,
     )
@@ -673,6 +691,8 @@ async def test_user_org_llm(
     raw_key = (body.api_key or "").strip()
     if not raw_key:
         raw_key = decrypt_api_key(org.custom_llm_api_key_enc) or ""
+    if not raw_key and bool(get_settings().allow_private_llm_endpoints) and is_private_or_loopback_url(clean_url):
+        raw_key = LOCAL_NO_AUTH_KEY
     if not raw_key:
         raise HTTPException(422, "请先输入访问密钥后再测试连接")
 
@@ -743,3 +763,45 @@ async def save_user_org_redaction(
         summary=f"更新企业“{service.strip_trial_org_suffix(updated_org.name)}”出站脱敏保护词库（自定义词 {len(body.terms)} 条）",
     )
     return _build_org_settings_out(updated_org, p.role)
+
+
+@user_router.post("/org-settings/redaction/preview", summary="本地试算数据出站脱敏效果（不发送外部请求）")
+async def preview_user_org_redaction(
+    body: RedactionPreviewIn,
+    p: Principal = Depends(principal_for(AUD_USER, Role.MEMBER)),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    from types import SimpleNamespace
+
+    from app.core.redaction import (
+        normalize_redaction_term,
+        org_redaction_aliases,
+        preview_redaction,
+    )
+
+    if p.role != Role.MEMBER:
+        raise HTTPException(403, "查看账号只能查看，不能新建或修改")
+    org = await _require_user_org(p, session)
+    if "\x00" in body.text:
+        raise HTTPException(422, "试测文本包含无效控制字符")
+    if body.terms is not None:
+        eff_terms = []
+        for raw_t in body.terms:
+            if "\x00" in raw_t:
+                raise HTTPException(422, "试测词条包含无效控制字符")
+            nt = normalize_redaction_term(raw_t)
+            if nt and len(nt.replace("*", "")) >= 2:
+                eff_terms.append(nt)
+    else:
+        eff_terms = list(org.llm_redaction_terms or [])
+    eff_builtin = (
+        bool(getattr(org, "builtin_redaction_enabled", True))
+        if body.builtin_redaction_enabled is None
+        else bool(body.builtin_redaction_enabled)
+    )
+    probe_org = SimpleNamespace(
+        name=org.name,
+        builtin_redaction_enabled=eff_builtin,
+        llm_redaction_terms=eff_terms,
+    )
+    return preview_redaction(body.text, org_redaction_aliases(probe_org))

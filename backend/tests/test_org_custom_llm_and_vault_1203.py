@@ -334,3 +334,286 @@ async def test_enterprise_policy_vault_crud_rls_and_chat_attach(client, seed, se
     monkeypatch.setattr(get_settings(), "enterprise_doc_vault_enabled", False)
     r_disabled = await client.get("/api/user/policy-docs", headers=bearer(a_member_tok))
     assert r_disabled.status_code in (403, 404)
+
+
+def test_redaction_wildcard_rules_bounded_and_lossless_restore():
+    from app.core.redaction import preview_redaction
+
+    text = (
+        "本项目涉及车型 QH-S9-2026 与研发代号 PRJ-2026-AD08，以及文件《电池方案-绝密》。"
+        "路测车辆 VIN 为 LSVFA49J2P2012345，坐标 31.284926, 121.168493，"
+        "联系人 13812345678（ad@example-oem.cn）。正常句子不应被吃掉。"
+    )
+    aliases = ["QH-*", "PRJ-2026-＊", "*-绝密", "*"]  # bare "*" must be safely ignored
+    red = Redactor(aliases)
+    masked = red.redact(text)
+
+    assert "QH-S9-2026" not in masked
+    assert "PRJ-2026-AD08" not in masked
+    assert "电池方案-绝密" not in masked
+    assert "LSVFA49J2P2012345" not in masked
+    assert "31.284926" not in masked
+    assert "13812345678" not in masked
+    assert "ad@example-oem.cn" not in masked
+    # Bounded matching must NOT eat neighboring punctuation or unrelated Chinese prose
+    assert "正常句子不应被吃掉。" in masked
+    assert "本项目涉及车型 " in masked
+    assert red.restore(masked) == text
+
+    prev = preview_redaction(text, aliases)
+    assert prev["restored_verified"] is True
+    assert prev["total"] >= 6
+    assert "__CYSH_SECRET_" not in prev["redacted_preview"]
+    assert "【已脱敏·" in prev["redacted_preview"]
+    assert "QH-S9-2026" not in prev["redacted_preview"]
+    assert "PRJ-2026-AD08" not in prev["redacted_preview"]
+    assert "正常句子不应被吃掉。" in prev["redacted_preview"]
+
+
+@pytest.mark.asyncio
+async def test_phase1_redaction_preview_wildcards_and_usage_guide(client, seed, session_factory):
+    async with session_factory() as s:
+        await service.create_user(
+            s,
+            email="a-viewer-p1@example.com",
+            display_name="只读查看三",
+            password=PASSWORD,
+            role=Role.VIEWER,
+            org_id=seed["org_a"].id,
+        )
+
+    member_tok = await login(client, "user", "a-member@example.com")
+    viewer_tok = await login(client, "user", "a-viewer-p1@example.com")
+
+    # Org settings returns usage_guide, demo_sample & local_ollama preset
+    r_cfg = await client.get("/api/user/org-settings", headers=bearer(member_tok))
+    assert r_cfg.status_code == 200
+    cfg = r_cfg.json()
+    assert len(cfg["redaction"]["usage_guide"]) >= 3
+    assert cfg["redaction"]["demo_sample"]
+    preset_ids = {p["provider"] for p in cfg["llm_presets"]}
+    assert "local_ollama" in preset_ids
+
+    # Reject overly broad wildcards (< 2 non-* chars)
+    for bad_term in ["*", "**", "A*", "*1"]:
+        r_bad = await client.put(
+            "/api/user/org-settings/redaction",
+            json={"terms": [bad_term], "builtin_redaction_enabled": True},
+            headers=bearer(member_tok),
+        )
+        assert r_bad.status_code == 422, f"{bad_term} should be 422, got {r_bad.status_code}"
+
+    # Full-width wildcard is normalized to half-width "*" and persisted cleanly
+    r_save = await client.put(
+        "/api/user/org-settings/redaction",
+        json={"terms": ["QH-＊", "PRJ-2026-*", "*-绝密"], "builtin_redaction_enabled": True},
+        headers=bearer(member_tok),
+    )
+    assert r_save.status_code == 200
+    assert r_save.json()["redaction"]["custom_terms"] == ["QH-*", "PRJ-2026-*", "*-绝密"]
+
+    # Local preview sandbox works without external LLM calls & restores cleanly
+    r_prev = await client.post(
+        "/api/user/org-settings/redaction/preview",
+        json={
+            "text": "测试车型 QH-S9-008（项目 PRJ-2026-AD08，文件 方案-绝密）手机号 13900001111。",
+            "terms": ["QH-*", "PRJ-2026-*", "*-绝密"],
+            "builtin_redaction_enabled": True,
+        },
+        headers=bearer(member_tok),
+    )
+    assert r_prev.status_code == 200, r_prev.text
+    pv = r_prev.json()
+    assert pv["restored_verified"] is True
+    assert pv["total"] >= 4
+    assert "__CYSH_SECRET_" not in pv["redacted_preview"]
+    assert "QH-S9-008" not in pv["redacted_preview"]
+    assert "13900001111" not in pv["redacted_preview"]
+
+    # NUL byte rejected cleanly with 422 (never 500)
+    r_nul = await client.post(
+        "/api/user/org-settings/redaction/preview",
+        json={"text": "bad\x00text"},
+        headers=bearer(member_tok),
+    )
+    assert r_nul.status_code == 422
+
+    # Viewer gets 403 on preview POST
+    r_v = await client.post(
+        "/api/user/org-settings/redaction/preview",
+        json={"text": "测试脱敏"},
+        headers=bearer(viewer_tok),
+    )
+    assert r_v.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_phase1_policy_vault_folders_crud_isolation_and_rbac(client, seed, session_factory):
+    async with session_factory() as s:
+        await service.create_user(
+            s,
+            email="a-viewer-vault@example.com",
+            display_name="制度只读员",
+            password=PASSWORD,
+            role=Role.VIEWER,
+            org_id=seed["org_a"].id,
+        )
+
+    a_tok = await login(client, "user", "a-member@example.com")
+    v_tok = await login(client, "user", "a-viewer-vault@example.com")
+    b_tok = await login(client, "user", "b-admin@example.com")
+
+    # Default 6 folders are visible to both member and viewer
+    r_f0 = await client.get("/api/user/policy-folders", headers=bearer(v_tok))
+    assert r_f0.status_code == 200
+    names0 = [f["name"] for f in r_f0.json()]
+    assert len(names0) >= 6
+    assert "数据安全管理制度" in names0 and "其他内部资料" in names0
+
+    # Viewer cannot create/rename/delete folders
+    assert (
+        await client.post("/api/user/policy-folders", json={"name": "研发目录"}, headers=bearer(v_tok))
+    ).status_code == 403
+
+    # Member creates custom folder
+    r_create = await client.post(
+        "/api/user/policy-folders",
+        json={"name": "欧洲出口专项制度"},
+        headers=bearer(a_tok),
+    )
+    assert r_create.status_code == 201, r_create.text
+    assert any(f["name"] == "欧洲出口专项制度" and not f["is_default"] for f in r_create.json())
+
+    # Cross-tenant org_b MUST NOT see org_a's custom folder
+    r_fb = await client.get("/api/user/policy-folders", headers=bearer(b_tok))
+    assert r_fb.status_code == 200
+    assert all(f["name"] != "欧洲出口专项制度" for f in r_fb.json())
+
+    # Upload doc into custom folder & filter by ?category=
+    doc_bytes = "《欧盟车型车联网数据出境专项规范》\n第一条 欧洲市场车端遥测数据需完成合规留痕。".encode()
+    r_up = await client.post(
+        "/api/user/policy-docs?filename=欧盟专项规范.txt&category=欧洲出口专项制度",
+        content=doc_bytes,
+        headers={**bearer(a_tok), "Content-Type": "application/octet-stream"},
+    )
+    assert r_up.status_code == 201, r_up.text
+    doc_id = r_up.json()["id"]
+
+    r_filtered = await client.get(
+        "/api/user/policy-docs?category=欧洲出口专项制度", headers=bearer(a_tok)
+    )
+    assert r_filtered.status_code == 200
+    assert [d["id"] for d in r_filtered.json()] == [doc_id]
+
+    # NUL byte in category query returns 422 (zero HTTP 500)
+    r_nul_cat = await client.get("/api/user/policy-docs?category=%00", headers=bearer(a_tok))
+    assert r_nul_cat.status_code == 422
+
+    # Rename custom folder atomically moves its docs
+    r_ren = await client.patch(
+        "/api/user/policy-folders/欧洲出口专项制度",
+        json={"new_name": "欧盟与英国出口制度"},
+        headers=bearer(a_tok),
+    )
+    assert r_ren.status_code == 200, r_ren.text
+    assert any(
+        f["name"] == "欧盟与英国出口制度" and f["doc_count"] == 1 for f in r_ren.json()
+    )
+    r_after_ren = await client.get(
+        "/api/user/policy-docs?category=欧盟与英国出口制度", headers=bearer(a_tok)
+    )
+    assert len(r_after_ren.json()) == 1
+
+    # Default folders cannot be renamed or deleted (409)
+    assert (
+        await client.patch(
+            "/api/user/policy-folders/数据安全管理制度",
+            json={"new_name": "改名测试"},
+            headers=bearer(a_tok),
+        )
+    ).status_code == 409
+    assert (
+        await client.delete("/api/user/policy-folders/数据安全管理制度", headers=bearer(a_tok))
+    ).status_code == 409
+
+    # Delete custom folder safely moves docs to 其他内部资料 without deleting docs
+    r_del = await client.delete("/api/user/policy-folders/欧盟与英国出口制度", headers=bearer(a_tok))
+    assert r_del.status_code == 200, r_del.text
+    assert all(f["name"] != "欧盟与英国出口制度" for f in r_del.json())
+    r_fallback = await client.get(
+        "/api/user/policy-docs?category=其他内部资料", headers=bearer(a_tok)
+    )
+    assert any(d["id"] == doc_id for d in r_fallback.json())
+
+
+@pytest.mark.asyncio
+async def test_phase1_local_private_small_model_optional_key_vs_saas_guard(
+    client, seed, session_factory, monkeypatch
+):
+    settings = get_settings()
+    a_tok = await login(client, "user", "a-member@example.com")
+
+    # 1) Public SaaS mode: loopback local_ollama URL MUST be blocked with 422
+    monkeypatch.setattr(settings, "allow_private_llm_endpoints", False)
+    r_saas_block = await client.put(
+        "/api/user/org-settings/llm",
+        json={
+            "enabled": True,
+            "provider": "local_ollama",
+            "base_url": "http://127.0.0.1:11434/v1",
+            "model": "qwen2.5:7b",
+            "api_key": "",
+        },
+        headers=bearer(a_tok),
+    )
+    assert r_saas_block.status_code == 422
+
+    # 2) On-premise private mode: loopback local_ollama URL with blank key saves as 本地免密钥模式
+    monkeypatch.setattr(settings, "allow_private_llm_endpoints", True)
+    r_local_ok = await client.put(
+        "/api/user/org-settings/llm",
+        json={
+            "enabled": True,
+            "provider": "local_ollama",
+            "base_url": "http://127.0.0.1:11434/v1",
+            "model": "qwen2.5:7b",
+            "api_key": "",
+        },
+        headers=bearer(a_tok),
+    )
+    assert r_local_ok.status_code == 200, r_local_ok.text
+    llm_cfg = r_local_ok.json()["llm"]
+    assert llm_cfg["enabled"] is True
+    assert llm_cfg["provider"] == "local_ollama"
+    assert llm_cfg["key_hint"] == "本地免密钥模式"
+    assert llm_cfg["private_endpoints_allowed"] is True
+
+    # 3) Even in private mode, public HTTPS endpoints STILL require a real API key (blank rejected!)
+    await client.delete("/api/user/org-settings/llm", headers=bearer(a_tok))
+    r_pub_nokey = await client.put(
+        "/api/user/org-settings/llm",
+        json={
+            "enabled": True,
+            "provider": "deepseek",
+            "base_url": "https://api.deepseek.com/v1",
+            "model": "deepseek-chat",
+            "api_key": "",
+        },
+        headers=bearer(a_tok),
+    )
+    assert r_pub_nokey.status_code == 422
+
+
+def test_parse_model_json_local_small_model_think_and_prose_tolerance():
+    from app.analysis.llm import parse_model_json
+
+    assert parse_model_json('<think>先分析一下意图</think>\n{"intents":["ask_law"],"law_country":"新加坡"}') == {
+        "intents": ["ask_law"],
+        "law_country": "新加坡",
+    }
+    assert parse_model_json('好的，以下为结构化结果：\n```json\n{"reply":"正常"}\n```') == {"reply": "正常"}
+    assert parse_model_json('分析如下：{"paragraphs":[{"text":"符合规定","cites":[1]}]} 以上。') == {
+        "paragraphs": [{"text": "符合规定", "cites": [1]}]
+    }
+
+

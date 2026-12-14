@@ -95,9 +95,23 @@ class RedactionTermsIn(BaseModel):
     @field_validator("terms")
     @classmethod
     def validate_terms(cls, terms):
-        if any(not 2 <= len(v.strip()) <= 200 or "\x00" in v for v in terms):
-            raise ValueError("每个词应为 2–200 字符")
-        return list(dict.fromkeys(v.strip() for v in terms))
+        from app.core.redaction import normalize_redaction_term
+
+        cleaned: list[str] = []
+        for raw in terms:
+            v = normalize_redaction_term(raw)
+            if not 2 <= len(v) <= 200 or "\x00" in v or "\n" in v or "\r" in v:
+                raise ValueError("每个词应为 2–200 字符")
+            if "*" in v and len(v.replace("*", "").strip()) < 2:
+                raise ValueError("通配脱敏规则至少须包含 2 个有效前缀或关键词字符（例如 QH-*）")
+            cleaned.append(v)
+        return list(dict.fromkeys(cleaned))
+
+
+class RedactionPreviewIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    terms: list[str] | None = Field(default=None, max_length=100)
+    builtin_redaction_enabled: bool | None = None
 
 
 class EnterpriseLlmConfigIn(BaseModel):
