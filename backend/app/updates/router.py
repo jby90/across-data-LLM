@@ -859,7 +859,11 @@ async def _build_sla_linkage_report(session: AsyncSession) -> dict:
     from app.admission.router import SHOWN, _basis, amount_conflicts, legal_basis
     from app.analysis.workflow_engine import country_name_zh
     from app.knowledge.whitepaper import CountryWhitepaper
-    from app.sources.attention import manual_check_state, site_attention_of
+    from app.sources.attention import (
+        is_global_auto_window_active,
+        manual_check_state,
+        site_attention_of,
+    )
     from app.sources.models import SourceSite
 
     def _capped_pct(numerator: int, denominator: int) -> float:
@@ -887,8 +891,9 @@ async def _build_sla_linkage_report(session: AsyncSession) -> dict:
     )
     enabled_sites = [s for s in monitor_sites if s.enabled]
     active_sites = len(enabled_sites)
+    auto_active = await is_global_auto_window_active(session, now)
     failed_sites = sum(
-        1 for s in enabled_sites if site_attention_of(s, now) is not None
+        1 for s in enabled_sites if site_attention_of(s, now, auto_window_active=auto_active) is not None
     )
     manual_check_sites = 0
     manual_due_sites = 0

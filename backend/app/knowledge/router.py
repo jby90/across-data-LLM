@@ -3683,11 +3683,16 @@ async def admin_knowledge_posture(
         if cc:
             forms_by_cc[cc] = forms_by_cc.get(cc, 0) + 1
 
-    from app.sources.attention import manual_check_state, site_attention_of
+    from app.sources.attention import (
+        is_global_auto_window_active,
+        manual_check_state,
+        site_attention_of,
+    )
     from app.updates.router import sla as updates_sla
 
     site_rows = await session.execute(select(SourceSite).where(SourceSite.enabled.is_(True)))
     monitor_sites = list(site_rows.scalars().all())
+    auto_active = await is_global_auto_window_active(session, now)
     sites_total_by_cc: dict[str, int] = {}
     sites_attention_by_cc: dict[str, int] = {}
     attention_sites_total = 0
@@ -3701,7 +3706,7 @@ async def admin_knowledge_posture(
             manual_check_sites_total += 1
             if is_due and s.terms_status == "approved":
                 manual_due_sites_total += 1
-        att = site_attention_of(s, now)
+        att = site_attention_of(s, now, auto_window_active=auto_active)
         if s.enabled and att:
             sites_attention_by_cc[cc] = sites_attention_by_cc.get(cc, 0) + 1
             attention_sites_total += 1

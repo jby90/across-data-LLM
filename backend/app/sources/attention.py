@@ -62,6 +62,8 @@ def attention_of(
     manual_check_mode: bool = False,
     manual_checked_at: datetime | str | None = None,
     manual_check_interval_days: int = MANUAL_CHECK_INTERVAL_DAYS,
+    auto_window_active: bool = True,
+    can_crawl: bool = True,
 ) -> str | None:
     """A short sentence for the administrator, or None when nothing needs doing."""
     if terms_status == "rejected":
@@ -70,6 +72,8 @@ def attention_of(
         return "已登记，待审核该站点的使用条款后启用定期监测"
     if not enabled:
         return None  # 管理员主动停用
+    if not can_crawl:
+        return "来源使用条款尚未在生产环境确认，请确认条款后启用检查"
     if manual_check_mode:
         interval_days = max(1, int(manual_check_interval_days or MANUAL_CHECK_INTERVAL_DAYS))
         checked_dt = parse_manual_checked_at(manual_checked_at)
@@ -84,13 +88,34 @@ def attention_of(
             f"已自动重试 {consecutive_failures} 次仍无法读取，"
             "请检查站点是否改版，或在可访问该站点的网络环境下重试"
         )
-    if last_run_at is not None and now - last_run_at > timedelta(hours=2 * interval_hours):
+    if (
+        auto_window_active
+        and last_run_at is not None
+        and now - last_run_at > timedelta(hours=2 * interval_hours)
+    ):
         return "超过两个监测周期没有成功更新"
     return None
 
 
-def site_attention_of(site: Any, now: datetime) -> str | None:
+async def is_global_auto_window_active(session: Any, now: datetime) -> bool:
+    """Return True if the global 72h background auto-collection window is currently open."""
+    from app.sources.models import AutoUpdateWindow
+
+    row = await session.get(AutoUpdateWindow, "global")
+    if row is None or row.enabled_until is None:
+        return False
+    until = row.enabled_until
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=UTC)
+    return until > now
+
+
+def site_attention_of(
+    site: Any, now: datetime, *, auto_window_active: bool = True
+) -> str | None:
     """Evaluate ``attention_of`` directly from a ``SourceSite`` row and its ``config``."""
+    from app.sources.permissions import terms_permit_crawl
+
     cfg = getattr(site, "config", None) or {}
     iv_days = int(cfg.get("manual_check_interval_days") or MANUAL_CHECK_INTERVAL_DAYS)
     return attention_of(
@@ -103,4 +128,6 @@ def site_attention_of(site: Any, now: datetime) -> str | None:
         manual_check_mode=bool(cfg.get("manual_check_mode", False)),
         manual_checked_at=cfg.get("manual_checked_at"),
         manual_check_interval_days=iv_days,
+        auto_window_active=auto_window_active,
+        can_crawl=terms_permit_crawl(site),
     )

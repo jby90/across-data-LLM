@@ -130,6 +130,20 @@ async function triggerRunNow(site: SiteOut) {
   }
 }
 
+async function confirmSiteTerms(site: SiteOut) {
+  try {
+    await api.post(`/admin/sites/${site.id}/terms`, {
+      status: 'approved',
+      approval_scope: 'production',
+      note: '管理员确认官方公开法规门户使用条款，允许定期监测与单次检查',
+    })
+    ElMessage.success('已确认该官方站点使用条款，现可执行立即检查或定期监测')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  }
+}
+
 async function load() {
   loading.value = true
   try {
@@ -501,10 +515,15 @@ onUnmounted(() => {
       <el-table-column label="最近更新时间" width="168" class-name="cy-col-nowrap">
         <template #default="{ row }">{{ fmt(row.manual_checked_at || row.latest_discovered_at || row.last_run_at || row.terms_decided_at) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="176" :fixed="isMobile ? false : 'right'" class-name="cy-col-nowrap cy-col-ops">
+      <el-table-column label="操作" width="212" :fixed="isMobile ? false : 'right'" class-name="cy-col-nowrap cy-col-ops">
         <template #default="{ row }">
           <div class="site-ops">
-            <el-button v-if="row.manual_check_mode && row.manual_due" link type="warning" size="small" data-testid="btn-confirm-manual-check" @click="confirmManualCheck(row, true)">确认已核查</el-button>
+            <el-button v-if="row.terms_status !== 'rejected' && row.can_crawl === false" link type="warning" size="small" data-testid="btn-confirm-terms" @click="confirmSiteTerms(row)">确认条款</el-button>
+            <el-button v-else-if="row.manual_check_mode && row.manual_due" link type="warning" size="small" data-testid="btn-confirm-manual-check" @click="confirmManualCheck(row, true)">确认已核查</el-button>
+            <template v-else-if="row.attention && row.consecutive_failures >= 3 && !row.manual_check_mode && row.terms_status === 'approved'">
+              <el-button link type="warning" size="small" data-testid="btn-switch-manual" @click="confirmManualCheck(row, true)">转人工核查</el-button>
+              <el-button v-if="row.enabled" link type="primary" size="small" @click="triggerRunNow(row)">立即检查</el-button>
+            </template>
             <el-button v-else-if="row.attention && row.enabled && row.terms_status === 'approved'" link type="primary" size="small" @click="triggerRunNow(row)">立即检查</el-button>
             <el-button v-else-if="row.document_count > 0" link type="primary" size="small" @click="goDocuments(row)">查看收录文件</el-button>
             <el-button v-else link type="primary" size="small" @click="showRuns(row)">检查记录</el-button>
@@ -512,11 +531,12 @@ onUnmounted(() => {
               <el-button link size="small">更多</el-button>
               <template #dropdown>
                 <el-dropdown-menu>
+                  <el-dropdown-item v-if="row.terms_status !== 'rejected' && row.can_crawl === false" @click="confirmSiteTerms(row)">确认来源使用条款（允许检查）</el-dropdown-item>
                   <el-dropdown-item v-if="row.manual_check_mode && row.terms_status === 'approved'" @click="confirmManualCheck(row, true)">确认今日已完成人工核查（顺延 30 天）</el-dropdown-item>
                   <el-dropdown-item v-if="row.manual_check_mode && row.terms_status === 'approved'" @click="confirmManualCheck(row, false)">恢复后台自动巡检模式</el-dropdown-item>
                   <el-dropdown-item v-if="!row.manual_check_mode && row.terms_status === 'approved'" @click="confirmManualCheck(row, true)">切换为 30 天人工定期核查（防爬官网）</el-dropdown-item>
-                  <el-dropdown-item v-if="row.enabled && row.terms_status === 'approved'" @click="triggerRunNow(row)">立即检查更新</el-dropdown-item>
-                  <el-dropdown-item v-if="row.terms_status === 'approved'" @click="toggleEnabled(row)">{{ row.enabled ? '暂停定期自动检查' : '恢复定期自动检查' }}</el-dropdown-item>
+                  <el-dropdown-item v-if="row.enabled && row.terms_status === 'approved' && row.can_crawl !== false" @click="triggerRunNow(row)">立即检查更新</el-dropdown-item>
+                  <el-dropdown-item v-if="row.terms_status === 'approved' && row.can_crawl !== false" @click="toggleEnabled(row)">{{ row.enabled ? '暂停定期自动检查' : '恢复定期自动检查' }}</el-dropdown-item>
                   <el-dropdown-item v-if="row.document_count > 0" @click="goDocuments(row)">查看已收录法规</el-dropdown-item>
                   <el-dropdown-item @click="showRuns(row)">查看历史检查记录</el-dropdown-item>
                 </el-dropdown-menu>

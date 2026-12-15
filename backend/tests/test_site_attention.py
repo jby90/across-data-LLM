@@ -35,6 +35,11 @@ def test_a_blocked_site_is_retried_first_and_reminded_only_after_repeated_failur
 def test_a_site_that_stopped_updating_is_flagged_after_two_cycles():
     assert _site(last_run_at=NOW - timedelta(hours=2 * 72 - 1)) is None
     assert "两个监测周期" in _site(last_run_at=NOW - timedelta(hours=2 * 72 + 1))
+    # When global background auto-collection window is intentionally silenced (off), do not false-alarm on schedule staleness
+    assert _site(last_run_at=NOW - timedelta(hours=2 * 72 + 1), auto_window_active=False) is None
+    # Real repeated failures and unconfirmed production terms still raise attention even when silent
+    assert "自动重试" in _site(consecutive_failures=FAILURES_BEFORE_REMINDER, auto_window_active=False)
+    assert "生产环境确认" in _site(can_crawl=False, auto_window_active=False)
 
 
 def test_rejected_or_deliberately_disabled_sites_are_left_alone():

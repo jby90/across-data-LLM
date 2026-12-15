@@ -152,6 +152,14 @@ class SiteOut(BaseModel):
     sample_titles: list[str] = Field(default_factory=list)
     doc_types: list[str] = Field(default_factory=list)
     latest_discovered_at: datetime | None = None
+    auto_window_active: bool = Field(default=True, exclude=True)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def can_crawl(self) -> bool:
+        from app.sources.permissions import terms_permit_crawl
+
+        return terms_permit_crawl(self)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -169,6 +177,8 @@ class SiteOut(BaseModel):
             manual_check_interval_days=int(
                 cfg.get("manual_check_interval_days") or MANUAL_CHECK_INTERVAL_DAYS
             ),
+            auto_window_active=self.auto_window_active,
+            can_crawl=self.can_crawl,
         )
 
     @computed_field  # type: ignore[prop-decorator]

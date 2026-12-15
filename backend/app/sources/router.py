@@ -190,9 +190,13 @@ async def _attach_doc_summaries(session: AsyncSession, sites: list[SourceSite]) 
             dtypes = [norm_default]
         return len(seen_ids), titles, dtypes, latest_dt
 
+    from app.sources.attention import is_global_auto_window_active
+
+    auto_active = await is_global_auto_window_active(session, datetime.now(UTC))
     out: list[SiteOut] = []
     for s in sites:
         item = SiteOut.model_validate(s)
+        item.auto_window_active = auto_active
         matched = list(by_site.get(s.id, []))
         if not matched:
             is_single_import = s.strategy == "DIRECT" and not s.enabled
@@ -297,6 +301,7 @@ async def set_auto_update_window(
         },
     )
     await session.commit()
+    invalidate_sites_cache()
     return _serialize_auto_window(row, can_manage=True, now=now)
 
 

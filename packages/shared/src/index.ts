@@ -214,6 +214,7 @@ export function createClient(side: Side, onUnauthorized: () => void) {
 
 export interface SiteOut {
   terms_approval_scope?: 'legacy' | 'development' | 'production'
+  can_crawl?: boolean
   id: string
   country_code: string
   publisher: string

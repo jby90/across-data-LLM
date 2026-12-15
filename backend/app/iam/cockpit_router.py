@@ -486,6 +486,9 @@ async def cockpit_overview(
     attention_sites_total = 0
     manual_check_sites_total = 0
     manual_due_sites_total = 0
+    from app.sources.attention import is_global_auto_window_active
+
+    auto_active = await is_global_auto_window_active(session, now)
     for s in monitor_sites:
         cc = s.country_code
         sites_total_by_cc[cc] = sites_total_by_cc.get(cc, 0) + 1
@@ -494,7 +497,7 @@ async def cockpit_overview(
             manual_check_sites_total += 1
             if is_due and s.terms_status == "approved":
                 manual_due_sites_total += 1
-        att = site_attention_of(s, now)
+        att = site_attention_of(s, now, auto_window_active=auto_active)
         if s.enabled and att:
             sites_attention_by_cc[cc] = sites_attention_by_cc.get(cc, 0) + 1
             attention_sites_total += 1
