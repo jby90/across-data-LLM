@@ -30,7 +30,7 @@ _NAV_TOKENS = re.compile(
     r"议会服务秘书处\s*(?:最近一次修订载于《联邦官方公报》\s*\d{2}-\d{2}-\d{4}\s*)?(?:\d{1,4}\s+de\s+\d{1,4})?|"
     r"(?:最近一次修订|新条例)载于《联邦官方公报》\s*\d{2}-\d{2}-\d{4}(?:\s*\d{1,4}\s+de\s+\d{1,4})?|"
     r"\(\s*GU\s+n\.\s*\d+\s+del\s+\d{1,2}-\d{1,2}-\d{4}(?:\s*-\s*Suppl\.\s*Ordinario\s*n\.\s*\d+)?\s*\)|"
-    r"(?:在\s*LiDO\s*中显示关系|创建永久链接|显示(?:立法|法规)?技术信息[….\s]*|打印该(?:规章|法规)(?:组成)?部分|保存该(?:规章|法规)(?:组成)?部分)\s*|"
+    r"(?:在\s*LiDO\s*中显示(?:相关)?(?:关系|关联|文件|信息)|显示\s*LiDO\s*中的?(?:相关)?(?:关系|关联|文件|信息)|创建永久链接|显示(?:法律|立法|法规)?技术信息[….\s]*|打印该?(?:规章|法规)(?:组成)?部分|保存该?(?:规章|法规)(?:组成)?部分|展开全部内容[／/]?收起全部内容|Expand\s+all(?:\s+content)?\s*/\s*collapse\s+all(?:\s+content)?)\s*|"
     r"R\d+\s+\d{1,2}/\d{1,2}/\d{2,4}\s+《[^》\n]{2,40}》\s*\d{4}\s+生效[^。\n]{0,45}第\s*\d+\s*页\s+经首都领地议会法律顾问授权(?:[^\n。]{0,40}www\.legislation\.act\.gov\.au\s*查阅)?\s*|"
     r"Authorised\s+by\s+the\s+ACT\s+Parliamentary\s+Counsel[^\n]*|"
     r"(?:^|\s)(?:Go\s+){4,}Go\b|"
@@ -132,7 +132,9 @@ _LINK_INTRO_RE = re.compile(
     re.IGNORECASE,
 )
 _BARE_EMAIL_LINE_RE = re.compile(r"^\s*[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}[.;,。；]?\s*$")
-_TRAILING_EXPLANATORY_BILL_RE = re.compile(r"\n[ \t]*EXPLANATORY STATEMENT[ \t]*\n[ \t]*This Bill seeks to\b[\s\S]*$")
+_TRAILING_EXPLANATORY_BILL_RE = re.compile(
+    r"\n[ \t]*(?:EXPLANATORY STATEMENT[ \t]*\n[ \t]*This Bill seeks to\b|STATEMENT OF OBJECTS AND REASONS[ \t]*\n)[\s\S]*$"
+)
 
 _ARABIC = r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]"
 _ARABIC_PAREN = re.compile(r"[（(]\s*" + _ARABIC + r"(?:" + _ARABIC + r"|[\s\-–—/«»\"'])*[）)]")
@@ -458,13 +460,24 @@ def clean_translation(text: str | None) -> str:
     out = re.sub(r"(?<![0-9])([0-9]{1,3})\s*年第\s*((?:19|20)[0-9]{2})\s*号", r"\2年第\1号", out)
     # 欧洲日-月-年语序误排为“30年6月2003日”（不可能存在 2003 日）或德文序数点残留“2014年2月26.日”：确定性归正为“YYYY年M月D日”
     out = re.sub(
-        r"(?<![0-9])([12]?[0-9]|3[01])\s*年\s*(1[0-2]|0?[1-9])\s*月\s*((?:18|19|20)[0-9]{2})\s*日",
+        r"(?<![0-9])(0?[1-9]|[12][0-9]|3[01])\s*年\s*(1[0-2]|0?[1-9])\s*月\s*((?:18|19|20)[0-9]{2})\s*日",
         lambda m: f"{int(m.group(3))}年{int(m.group(2))}月{int(m.group(1))}日",
         out,
     )
     out = re.sub(
         r"((?:18|19|20)[0-9]{2})\s*年\s*(1[0-2]|0?[1-9])\s*月\s*([12]?[0-9]|3[01])\.\s*日",
         lambda m: f"{int(m.group(1))}年{int(m.group(2))}月{int(m.group(3))}日",
+        out,
+    )
+    # 俄/波/意语日期后缀 r./г. 残留导致的“2018年12月11日日”“2020年11月18日年《法》”确定性去重
+    out = re.sub(
+        r"((?:18|19|20)[0-9]{2}年(?:1[0-2]|0?[1-9])月(?:[12]?[0-9]|3[01])日)[ \t]*日",
+        r"\1",
+        out,
+    )
+    out = re.sub(
+        r"((?:18|19|20)[0-9]{2}年(?:1[0-2]|0?[1-9])月(?:[12]?[0-9]|3[01])日)年(?![度龄检限])",
+        r"\1",
         out,
     )
     if _CJK.search(out):

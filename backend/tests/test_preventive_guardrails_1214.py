@@ -272,6 +272,63 @@ async def test_guardrail2_single_clause_critical_defect_vetoes_95pct_doc(session
     row_d = next(r for r in rows_d if str(r["document_id"]) == str(doc_d.id))
     assert row_d["card"].passed, f"Japanese TOC should not false-positive: {row_d['card'].problems}"
 
+    # Case E: Multi-year timeline ("2018年 2019年") and same year across newline ("2024年\n2024年") must PASS
+    async with session_factory() as s:
+        texts_e = [f"Article {i}. {prose}" for i in range(1, 6)]
+        doc_e, _ver_e, clauses_e = await _make_doc(s, country="SG", slug="g2-e", texts=texts_e)
+        for idx, c in enumerate(clauses_e):
+            s.add(
+                ClauseTranslation(
+                    clause_id=c.id,
+                    is_current=True,
+                    translated_text=(
+                        "第1条 2018年 2019年 2020年路线图。第98号，2024年\n2024年《网络安全法》适用。"
+                        if idx == 0
+                        else f"第{idx + 1}条 每一组织应当保护其持有或控制的个人数据。"
+                    ),
+                    engine="llm",
+                    model_name="test",
+                    quality_check_passed=True,
+                    review_status="machine_translated",
+                )
+            )
+        await s.commit()
+
+    clear_cards_cache()
+    async with session_factory() as s:
+        rows_e = await cards_in(s, country="SG")
+    row_e = next(r for r in rows_e if str(r["document_id"]) == str(doc_e.id))
+    assert row_e["card"].passed, f"Timeline/newline years must not false-positive: {row_e['card'].problems}"
+
+    # Case F: Same-line duplicated year ("2010年2010年5月31日") must FAIL
+    async with session_factory() as s:
+        texts_f = [f"Article {i}. {prose}" for i in range(1, 6)]
+        doc_f, _ver_f, clauses_f = await _make_doc(s, country="NZ", slug="g2-f", texts=texts_f)
+        for idx, c in enumerate(clauses_f):
+            s.add(
+                ClauseTranslation(
+                    clause_id=c.id,
+                    is_current=True,
+                    translated_text=(
+                        "第1条 本法于2010年2010年5月31日生效。"
+                        if idx == 0
+                        else f"第{idx + 1}条 每一组织应当保护其持有或控制的个人数据。"
+                    ),
+                    engine="llm",
+                    model_name="test",
+                    quality_check_passed=True,
+                    review_status="machine_translated",
+                )
+            )
+        await s.commit()
+
+    clear_cards_cache()
+    async with session_factory() as s:
+        rows_f = await cards_in(s, country="NZ")
+    row_f = next(r for r in rows_f if str(r["document_id"]) == str(doc_f.id))
+    assert not row_f["card"].passed
+    assert any("译文严重缺陷" in p for p in row_f["card"].problems)
+
 
 # ---------------------------------------------------------------------------
 # Guardrail 3: Script-vs-language mismatch detection & parse-time auto-fix
@@ -621,3 +678,89 @@ def test_guardrail6_no_dangling_decimal_section_stubs_before_ellipsis():
     assert texts[1] == "数据控制者应当采取技术与组织安全措施……"
     assert texts[2] == "监管机构有权开展合规检查。……"
     assert texts[3] == "完整句子不受影响。"
+
+
+def test_guardrail1_blocks_invalid_days_month_year_swaps_and_web_chrome():
+    orig = "Article 10. Effective from 31 December 2024 under this Regulation."
+    for bad in (
+        "第10条 本条例自2020年10月0日起生效。",
+        "第10条 依据5月95日第3/2018号法律生效。",
+        "第10条 发布日期为1月2016日。",
+        "第10条 经01年06月2009日公报修订。",
+        "第10条 版本1.2，2019月发布。",
+        "第10条 每年自1月1日至30月30日止。",
+        "第10条 依据29月2024日法律施行。",
+        "第10条 本条例于2006年2006年12月31日公布。",
+        "第10条 考虑到2022年2019年9月21日第105号法令。",
+        "第10条 在LiDO中显示相关关系 本条例自2024年12月31日起生效。",
+        "展开全部内容／收起全部内容 第10条 本条例自2024年12月31日起生效。",
+    ):
+        ok, issues, _ = verify_translation(orig, bad, [])
+        assert not ok, f"Expected failure for: {bad}"
+
+    valid = "第10条 本条例自2024年12月31日起生效。"
+    ok, issues, _ = verify_translation(orig, valid, [])
+    assert ok and not issues
+
+    # Different consecutive years (roadmap timeline) or same year separated by newline must NOT false-positive
+    orig_timeline = "Roadmap years: 2018 2019 2020. Act No. 98, 2024\nCyber Security Act 2024."
+    valid_timeline = "路线图年份：2018年 2019年 2020年。第98号，2024年\n2024年《网络安全法》。"
+    ok_tl, issues_tl, _ = verify_translation(orig_timeline, valid_timeline, [])
+    assert ok_tl and not issues_tl
+
+
+def test_guardrail_noise_symmetry_strips_de_nl_ca_portal_chrome_and_pk_objects():
+    from app.ingestion.noise import clean_text, clean_translation
+
+    assert "Nichtamtliches" not in clean_text("§ 1\nNichtamtliches Inhaltsverzeichnis\nGeltung.")
+    assert "非官方目录" not in clean_translation("第1条 非官方目录 本法适用于全国范围内的机动车管理。")
+    assert "LiDO" not in clean_translation("第6条 显示LiDO中的关系 显示法律技术信息…… 禁止在道路上危险驾驶。")
+    assert "LiDO" not in clean_translation("第117条 在LiDO中显示相关文件 申请人应当向市镇市长提交驾驶证申领材料。")
+    assert "展开全部内容" not in clean_translation("展开全部内容／收起全部内容 前言 本标准规定无线电设备认证要求。")
+    pk_orig = "Section 50. Good faith.\nSTATEMENT OF OBJECTS AND REASONS\nCurrently Pakistan..."
+    cleaned_pk = clean_text(pk_orig)
+    assert "STATEMENT OF OBJECTS AND REASONS" not in cleaned_pk
+    assert "Good faith." in cleaned_pk
+
+
+async def test_guardrail5_admission_review_blocks_foreign_only_authority_or_name(
+    client, seed, session_factory
+):
+    from app.admission.models import AdmissionEntry
+
+    from .conftest import bearer, login
+
+    async with session_factory() as s:
+        e = AdmissionEntry(
+            country_code="IN",
+            name_zh="私人服务车辆许可",
+            category="vehicle_approval",
+            authority_zh="Regional Transport Authority",
+            summary_zh="车辆营运前须取得地区交通管理局核发的许可。",
+            review_status="pending_review",
+        )
+        s.add(e)
+        await s.commit()
+
+    admin = bearer(await login(client, "admin", "admin@example.com"))
+    bad_resp = await client.patch(
+        f"/api/admin/admission/entries/{e.id}",
+        json={"review_status": "approved"},
+        headers=admin,
+    )
+    assert bad_resp.status_code == 409
+    assert "中文" in bad_resp.json()["detail"]
+
+    async with session_factory() as s:
+        e_db = await s.get(AdmissionEntry, e.id)
+        e_db.authority_zh = "地区交通管理局（Regional Transport Authority）"
+        await s.commit()
+
+    ok_resp = await client.patch(
+        f"/api/admin/admission/entries/{e.id}",
+        json={"review_status": "approved"},
+        headers=admin,
+    )
+    assert ok_resp.status_code == 200
+    assert ok_resp.json()["review_status"] == "approved"
+

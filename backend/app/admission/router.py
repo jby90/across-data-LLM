@@ -2694,6 +2694,19 @@ async def review_entry(
     if entry is None:
         raise HTTPException(404, "准入事项不存在")
     if body.review_status:
+        if body.review_status == "approved":
+            from app.knowledge.extractor import has_foreign_only_node_name
+
+            if has_foreign_only_node_name(entry.name_zh or "", "OBLIGATION"):
+                raise HTTPException(
+                    409,
+                    f"准入事项名称“{entry.name_zh}”尚未翻译为规范中文，请先补充中文名称后再确认",
+                )
+            if entry.authority_zh and has_foreign_only_node_name(entry.authority_zh, "REGULATOR"):
+                raise HTTPException(
+                    409,
+                    f"受理主管机关名称“{entry.authority_zh}”尚未翻译为规范中文，请先补充中文名称后再确认",
+                )
         entry.review_status = body.review_status
     if body.unmerge:
         entry.merged_into = None
