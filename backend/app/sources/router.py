@@ -14,16 +14,31 @@ from app.core.db import get_session
 from app.iam.deps import Principal, require_platform_admin, require_super_admin
 from app.iam.models import Role, User
 from app.ingestion.models import Document, DocumentVersion
+from app.sources.discover import (
+    apply_discovered_sources,
+    build_coverage_matrix,
+    build_probe_fetcher,
+    make_probe_clients,
+    probe_and_preview_url,
+    smart_discover_sources,
+)
 from app.sources.models import AutoUpdateWindow, CrawlRun, SourceSite, TermsStatus
 from app.sources.permissions import terms_permit_crawl
 from app.sources.schemas import (
     AutoUpdateWindowOut,
     AutoUpdateWindowPatch,
+    CoverageMatrixOut,
     ManualCheckConfirm,
+    ProbePreviewOut,
+    ProbePreviewRequest,
     RunOut,
     SiteCreate,
     SiteOut,
     SitePatch,
+    SmartApplyOut,
+    SmartApplyRequest,
+    SmartDiscoverOut,
+    SmartDiscoverRequest,
     TermsDecision,
 )
 
@@ -361,6 +376,90 @@ async def create_site(
         raise HTTPException(status.HTTP_409_CONFLICT, "该国家下已存在相同入口地址的站点") from None
     invalidate_sites_cache()
     return (await _attach_doc_summaries(session, [site]))[0]
+
+
+@router.get(
+    "/coverage-matrix",
+    response_model=CoverageMatrixOut,
+    summary="国家 × 四大业务板块官方来源与法规覆盖矩阵",
+)
+async def get_coverage_matrix(
+    country_code: str | None = None,
+    _: Principal = Depends(require_platform_admin),
+    session: AsyncSession = Depends(get_session),
+) -> CoverageMatrixOut:
+    cc = (country_code or "").strip().upper() or None
+    if cc is not None and (len(cc) != 2 or not cc.isascii() or not cc.isalpha()):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "国家代码格式不正确，应为两位字母",
+        )
+    return await build_coverage_matrix(session, country_code=cc)
+
+
+@router.post(
+    "/probe-preview",
+    response_model=ProbePreviewOut,
+    summary="单站点联网探活与试采预览（不入正式库）",
+)
+async def preview_source_probe(
+    body: ProbePreviewRequest,
+    _: Principal = Depends(require_platform_admin),
+) -> ProbePreviewOut:
+    client, fallback = make_probe_clients()
+    try:
+        fetcher = build_probe_fetcher(client, fallback)
+        out, _ = await probe_and_preview_url(
+            fetcher,
+            body.entry_url,
+            strategy=body.strategy,
+            config=body.config,
+            auto_suggest=body.auto_suggest,
+        )
+        return out
+    finally:
+        await client.aclose()
+        if fallback is not None:
+            await fallback.aclose()
+
+
+@router.post(
+    "/smart-discover",
+    response_model=SmartDiscoverOut,
+    summary="按需智能分析目标国家官方来源、联网探活并生成抓取配置草案（不入库）",
+)
+async def run_smart_discover(
+    body: SmartDiscoverRequest,
+    _: Principal = Depends(require_platform_admin),
+    session: AsyncSession = Depends(get_session),
+) -> SmartDiscoverOut:
+    return await smart_discover_sources(
+        session,
+        country_input=body.country,
+        domains=body.domains,
+        only_missing=body.only_missing,
+        probe_live=body.probe_live,
+    )
+
+
+@router.post(
+    "/smart-apply",
+    response_model=SmartApplyOut,
+    status_code=201,
+    summary="确认条款并批量登记智能发现的官方监测站点",
+)
+async def apply_smart_discover(
+    body: SmartApplyRequest,
+    request: Request,
+    p: Principal = Depends(require_platform_admin),
+    session: AsyncSession = Depends(get_session),
+) -> SmartApplyOut:
+    return await apply_discovered_sources(
+        session,
+        request=request,
+        principal=p,
+        body=body,
+    )
 
 
 @router.get("/{site_id}", response_model=SiteOut, summary="站点详情")

@@ -161,7 +161,9 @@ export function createClient(side: Side, onUnauthorized: () => void) {
       path.includes('/export-i18n') ||
       path.includes('/export-en') ||
       path.includes('/export.zip') ||
-      path.includes('/export.pdf')
+      path.includes('/export.pdf') ||
+      path.includes('/smart-discover') ||
+      path.includes('/probe-preview')
     const timeoutMs = isAuthOrProbe ? 12000 : isLongReport ? 240000 : 90000
     const ctrl = new AbortController()
     const timer = globalThis.setTimeout(() => ctrl.abort(), timeoutMs)
@@ -256,6 +258,128 @@ export interface RunOut {
   versions_new: number
   errors: number
   message: string | null
+}
+
+export type RegulatoryDomain = 'personal_data' | 'cybersecurity' | 'telecom' | 'vehicle'
+
+export interface DomainCoverageCell {
+  domain: RegulatoryDomain
+  label: string
+  doc_count: number
+  site_count: number
+  status: 'covered' | 'docs_only' | 'site_only' | 'missing'
+  sample_publishers: string[]
+}
+
+export interface CountryCoverageRow {
+  country_code: string
+  country_name: string
+  total_docs: number
+  total_monitor_sites: number
+  index_site_count: number
+  manual_site_count: number
+  covered_domains: number
+  missing_domains: RegulatoryDomain[]
+  domains: Record<RegulatoryDomain, DomainCoverageCell>
+}
+
+export interface CoverageMatrixOut {
+  total_countries: number
+  fully_covered_countries: number
+  gap_countries: number
+  rows: CountryCoverageRow[]
+}
+
+export interface PreviewLinkOut {
+  title: string
+  url: string
+}
+
+export interface SiteConfigPayload {
+  keywords: string[]
+  extensions: string[]
+  link_selector: string
+  next_selector: string | null
+  max_pages: number
+  max_candidates: number
+  allow_extensionless_html: boolean
+  regulatory_domains: RegulatoryDomain[]
+  country_name_zh?: string | null
+  country_name_orig?: string | null
+  manual_check_mode: boolean
+  manual_check_interval_days: number
+  manual_checked_at?: string | null
+  manual_check_reason?: string | null
+}
+
+export interface ProbePreviewOut {
+  entry_url: string
+  final_url: string
+  reachable: boolean
+  robots_allowed: boolean
+  probe_status: 'reachable_index' | 'reachable_direct' | 'manual_recommended' | 'unreachable' | 'blocked'
+  probe_summary: string
+  recommended_strategy: 'DIRECT' | 'INDEX_PAGE' | 'EGAZETTE'
+  recommended_manual_mode: boolean
+  suggested_config: SiteConfigPayload
+  preview_links: PreviewLinkOut[]
+  total_matched_links: number
+  page_title: string | null
+}
+
+export interface ExpectedLawItem {
+  domain: RegulatoryDomain
+  domain_label: string
+  law_name_zh: string
+  law_name_orig: string
+  authority_zh: string
+  already_in_library: boolean
+}
+
+export interface SmartSourceCandidate {
+  domain: RegulatoryDomain
+  domain_label: string
+  regulatory_domains: RegulatoryDomain[]
+  publisher: string
+  publisher_orig: string
+  entry_url: string
+  final_url: string
+  terms_url: string | null
+  language: string
+  document_type: 'LAW' | 'REGULATION' | 'GUIDANCE' | 'STANDARD' | 'FORM' | 'OTHER'
+  strategy: 'DIRECT' | 'INDEX_PAGE' | 'EGAZETTE'
+  config: SiteConfigPayload
+  recommended_manual_mode: boolean
+  probe_status:
+    | 'reachable_index'
+    | 'reachable_direct'
+    | 'manual_recommended'
+    | 'unreachable'
+    | 'rejected_non_official'
+    | 'not_probed'
+  probe_summary: string
+  preview_links: PreviewLinkOut[]
+  total_matched_links: number
+  expected_core_laws: string[]
+  rationale: string
+  already_exists: boolean
+  selected_by_default: boolean
+}
+
+export interface SmartDiscoverOut {
+  country_code: string
+  country_name_zh: string
+  country_name_orig: string
+  existing_coverage: CountryCoverageRow
+  candidates: SmartSourceCandidate[]
+  expected_laws: ExpectedLawItem[]
+  notice: string
+}
+
+export interface SmartApplyOut {
+  created: SiteOut[]
+  skipped: Array<{ publisher: string; entry_url: string; reason: string }>
+  summary: string
 }
 
 export interface VersionOut {

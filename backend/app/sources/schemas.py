@@ -10,7 +10,16 @@ from app.sources.attention import MANUAL_CHECK_INTERVAL_DAYS, attention_of, manu
 from app.sources.models import Strategy
 
 DocumentType = Literal["LAW", "REGULATION", "GUIDANCE", "STANDARD", "FORM", "OTHER"]
+RegulatoryDomain = Literal["personal_data", "cybersecurity", "vehicle", "telecom"]
 _LANG = re.compile(r"^[a-z]{2,3}(-[A-Za-z]{2,4})?$")
+
+
+def _clean_no_nul(v: str | None) -> str | None:
+    if v is None:
+        return None
+    if "\x00" in v:
+        raise ValueError("输入内容包含不支持的控制字符")
+    return v
 
 
 class SiteConfig(BaseModel):
@@ -24,6 +33,10 @@ class SiteConfig(BaseModel):
     next_selector: str | None = Field(default=None, max_length=200)
     max_pages: int = Field(default=1, ge=1, le=20)
     max_candidates: int = Field(default=200, ge=1, le=500)
+    allow_extensionless_html: bool = False
+    regulatory_domains: list[RegulatoryDomain] = Field(default_factory=list, max_length=4)
+    country_name_zh: str | None = Field(default=None, max_length=80)
+    country_name_orig: str | None = Field(default=None, max_length=120)
     manual_check_mode: bool = False
     manual_check_interval_days: int = Field(default=MANUAL_CHECK_INTERVAL_DAYS, ge=1, le=365)
     manual_checked_at: str | None = Field(default=None, max_length=64)
@@ -39,6 +52,26 @@ class SiteConfig(BaseModel):
                 raise ValueError(f"扩展名不合法: {e}")
             out.append(e)
         return out
+
+    @field_validator("regulatory_domains")
+    @classmethod
+    def _dedupe_domains(cls, v: list[RegulatoryDomain]) -> list[RegulatoryDomain]:
+        seen: list[RegulatoryDomain] = []
+        for d in v:
+            if d not in seen:
+                seen.append(d)
+        return seen
+
+    @field_validator(
+        "link_selector",
+        "next_selector",
+        "country_name_zh",
+        "country_name_orig",
+        "manual_check_reason",
+    )
+    @classmethod
+    def _no_nul(cls, v: str | None) -> str | None:
+        return _clean_no_nul(v)
 
 
 def _check_url(v: str) -> str:
@@ -225,3 +258,210 @@ class RunOut(BaseModel):
         from app.ingestion.router import clean_admin_process_text
 
         return clean_admin_process_text(v)
+
+
+class DomainCoverageCell(BaseModel):
+    domain: RegulatoryDomain
+    label: str
+    doc_count: int = 0
+    site_count: int = 0
+    status: Literal["covered", "docs_only", "site_only", "missing"]
+    sample_publishers: list[str] = Field(default_factory=list)
+
+
+class CountryCoverageRow(BaseModel):
+    country_code: str
+    country_name: str
+    total_docs: int = 0
+    total_monitor_sites: int = 0
+    index_site_count: int = 0
+    manual_site_count: int = 0
+    covered_domains: int = 0
+    missing_domains: list[RegulatoryDomain] = Field(default_factory=list)
+    domains: dict[RegulatoryDomain, DomainCoverageCell]
+
+
+class CoverageMatrixOut(BaseModel):
+    total_countries: int = 0
+    fully_covered_countries: int = 0
+    gap_countries: int = 0
+    rows: list[CountryCoverageRow] = Field(default_factory=list)
+
+
+class PreviewLinkOut(BaseModel):
+    title: str
+    url: str
+
+
+class ProbePreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    entry_url: str = Field(min_length=8, max_length=1024)
+    strategy: Strategy = Strategy.INDEX_PAGE
+    config: SiteConfig = Field(default_factory=SiteConfig)
+    auto_suggest: bool = False
+
+    @field_validator("entry_url")
+    @classmethod
+    def _entry_url(cls, v: str) -> str:
+        _clean_no_nul(v)
+        return _check_url(v)
+
+
+class ProbePreviewOut(BaseModel):
+    entry_url: str
+    final_url: str
+    reachable: bool = False
+    robots_allowed: bool = False
+    probe_status: Literal[
+        "reachable_index",
+        "reachable_direct",
+        "manual_recommended",
+        "unreachable",
+        "blocked",
+    ]
+    probe_summary: str
+    recommended_strategy: Strategy = Strategy.INDEX_PAGE
+    recommended_manual_mode: bool = False
+    suggested_config: SiteConfig
+    preview_links: list[PreviewLinkOut] = Field(default_factory=list)
+    total_matched_links: int = 0
+    page_title: str | None = None
+
+
+class SmartDiscoverRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    country: str = Field(min_length=1, max_length=80)
+    domains: list[RegulatoryDomain] = Field(default_factory=list, max_length=4)
+    only_missing: bool = False
+    probe_live: bool = True
+
+    @field_validator("country")
+    @classmethod
+    def _country_clean(cls, v: str) -> str:
+        _clean_no_nul(v)
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("请填写目标国家名称或两字母国家代码")
+        return cleaned
+
+
+class ExpectedLawItem(BaseModel):
+    domain: RegulatoryDomain
+    domain_label: str
+    law_name_zh: str
+    law_name_orig: str = ""
+    authority_zh: str = ""
+    already_in_library: bool = False
+
+
+class SmartSourceCandidate(BaseModel):
+    domain: RegulatoryDomain
+    domain_label: str
+    regulatory_domains: list[RegulatoryDomain] = Field(default_factory=list)
+    publisher: str
+    publisher_orig: str = ""
+    entry_url: str
+    final_url: str
+    terms_url: str | None = None
+    language: str = "en"
+    document_type: DocumentType = "LAW"
+    strategy: Strategy = Strategy.INDEX_PAGE
+    config: SiteConfig = Field(default_factory=SiteConfig)
+    recommended_manual_mode: bool = False
+    probe_status: Literal[
+        "reachable_index",
+        "reachable_direct",
+        "manual_recommended",
+        "unreachable",
+        "rejected_non_official",
+        "not_probed",
+    ]
+    probe_summary: str
+    preview_links: list[PreviewLinkOut] = Field(default_factory=list)
+    total_matched_links: int = 0
+    expected_core_laws: list[str] = Field(default_factory=list)
+    rationale: str = ""
+    already_exists: bool = False
+    selected_by_default: bool = True
+
+
+class SmartDiscoverOut(BaseModel):
+    country_code: str
+    country_name_zh: str
+    country_name_orig: str
+    existing_coverage: CountryCoverageRow
+    candidates: list[SmartSourceCandidate] = Field(default_factory=list)
+    expected_laws: list[ExpectedLawItem] = Field(default_factory=list)
+    notice: str
+
+
+class SmartApplyItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    publisher: str = Field(min_length=1, max_length=255)
+    language: str = Field(max_length=8)
+    document_type: DocumentType = "LAW"
+    entry_url: str = Field(max_length=1024)
+    strategy: Strategy = Strategy.INDEX_PAGE
+    config: SiteConfig = Field(default_factory=SiteConfig)
+    interval_hours: int = Field(default=168, ge=1, le=24 * 90)
+    terms_url: str | None = Field(default=None, max_length=1024)
+    manual_check_mode: bool = False
+    manual_check_reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("publisher", "manual_check_reason")
+    @classmethod
+    def _clean_text(cls, v: str | None) -> str | None:
+        return _clean_no_nul(v)
+
+    @field_validator("language")
+    @classmethod
+    def _lang(cls, v: str) -> str:
+        if not _LANG.match(v):
+            raise ValueError("语言代码不合法，例如 en / ar / fr / zh")
+        return v
+
+    @field_validator("entry_url")
+    @classmethod
+    def _entry(cls, v: str) -> str:
+        _clean_no_nul(v)
+        return _check_url(v)
+
+    @field_validator("terms_url")
+    @classmethod
+    def _terms(cls, v: str | None) -> str | None:
+        if not v:
+            return None
+        _clean_no_nul(v)
+        return _check_url(v)
+
+
+class SmartApplyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    country_code: str = Field(pattern=r"^[A-Z]{2}$")
+    country_name_zh: str | None = Field(default=None, max_length=80)
+    country_name_orig: str | None = Field(default=None, max_length=120)
+    terms_confirmed: bool = False
+    terms_note: str = Field(default="", max_length=2000)
+    enable_immediately: bool = True
+    items: list[SmartApplyItem] = Field(min_length=1, max_length=20)
+
+    @field_validator("country_name_zh", "country_name_orig", "terms_note")
+    @classmethod
+    def _clean_fields(cls, v: str | None) -> str | None:
+        return _clean_no_nul(v)
+
+
+class SmartApplySkipped(BaseModel):
+    publisher: str
+    entry_url: str
+    reason: str
+
+
+class SmartApplyOut(BaseModel):
+    created: list[SiteOut] = Field(default_factory=list)
+    skipped: list[SmartApplySkipped] = Field(default_factory=list)
+    summary: str

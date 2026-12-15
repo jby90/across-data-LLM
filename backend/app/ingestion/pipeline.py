@@ -171,6 +171,7 @@ async def discover(fetcher: PoliteFetcher, site: SiteSnapshot, stats: Stats) -> 
             selector=cfg.get("link_selector", "a[href]"),
             extensions=cfg.get("extensions"),
             keywords=cfg.get("keywords"),
+            allow_extensionless_html=bool(cfg.get("allow_extensionless_html", False)),
         ):
             found.setdefault(cand.url, cand)
         url = next_page_url(res.content, res.url, cfg.get("next_selector"))

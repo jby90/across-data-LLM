@@ -6,8 +6,18 @@ import {
   formatDocTypeZh,
   RUN_STATUS_LABEL,
   STRATEGY_LABEL,
+  type CountryCoverageRow,
+  type CoverageMatrixOut,
+  type DomainCoverageCell,
+  type ProbePreviewOut,
+  type RegulatoryDomain,
   type RunOut,
-  type SiteOut, localTime } from '@cyshuhe/shared'
+  type SiteOut,
+  type SmartApplyOut,
+  type SmartDiscoverOut,
+  type SmartSourceCandidate,
+  localTime,
+} from '@cyshuhe/shared'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -53,8 +63,78 @@ const sitePage = ref(1)
 const SITE_PAGE = 30
 const pagedSites = computed(() => filteredSites.value.slice((sitePage.value - 1) * SITE_PAGE, sitePage.value * SITE_PAGE))
 watch([sites, onlyAttention], () => { sitePage.value = 1 })
-const scope = ref<'monitor' | 'imports'>('monitor')
+const scope = ref<'monitor' | 'coverage' | 'imports'>('monitor')
 const loading = ref(false)
+
+// ---- 四大板块覆盖矩阵 ----
+const DOMAIN_OPTIONS: Array<{ code: RegulatoryDomain; label: string; short: string }> = [
+  { code: 'personal_data', label: '个人数据保护与跨境传输', short: '个人数据' },
+  { code: 'cybersecurity', label: '网络安全与关键信息基础设施', short: '网络安全' },
+  { code: 'telecom', label: '车联网通信与无线电设备', short: '电信频谱' },
+  { code: 'vehicle', label: '车辆准入、自动驾驶与道路交通', short: '道路交通' },
+]
+
+const LANGUAGE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'en', label: '英语' },
+  { value: 'zh', label: '中文' },
+  { value: 'ar', label: '阿拉伯语' },
+  { value: 'fr', label: '法语' },
+  { value: 'de', label: '德语' },
+  { value: 'es', label: '西班牙语' },
+  { value: 'pt', label: '葡萄牙语' },
+  { value: 'ru', label: '俄语' },
+  { value: 'tr', label: '土耳其语' },
+  { value: 'th', label: '泰语' },
+  { value: 'ja', label: '日语' },
+  { value: 'ko', label: '韩语' },
+  { value: 'it', label: '意大利语' },
+  { value: 'nl', label: '荷兰语' },
+  { value: 'pl', label: '波兰语' },
+  { value: 'sv', label: '瑞典语' },
+  { value: 'vi', label: '越南语' },
+  { value: 'id', label: '印尼语' },
+  { value: 'ms', label: '马来语' },
+  { value: 'he', label: '希伯来语' },
+  { value: 'ur', label: '乌尔都语' },
+]
+
+const coverageMatrix = ref<CoverageMatrixOut>({
+  total_countries: 0,
+  fully_covered_countries: 0,
+  gap_countries: 0,
+  rows: [],
+})
+const coverageLoading = ref(false)
+const onlyGapCountries = ref(false)
+const filteredCoverageRows = computed(() => {
+  let rows = coverageMatrix.value.rows
+  const cleanCountry = (country.value || '').trim().toUpperCase()
+  if (cleanCountry) {
+    rows = rows.filter((r) => r.country_code === cleanCountry)
+  }
+  if (onlyGapCountries.value) {
+    rows = rows.filter((r) => r.missing_domains.length > 0 || Object.values(r.domains).some((c) => c.status !== 'covered'))
+  }
+  return rows
+})
+
+function coverageCellMeta(cell: DomainCoverageCell): { label: string; type: 'success' | 'warning' | 'info' | 'danger' } {
+  if (cell.status === 'covered') return { label: `已覆盖 · ${cell.doc_count}法/${cell.site_count}站`, type: 'success' }
+  if (cell.status === 'docs_only') return { label: `有法缺专站 · ${cell.doc_count}法`, type: 'warning' }
+  if (cell.status === 'site_only') return { label: `已建站待收录 · ${cell.site_count}站`, type: 'info' }
+  return { label: '缺失', type: 'danger' }
+}
+
+async function loadCoverageMatrix() {
+  coverageLoading.value = true
+  try {
+    coverageMatrix.value = await api.get<CoverageMatrixOut>('/admin/sites/coverage-matrix')
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    coverageLoading.value = false
+  }
+}
 
 const fmt = (s: string | null | undefined) => localTime(s || null) || '—'
 const cleanRunMsg = (m: string | null | undefined) => {
@@ -145,6 +225,10 @@ async function confirmSiteTerms(site: SiteOut) {
 }
 
 async function load() {
+  if (scope.value === 'coverage') {
+    await loadCoverageMatrix()
+    return
+  }
   loading.value = true
   try {
     const cleanCountry = (country.value || '').trim()
@@ -178,8 +262,10 @@ function goDocuments(site: SiteOut) {
   })
 }
 
-// ---- 新增站点 ----
+// ---- 新增站点（手动兜底渠道） ----
 const createDialog = ref(false)
+const manualProbeLoading = ref(false)
+const manualProbeResult = ref<ProbePreviewOut | null>(null)
 const form = reactive({
   country_code: '',
   publisher: '',
@@ -189,6 +275,10 @@ const form = reactive({
   strategy: 'INDEX_PAGE',
   keywords: '',
   extensions: '.pdf',
+  link_selector: 'a[href]',
+  allow_extensionless_html: false,
+  regulatory_domains: [] as RegulatoryDomain[],
+  manual_check_mode: false,
   interval_hours: 168,
   terms_url: '',
 })
@@ -199,8 +289,51 @@ const split = (s: string) =>
     .map((x) => x.trim())
     .filter(Boolean)
 
+function openManualCreate(presetCountry = '') {
+  manualProbeResult.value = null
+  if (presetCountry) form.country_code = presetCountry.toUpperCase()
+  createDialog.value = true
+}
+
+async function probeManualForm() {
+  if (!form.entry_url.trim()) {
+    ElMessage.warning('请先填写入口地址再执行探测与试采预览')
+    return
+  }
+  manualProbeLoading.value = true
+  try {
+    const res = await api.post<ProbePreviewOut>('/admin/sites/probe-preview', {
+      entry_url: form.entry_url.trim(),
+      strategy: form.strategy,
+      auto_suggest: true,
+      config: {
+        keywords: split(form.keywords),
+        extensions: split(form.extensions).length ? split(form.extensions) : ['.pdf'],
+        link_selector: form.link_selector.trim() || 'a[href]',
+        allow_extensionless_html: form.allow_extensionless_html,
+        regulatory_domains: form.regulatory_domains,
+      },
+    })
+    manualProbeResult.value = res
+    form.strategy = res.recommended_strategy
+    form.manual_check_mode = res.recommended_manual_mode
+    if (res.suggested_config?.extensions?.length) {
+      form.extensions = res.suggested_config.extensions.join(', ')
+    }
+    if (res.suggested_config?.link_selector) {
+      form.link_selector = res.suggested_config.link_selector
+    }
+    form.allow_extensionless_html = Boolean(res.suggested_config?.allow_extensionless_html)
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    manualProbeLoading.value = false
+  }
+}
+
 async function create() {
   try {
+    const exts = split(form.extensions)
     const created = await api.post<SiteOut>('/admin/sites', {
       country_code: form.country_code.trim().toUpperCase(),
       publisher: form.publisher.trim(),
@@ -209,27 +342,216 @@ async function create() {
       entry_url: form.entry_url.trim(),
       strategy: form.strategy,
       interval_hours: form.interval_hours,
-      terms_url: null,
+      terms_url: form.terms_url.trim() || null,
       config: {
         keywords: split(form.keywords),
-        extensions: split(form.extensions),
+        extensions: exts.length ? exts : ['.pdf'],
+        link_selector: form.link_selector.trim() || 'a[href]',
+        allow_extensionless_html: form.allow_extensionless_html,
+        regulatory_domains: form.regulatory_domains,
+        manual_check_mode: form.manual_check_mode,
       },
     })
     if (created?.id) {
       await api.post(`/admin/sites/${created.id}/terms`, {
         status: 'approved',
-        note: '官方公开法规发布门户登记入库',
+        approval_scope: 'production',
+        note: '管理员手动登记官方公开法规发布门户并确认使用条款',
       })
-      if (form.strategy !== 'DIRECT') {
+      if (form.manual_check_mode) {
+        await api.post(`/admin/sites/${created.id}/manual-check`, {
+          enabled_manual_mode: true,
+          interval_days: 30,
+          note: '手动登记设为每 30 天人工定期核查',
+        })
+      } else {
         await api.patch(`/admin/sites/${created.id}`, { enabled: true })
       }
     }
-    ElMessage.success('已新增官方站点并启用定期自动检查')
+    ElMessage.success(form.manual_check_mode ? '已新增官方站点并设为 30 天人工定期核查' : '已新增官方站点并启用定期自动检查')
     createDialog.value = false
     await load()
   } catch (e) {
     ElMessage.error((e as Error).message)
   }
+}
+
+// ---- 智能发现官方来源与配置向导（按需触发） ----
+interface EditableDiscoverCandidate extends SmartSourceCandidate {
+  selected: boolean
+  keywords_text: string
+  extensions_text: string
+  manual_check_mode: boolean
+  probing?: boolean
+}
+
+const discoverDialog = ref(false)
+const discoverStep = ref<1 | 2>(1)
+const discoverBusy = ref(false)
+const discoverApplyBusy = ref(false)
+const discoverForm = reactive({
+  country: '',
+  domains: ['personal_data', 'cybersecurity', 'telecom', 'vehicle'] as RegulatoryDomain[],
+  only_missing: false,
+  probe_live: true,
+})
+const discoverResult = ref<SmartDiscoverOut | null>(null)
+const discoverCandidates = ref<EditableDiscoverCandidate[]>([])
+const discoverTermsConfirmed = ref(true)
+const discoverTermsNote = ref('管理员核验智能发现及试采预览结果，确认均为官方公开法规门户并允许合规监测')
+
+const selectedCandidateCount = computed(() => discoverCandidates.value.filter((c) => c.selected).length)
+
+function openSmartDiscover(presetCountry = '', onlyMissing = false) {
+  discoverStep.value = 1
+  discoverResult.value = null
+  discoverCandidates.value = []
+  discoverForm.country = presetCountry || country.value || ''
+  discoverForm.domains = ['personal_data', 'cybersecurity', 'telecom', 'vehicle']
+  discoverForm.only_missing = onlyMissing
+  discoverForm.probe_live = true
+  discoverTermsConfirmed.value = true
+  discoverDialog.value = true
+}
+
+function probeBadge(status: SmartSourceCandidate['probe_status']): { label: string; type: 'success' | 'warning' | 'info' | 'danger' } {
+  if (status === 'reachable_index') return { label: '目录页可自动巡检', type: 'success' }
+  if (status === 'reachable_direct') return { label: '单入口可直连', type: 'success' }
+  if (status === 'manual_recommended') return { label: '建议 30 天人工核查', type: 'warning' }
+  if (status === 'rejected_non_official') return { label: '非官方已拦截', type: 'danger' }
+  if (status === 'not_probed') return { label: '尚未联网试采', type: 'info' }
+  return { label: '当前无法连通', type: 'danger' }
+}
+
+async function runSmartDiscover() {
+  if (!discoverForm.country.trim()) {
+    ElMessage.warning('请先选择或输入目标国家')
+    return
+  }
+  discoverBusy.value = true
+  try {
+    const res = await api.post<SmartDiscoverOut>('/admin/sites/smart-discover', {
+      country: discoverForm.country.trim(),
+      domains: discoverForm.domains,
+      only_missing: discoverForm.only_missing,
+      probe_live: discoverForm.probe_live,
+    })
+    discoverResult.value = res
+    discoverCandidates.value = res.candidates.map((c) => ({
+      ...c,
+      selected: c.selected_by_default && c.probe_status !== 'rejected_non_official' && !c.already_exists,
+      keywords_text: (c.config?.keywords || []).join(', '),
+      extensions_text: (c.config?.extensions || ['.pdf']).join(', '),
+      manual_check_mode: Boolean(c.recommended_manual_mode),
+      probing: false,
+    }))
+    discoverStep.value = 2
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    discoverBusy.value = false
+  }
+}
+
+async function reProbeCandidate(item: EditableDiscoverCandidate) {
+  if (!item.entry_url.trim()) {
+    ElMessage.warning('请先填写官方入口地址')
+    return
+  }
+  item.probing = true
+  try {
+    const exts = split(item.extensions_text)
+    const res = await api.post<ProbePreviewOut>('/admin/sites/probe-preview', {
+      entry_url: item.entry_url.trim(),
+      strategy: item.strategy,
+      auto_suggest: true,
+      config: {
+        ...item.config,
+        keywords: split(item.keywords_text),
+        extensions: exts.length ? exts : ['.pdf'],
+        regulatory_domains: item.regulatory_domains,
+      },
+    })
+    item.final_url = res.final_url
+    item.probe_status = res.probe_status === 'blocked' ? 'unreachable' : res.probe_status
+    item.probe_summary = res.probe_summary
+    item.strategy = res.recommended_strategy
+    item.recommended_manual_mode = res.recommended_manual_mode
+    item.manual_check_mode = res.recommended_manual_mode
+    item.preview_links = res.preview_links
+    item.total_matched_links = res.total_matched_links
+    if (res.suggested_config) {
+      item.config = { ...item.config, ...res.suggested_config }
+      item.keywords_text = (res.suggested_config.keywords || []).join(', ')
+      item.extensions_text = (res.suggested_config.extensions || ['.pdf']).join(', ')
+    }
+    ElMessage.success('已完成重新探活与试采预览')
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    item.probing = false
+  }
+}
+
+async function applySmartCandidates() {
+  if (!discoverResult.value) return
+  const picked = discoverCandidates.value.filter((c) => c.selected)
+  if (!picked.length) {
+    ElMessage.warning('请至少勾选一项要入库的官方来源站点')
+    return
+  }
+  if (discoverTermsConfirmed.value && !discoverTermsNote.value.trim()) {
+    ElMessage.warning('请填写来源使用条款确认依据说明')
+    return
+  }
+  discoverApplyBusy.value = true
+  try {
+    const res = await api.post<SmartApplyOut>('/admin/sites/smart-apply', {
+      country_code: discoverResult.value.country_code,
+      country_name_zh: discoverResult.value.country_name_zh,
+      country_name_orig: discoverResult.value.country_name_orig,
+      terms_confirmed: discoverTermsConfirmed.value,
+      terms_note: discoverTermsNote.value.trim(),
+      enable_immediately: discoverTermsConfirmed.value,
+      items: picked.map((c) => {
+        const exts = split(c.extensions_text)
+        return {
+          publisher: c.publisher.trim(),
+          language: c.language.trim() || 'en',
+          document_type: c.document_type,
+          entry_url: c.entry_url.trim(),
+          strategy: c.strategy,
+          interval_hours: 168,
+          terms_url: c.terms_url || null,
+          manual_check_mode: c.manual_check_mode,
+          manual_check_reason: c.manual_check_mode ? c.probe_summary : null,
+          config: {
+            ...c.config,
+            keywords: split(c.keywords_text),
+            extensions: exts.length ? exts : ['.pdf'],
+            regulatory_domains: c.regulatory_domains,
+            manual_check_mode: c.manual_check_mode,
+          },
+        }
+      }),
+    })
+    ElMessage.success(res.summary || '已完成官方来源站点批量登记')
+    discoverDialog.value = false
+    await load()
+    if (scope.value === 'coverage') {
+      await loadCoverageMatrix()
+    }
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    discoverApplyBusy.value = false
+  }
+}
+
+function switchToManualFallback() {
+  const cc = discoverResult.value?.country_code || discoverForm.country
+  discoverDialog.value = false
+  openManualCreate(cc.length === 2 ? cc : '')
 }
 
 // ---- 条款确认 ----
@@ -376,6 +698,9 @@ onUnmounted(() => {
         <el-checkbox v-if="scope === 'monitor'" v-model="onlyAttention" border data-testid="sites-only-attention">
           仅看待处理（{{ attentionCount }}）
         </el-checkbox>
+        <el-checkbox v-if="scope === 'coverage'" v-model="onlyGapCountries" border data-testid="coverage-only-gaps">
+          仅看存在缺口国家
+        </el-checkbox>
         <el-select
           v-model="country"
           placeholder="全部国家"
@@ -387,7 +712,12 @@ onUnmounted(() => {
         >
           <el-option v-for="c in siteCountryOptions" :key="c.code" :label="c.name" :value="c.code" />
         </el-select>
-        <el-button :type="createDialog ? 'default' : 'primary'" @click="createDialog = true">新增官方站点</el-button>
+        <el-button type="primary" data-testid="btn-open-smart-discover" @click="openSmartDiscover('', false)">
+          智能发现来源
+        </el-button>
+        <el-button plain data-testid="btn-open-manual-create" @click="openManualCreate(country)">
+          新增官方站点
+        </el-button>
       </div>
     </div>
 
@@ -450,7 +780,13 @@ onUnmounted(() => {
     </div>
 
     <el-alert
-      :type="scope === 'monitor' && attentionCount > 0 ? 'warning' : 'info'"
+      :type="
+        scope === 'monitor' && attentionCount > 0
+          ? 'warning'
+          : scope === 'coverage' && coverageMatrix.gap_countries > 0
+            ? 'warning'
+            : 'info'
+      "
       :closable="false"
       style="margin-bottom: 12px"
       :title="
@@ -458,12 +794,15 @@ onUnmounted(() => {
           ? (manualModeCount > 0
               ? `官方法规来源站点共 ${sites.length} 个：自动直连巡检 ${directModeCount} 个 · 防爬限制实行 30 天人工定期核查 ${manualModeCount} 个（到期需核查 ${manualDueCount} 个）；满 30 天系统自动亮标提醒管理员核对官方门户。`
               : '官方法规来源站点汇总各国数据保护、交通及通信主管部门的法规公报入口，所有已收录法规均绑定对应的官方发布渠道。')
-          : '针对部分需人工核验下载的境外官方网站，由运维人员从官方渠道获取正式原件后单篇导入入库，逐份留存原始官方链接。'
+          : scope === 'coverage'
+            ? `已建档 ${coverageMatrix.total_countries} 个国家与地区：四大业务板块（个人数据 / 网络安全 / 电信频谱 / 道路交通）专站与法规全部齐套 ${coverageMatrix.fully_covered_countries} 个，存在板块缺口 ${coverageMatrix.gap_countries} 个；点击右侧「智能补齐缺口」可按需分析并试采预览缺失部委官网，或点击「手动新增」直接登记。`
+            : '针对部分需人工核验下载的境外官方网站，由运维人员从官方渠道获取正式原件后单篇导入入库，逐份留存原始官方链接。'
       "
     />
 
     <el-radio-group v-model="scope" class="cy-page-tabs" @change="onlyAttention = false; knownSiteCountries = []; load()">
       <el-radio-button value="monitor">官方法规来源站点</el-radio-button>
+      <el-radio-button value="coverage" data-testid="tab-coverage-matrix">四大板块覆盖看板</el-radio-button>
       <el-radio-button value="imports">单份文件的导入记录</el-radio-button>
     </el-radio-group>
 
@@ -548,6 +887,64 @@ onUnmounted(() => {
     </el-table>
 
     <el-table
+      v-else-if="scope === 'coverage'"
+      :data="filteredCoverageRows"
+      v-loading="coverageLoading"
+      border
+      max-height="calc(100vh - 240px)"
+      scrollbar-always-on
+      data-testid="coverage-matrix-table"
+    >
+      <el-table-column label="国家 / 地区" width="132" class-name="cy-col-nowrap">
+        <template #default="{ row }">
+          <b>{{ row.country_name }}</b>
+          <div class="site-note">{{ row.total_docs }} 份法规 · {{ row.total_monitor_sites }} 站</div>
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-for="dom in DOMAIN_OPTIONS"
+        :key="dom.code"
+        :label="dom.short"
+        min-width="148"
+        align="center"
+      >
+        <template #default="{ row }">
+          <el-tag :type="coverageCellMeta(row.domains[dom.code]).type" size="small">
+            {{ coverageCellMeta(row.domains[dom.code]).label }}
+          </el-tag>
+          <div
+            v-if="row.domains[dom.code].sample_publishers?.length"
+            class="site-note coverage-pub"
+            :title="row.domains[dom.code].sample_publishers.join(' / ')"
+          >
+            {{ row.domains[dom.code].sample_publishers[0] }}
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="目录巡检 / 人工核查" width="144" align="center" class-name="cy-col-nowrap">
+        <template #default="{ row }">
+          <span>目录 {{ row.index_site_count }} / 人工 {{ row.manual_site_count }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="188" :fixed="isMobile ? false : 'right'" class-name="cy-col-nowrap cy-col-ops">
+        <template #default="{ row }">
+          <div class="site-ops">
+            <el-button
+              link
+              type="primary"
+              size="small"
+              data-testid="btn-coverage-discover"
+              @click="openSmartDiscover(row.country_code, true)"
+            >
+              智能补齐缺口
+            </el-button>
+            <el-button link size="small" @click="openManualCreate(row.country_code)">手动新增</el-button>
+          </div>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-table
       v-else
       :data="pagedSites"
       v-loading="loading"
@@ -587,18 +984,241 @@ onUnmounted(() => {
         </template>
       </el-table-column>
     </el-table>
-    <el-pagination v-if="filteredSites.length > SITE_PAGE" v-model:current-page="sitePage" :page-size="SITE_PAGE" :total="filteredSites.length" layout="total, prev, pager, next" class="pager" />
+    <el-pagination v-if="scope !== 'coverage' && filteredSites.length > SITE_PAGE" v-model:current-page="sitePage" :page-size="SITE_PAGE" :total="filteredSites.length" layout="total, prev, pager, next" class="pager" />
 
-    <el-dialog v-model="createDialog" title="新增采集站点" width="min(580px, 94vw)">
-      <el-form label-width="110px">
+    <el-dialog
+      v-model="discoverDialog"
+      title="智能发现官方来源与采集配置"
+      width="min(980px, 95vw)"
+      destroy-on-close
+      data-testid="smart-discover-dialog"
+    >
+      <template v-if="discoverStep === 1">
+        <div class="discover-tip">
+          仅在您点击下方按钮时按需触发一次分析，平时不自动消耗额度。系统将按四大合规板块梳理官方部委门户，联网实测访问状态并对真实页面试采预览，经您核验条款后再正式入库；如需特殊配置或单篇录入，随时可使用「新增官方站点」手动兜底。
+        </div>
+        <el-form label-width="116px" class="discover-step1-form">
+          <el-form-item label="目标国家">
+            <el-select
+              v-model="discoverForm.country"
+              filterable
+              allow-create
+              default-first-option
+              style="width: 100%"
+              placeholder="选择现有国家或输入新国家名称 / 两位代码（如 智利、CL）"
+              data-testid="discover-country-select"
+            >
+              <el-option v-for="(n, c) in COUNTRY_NAMES" :key="c" :label="`${n}（${c}）`" :value="c" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="分析业务板块">
+            <el-checkbox-group v-model="discoverForm.domains">
+              <el-checkbox v-for="d in DOMAIN_OPTIONS" :key="d.code" :value="d.code">
+                {{ d.label }}
+              </el-checkbox>
+            </el-checkbox-group>
+          </el-form-item>
+          <el-form-item label="排查范围">
+            <el-checkbox v-model="discoverForm.only_missing">仅聚焦当前库内缺失法规或缺失专项站点的板块</el-checkbox>
+          </el-form-item>
+          <el-form-item label="实测验证">
+            <el-checkbox v-model="discoverForm.probe_live">联网合规探活并对照真实网页执行试采预览（推荐开启）</el-checkbox>
+          </el-form-item>
+        </el-form>
+      </template>
+
+      <template v-else-if="discoverResult">
+        <div class="discover-header-summary">
+          <div>
+            <b>{{ discoverResult.country_name_zh }}（{{ discoverResult.country_code }}）</b>
+            <span class="site-note" style="display: inline; margin-left: 10px">
+              现有在库法规 {{ discoverResult.existing_coverage.total_docs }} 份 · 现有监测站点 {{ discoverResult.existing_coverage.total_monitor_sites }} 个
+            </span>
+          </div>
+          <div class="discover-domain-pills">
+            <el-tag
+              v-for="dom in DOMAIN_OPTIONS"
+              :key="dom.code"
+              :type="coverageCellMeta(discoverResult.existing_coverage.domains[dom.code]).type"
+              size="small"
+            >
+              {{ dom.short }}：{{ coverageCellMeta(discoverResult.existing_coverage.domains[dom.code]).label }}
+            </el-tag>
+          </div>
+        </div>
+
+        <div v-if="discoverResult.expected_laws.length" class="discover-laws-box">
+          <div class="discover-section-title">应覆盖核心法规对照参考（供核查缺漏与单篇补录）</div>
+          <div class="discover-laws-grid">
+            <div v-for="(law, i) in discoverResult.expected_laws" :key="i" class="discover-law-item">
+              <el-tag :type="law.already_in_library ? 'success' : 'warning'" size="small">
+                {{ law.already_in_library ? '库内已有' : '建议补录' }}
+              </el-tag>
+              <span class="discover-law-domain">{{ law.domain_label }}</span>
+              <span class="discover-law-name">{{ law.law_name_zh }}</span>
+              <span v-if="law.authority_zh" class="site-note" style="display: inline">（{{ law.authority_zh }}）</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="discover-section-title" style="margin-top: 12px">
+          候选官方监测站点与试采预览（已勾选 {{ selectedCandidateCount }} / {{ discoverCandidates.length }} 项）
+        </div>
+
+        <div v-if="!discoverCandidates.length" class="discover-empty">
+          本次未生成新的候选官方门户，您可返回调整板块，或点击下方「改用手动新增」直接登记官方入口。
+        </div>
+
+        <div v-else class="discover-candidates-list">
+          <div
+            v-for="(item, idx) in discoverCandidates"
+            :key="`${item.entry_url}-${idx}`"
+            class="discover-card"
+            :class="{ 'is-disabled': item.probe_status === 'rejected_non_official' }"
+          >
+            <div class="discover-card-top">
+              <div class="discover-card-check">
+                <el-checkbox
+                  v-model="item.selected"
+                  :disabled="item.probe_status === 'rejected_non_official'"
+                  :data-testid="`discover-candidate-check-${idx}`"
+                />
+                <el-tag size="small" type="info">{{ item.domain_label }}</el-tag>
+                <el-tag size="small" :type="probeBadge(item.probe_status).type">
+                  {{ probeBadge(item.probe_status).label }}
+                </el-tag>
+                <el-tag v-if="item.already_exists" size="small" type="warning">已存在相同监测站点</el-tag>
+              </div>
+              <div class="discover-card-actions">
+                <a :href="item.entry_url" target="_blank" rel="noopener noreferrer" class="site-link">打开官网核验↗</a>
+                <el-button
+                  v-if="item.probe_status !== 'rejected_non_official'"
+                  size="small"
+                  plain
+                  :loading="item.probing"
+                  @click="reProbeCandidate(item)"
+                >
+                  重新试采预览
+                </el-button>
+              </div>
+            </div>
+
+            <div class="discover-card-fields">
+              <el-input v-model="item.publisher" placeholder="官方发布机构名称" style="flex: 1 1 220px" />
+              <el-input v-model="item.entry_url" placeholder="官方入口链接" style="flex: 2 1 320px" />
+              <el-select v-model="item.language" style="width: 112px" filterable allow-create>
+                <el-option v-for="l in LANGUAGE_OPTIONS" :key="l.value" :label="l.label" :value="l.value" />
+              </el-select>
+              <el-select v-model="item.document_type" style="width: 120px">
+                <el-option v-for="(label, key) in DOC_TYPE_LABEL" :key="key" :label="label" :value="key" />
+              </el-select>
+            </div>
+
+            <div class="discover-card-meta">
+              <div class="site-note">
+                <b>探活结论：</b>{{ item.probe_summary }}
+                <template v-if="item.rationale"> · {{ item.rationale }}</template>
+              </div>
+              <div v-if="item.expected_core_laws?.length" class="site-note">
+                <b>该机构主管代表法规：</b>{{ item.expected_core_laws.join('；') }}
+              </div>
+            </div>
+
+            <div v-if="item.probe_status !== 'rejected_non_official'" class="discover-card-config">
+              <el-radio-group v-model="item.strategy" size="small">
+                <el-radio value="INDEX_PAGE">目录页自动巡检</el-radio>
+                <el-radio value="DIRECT">单入口直连监测</el-radio>
+              </el-radio-group>
+              <el-checkbox v-model="item.manual_check_mode">
+                设为 30 天人工定期核查（防爬/动态检索官网适用）
+              </el-checkbox>
+              <el-checkbox v-if="item.strategy === 'INDEX_PAGE'" v-model="item.config.allow_extensionless_html">
+                收录无扩展名法规详情页
+              </el-checkbox>
+            </div>
+
+            <div
+              v-if="item.probe_status !== 'rejected_non_official' && item.strategy === 'INDEX_PAGE' && !item.manual_check_mode"
+              class="discover-card-fields"
+            >
+              <el-input v-model="item.keywords_text" placeholder="筛选关键词（逗号分隔，留空不过滤）" style="flex: 2 1 260px" />
+              <el-input v-model="item.extensions_text" placeholder="文档格式，如 .pdf, .html" style="flex: 1 1 160px" />
+            </div>
+
+            <div v-if="item.preview_links.length" class="discover-preview-box">
+              <div class="discover-preview-head">
+                试采预览（本次真实命中 {{ item.total_matched_links }} 条，以下展示前 {{ item.preview_links.length }} 条，尚未入正式库）：
+              </div>
+              <ul class="discover-preview-list">
+                <li v-for="(lk, li) in item.preview_links" :key="li">
+                  <a :href="lk.url" target="_blank" rel="noopener noreferrer">{{ lk.title || readableUrl(lk.url) }}</a>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="discover-terms-bar">
+          <el-checkbox v-model="discoverTermsConfirmed" data-testid="discover-confirm-terms">
+            我已核验上述勾选站点均为官方公开法规发布渠道，确认来源使用条款合规并立即启用监测
+          </el-checkbox>
+          <el-input
+            v-if="discoverTermsConfirmed"
+            v-model="discoverTermsNote"
+            placeholder="请填写来源使用条款确认依据（留存审计备查）"
+            style="margin-top: 8px"
+          />
+          <div class="site-note" style="margin-top: 6px">{{ discoverResult.notice }}</div>
+        </div>
+      </template>
+
+      <template #footer>
+        <div class="discover-footer">
+          <div>
+            <el-button plain @click="switchToManualFallback">改用手动新增</el-button>
+          </div>
+          <div class="discover-footer-right">
+            <el-button v-if="discoverStep === 2" @click="discoverStep = 1">返回重选</el-button>
+            <el-button @click="discoverDialog = false">取消</el-button>
+            <el-button
+              v-if="discoverStep === 1"
+              type="primary"
+              :loading="discoverBusy"
+              data-testid="btn-run-smart-discover"
+              @click="runSmartDiscover"
+            >
+              开始智能分析与联网试采
+            </el-button>
+            <el-button
+              v-else
+              type="primary"
+              :loading="discoverApplyBusy"
+              :disabled="!selectedCandidateCount"
+              data-testid="btn-apply-smart-discover"
+              @click="applySmartCandidates"
+            >
+              确认入库（已选 {{ selectedCandidateCount }} 项）
+            </el-button>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="createDialog" title="新增采集站点（手动登记）" width="min(620px, 94vw)">
+      <el-form label-width="116px">
         <el-form-item label="国家"
           ><el-select v-model="form.country_code" filterable allow-create style="width: 100%" placeholder="选择或输入国家">
-            <el-option v-for="(n, c) in COUNTRY_NAMES" :key="c" :label="n" :value="c" />
+            <el-option v-for="(n, c) in COUNTRY_NAMES" :key="c" :label="`${n}（${c}）`" :value="c" />
           </el-select></el-form-item>
-        <el-form-item label="发布机构"><el-input v-model="form.publisher" /></el-form-item>
+        <el-form-item label="发布机构"><el-input v-model="form.publisher" placeholder="官方部委或法定监管机构名称" /></el-form-item>
+        <el-form-item label="涵盖业务板块">
+          <el-checkbox-group v-model="form.regulatory_domains">
+            <el-checkbox v-for="d in DOMAIN_OPTIONS" :key="d.code" :value="d.code">{{ d.short }}</el-checkbox>
+          </el-checkbox-group>
+        </el-form-item>
         <el-form-item label="原文语言"
-          ><el-select v-model="form.language" style="width: 100%">
-            <el-option label="英语" value="en" /><el-option label="法语" value="fr" /><el-option label="阿拉伯语" value="ar" /><el-option label="中文" value="zh" />
+          ><el-select v-model="form.language" filterable allow-create style="width: 100%">
+            <el-option v-for="l in LANGUAGE_OPTIONS" :key="l.value" :label="l.label" :value="l.value" />
           </el-select></el-form-item>
         <el-form-item label="文件类型">
           <el-select v-model="form.document_type" style="width: 100%">
@@ -610,9 +1230,22 @@ onUnmounted(() => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="入口地址"
-          ><el-input v-model="form.entry_url" placeholder="https://"
-        /></el-form-item>
+        <el-form-item label="入口地址">
+          <div style="display: flex; gap: 8px; width: 100%">
+            <el-input v-model="form.entry_url" placeholder="https://" style="flex: 1" />
+            <el-button plain :loading="manualProbeLoading" @click="probeManualForm">探测并试采</el-button>
+          </div>
+          <div v-if="manualProbeResult" class="manual-probe-box">
+            <div class="site-note">
+              <b>探测结论：</b>{{ manualProbeResult.probe_summary }}
+            </div>
+            <ul v-if="manualProbeResult.preview_links.length" class="discover-preview-list">
+              <li v-for="(lk, i) in manualProbeResult.preview_links.slice(0, 5)" :key="i">
+                <a :href="lk.url" target="_blank" rel="noopener noreferrer">{{ lk.title || readableUrl(lk.url) }}</a>
+              </li>
+            </ul>
+          </div>
+        </el-form-item>
         <el-form-item label="发现方式">
           <el-radio-group v-model="form.strategy">
             <el-radio v-for="(label, key) in STRATEGY_LABEL" :key="key" :value="key">{{
@@ -620,19 +1253,25 @@ onUnmounted(() => {
             }}</el-radio>
           </el-radio-group>
         </el-form-item>
-        <el-form-item label="关键词"
+        <el-form-item label="防爬核查方式">
+          <el-checkbox v-model="form.manual_check_mode">设为 30 天人工定期核查（官网有访问限制时勾选）</el-checkbox>
+        </el-form-item>
+        <el-form-item v-if="form.strategy === 'INDEX_PAGE'" label="关键词"
           ><el-input v-model="form.keywords" placeholder="多个关键词用逗号分隔，留空不过滤"
         /></el-form-item>
-        <el-form-item label="收录文档格式"
-          ><el-input v-model="form.extensions" placeholder="默认收录官方常见格式（如 PDF）"
+        <el-form-item v-if="form.strategy === 'INDEX_PAGE'" label="收录文档格式"
+          ><el-input v-model="form.extensions" placeholder="默认收录官方常见格式（如 .pdf, .html）"
         /></el-form-item>
+        <el-form-item v-if="form.strategy === 'INDEX_PAGE'" label="详情页兼容">
+          <el-checkbox v-model="form.allow_extensionless_html">允许提取无文件扩展名的官方法规详情页链接</el-checkbox>
+        </el-form-item>
         <el-form-item label="检查间隔（小时）"
           ><el-input-number v-model="form.interval_hours" :min="1" :max="2160"
         /></el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="createDialog = false">取消</el-button>
-        <el-button type="primary" @click="create">新增</el-button>
+        <el-button type="primary" @click="create">确认新增</el-button>
       </template>
     </el-dialog>
 
@@ -701,4 +1340,80 @@ onUnmounted(() => {
 .auto-window-bar.is-muted .auto-window-title { color: #59616e; }
 .auto-window-desc { font-size: 13px; font-weight: 400; line-height: 1.55; color: #59616e; }
 .auto-window-actions { display: flex; align-items: center; gap: 10px; flex: none; flex-wrap: wrap; }
+.coverage-pub { margin-top: 4px; font-size: 13px; color: #59616e; text-align: center; }
+.discover-tip {
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  background: #f7f8fa;
+  border: 1px solid #d5dbe3;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #171a1f;
+}
+.discover-step1-form :deep(.el-checkbox-group) { display: flex; flex-direction: column; gap: 6px; }
+.discover-header-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #f7f8fa;
+  border: 1px solid #d5dbe3;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.discover-domain-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.discover-section-title { font-size: 14px; font-weight: 600; color: #171a1f; margin-bottom: 8px; }
+.discover-laws-box {
+  margin-top: 12px;
+  padding: 10px 14px;
+  background: #ffffff;
+  border: 1px solid #d5dbe3;
+  border-radius: 6px;
+}
+.discover-laws-grid { display: flex; flex-direction: column; gap: 6px; max-height: 168px; overflow-y: auto; }
+.discover-law-item { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; font-size: 13px; line-height: 1.5; }
+.discover-law-domain { font-weight: 600; color: #171a1f; }
+.discover-law-name { color: #171a1f; }
+.discover-empty { padding: 18px; text-align: center; border: 1px dashed #d5dbe3; border-radius: 6px; font-size: 13px; color: #59616e; }
+.discover-candidates-list { display: flex; flex-direction: column; gap: 10px; max-height: 440px; overflow-y: auto; padding-right: 4px; }
+.discover-card {
+  padding: 12px 14px;
+  background: #ffffff;
+  border: 1px solid #d5dbe3;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.discover-card.is-disabled { background: #f7f8fa; opacity: 0.78; }
+.discover-card-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.discover-card-check { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.discover-card-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.discover-card-fields { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.discover-card-meta { display: flex; flex-direction: column; gap: 4px; }
+.discover-card-config { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 13px; }
+.discover-preview-box, .manual-probe-box {
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 12px;
+  background: #f7f8fa;
+  border: 1px solid #e4e7ed;
+  border-radius: 4px;
+  font-size: 13px;
+}
+.discover-preview-head { font-weight: 600; color: #171a1f; margin-bottom: 4px; font-size: 13px; }
+.discover-preview-list { margin: 4px 0 0 18px; padding: 0; font-size: 13px; line-height: 1.55; }
+.discover-preview-list li { margin-bottom: 2px; word-break: break-all; }
+.discover-terms-bar {
+  margin-top: 12px;
+  padding: 10px 14px;
+  background: #f7f8fa;
+  border: 1px solid #d5dbe3;
+  border-radius: 6px;
+}
+.discover-footer { display: flex; justify-content: space-between; align-items: center; width: 100%; flex-wrap: wrap; gap: 10px; }
+.discover-footer-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 </style>

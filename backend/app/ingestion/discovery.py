@@ -63,6 +63,36 @@ def _matches(url: str, title: str, keywords: list[str]) -> bool:
     return any(k.lower() in haystack for k in keywords)
 
 
+_STATIC_ASSET_EXTS = frozenset(
+    {
+        ".css",
+        ".js",
+        ".mjs",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".svg",
+        ".ico",
+        ".webp",
+        ".woff",
+        ".woff2",
+        ".ttf",
+        ".eot",
+        ".otf",
+        ".mp4",
+        ".mp3",
+        ".avi",
+        ".mov",
+        ".zip",
+        ".rar",
+        ".7z",
+        ".gz",
+        ".tar",
+    }
+)
+
+
 def extract_links(
     html: bytes | str,
     base_url: str,
@@ -70,17 +100,32 @@ def extract_links(
     selector: str = "a[href]",
     extensions: list[str] | None = None,
     keywords: list[str] | None = None,
+    allow_extensionless_html: bool = False,
 ) -> list[Candidate]:
     exts = [e.lower() for e in (extensions or [".pdf"])]
     kws = keywords or []
     soup = BeautifulSoup(html, "html.parser")
+    norm_base = normalise_url(base_url)
+    try:
+        anchors = soup.select(selector or "a[href]")
+    except Exception:  # noqa: BLE001 - 容错畸形选择器，回退到标准链接提取
+        anchors = soup.select("a[href]")
     found: dict[str, Candidate] = {}
-    for a in soup.select(selector):
+    for a in anchors:
         href = a.get("href")
         if not isinstance(href, str):
             continue
         url = normalise_url(urljoin(base_url, href))
-        if url is None or extension_of(url) not in exts:
+        if url is None:
+            continue
+        ext = extension_of(url)
+        ext_ok = ext in exts
+        if not ext_ok and allow_extensionless_html and ext == "":
+            # 允许无扩展名的官方法规详情页（如 /acts/123），排除根路径及同页自链
+            path = urlsplit(url).path.strip("/")
+            if path and url != norm_base and ext not in _STATIC_ASSET_EXTS:
+                ext_ok = True
+        if not ext_ok:
             continue
         title = " ".join(a.get_text(" ", strip=True).split())
         if not _matches(url, title, kws):

@@ -248,6 +248,7 @@ async def call_llm_json(
     max_tokens: int = 6000,
     model: str | None = None,
     timeout: float | None = None,
+    purpose: str = "analysis_json",
 ) -> LlmResult:
     """调用大模型并要求返回 JSON;格式异常或网络错误时重试一次,仍失败抛出 LlmUnavailableError。"""
     settings = get_settings()
@@ -280,7 +281,7 @@ async def call_llm_json(
             resp = await post_model(
                 payload,
                 timeout=request_timeout,
-                purpose="analysis_json",
+                purpose=purpose,
             )
             resp.raise_for_status()
             body = resp.json()
