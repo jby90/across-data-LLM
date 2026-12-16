@@ -416,6 +416,9 @@ export interface DocumentOut {
   country_code: string
   source_url: string
   title: string
+  title_zh?: string | null
+  business_topic?: string | null
+  business_weight?: string | null
   language: string
   document_type: string
   discovered_at: string

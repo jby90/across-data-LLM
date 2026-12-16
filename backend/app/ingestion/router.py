@@ -109,6 +109,9 @@ class DocumentOut(BaseModel):
     country_code: str
     source_url: str
     title: str
+    title_zh: str | None = None
+    business_topic: str | None = None
+    business_weight: str | None = None
     language: str
     document_type: str
     discovered_at: datetime
@@ -177,10 +180,28 @@ class ManualUploadIn(BaseModel):
     document_id: uuid.UUID | None = None
     source_url: str | None = Field(default=None, max_length=2048)
     title: str | None = Field(default=None, max_length=500)
+    title_zh: str | None = Field(default=None, max_length=500)
+    business_topic: Literal["personal_data", "cybersecurity", "vehicle", "telecom", "other"] | None = None
+    business_weight: Literal["core", "supporting", "peripheral"] | None = None
+    legal_status: Literal["in_force", "amended", "draft", "repealed", "unknown"] | None = None
     mime_type: str = Field(default="application/pdf", max_length=128)
     content_base64: str = Field(min_length=8)
     official_number: str | None = Field(default=None, max_length=128)
     version_label: str | None = Field(default=None, max_length=255)
+    published_date: date | None = None
+    effective_date: date | None = None
+
+
+class DocumentMetadataPatchIn(BaseModel):
+    """管理员补全或修正文档中文名、业务板块、重要程度及最新版本的效力状态与文号。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title_zh: str | None = Field(default=None, max_length=500)
+    business_topic: Literal["personal_data", "cybersecurity", "vehicle", "telecom", "other"] | None = None
+    business_weight: Literal["core", "supporting", "peripheral"] | None = None
+    legal_status: Literal["in_force", "amended", "draft", "repealed", "unknown"] | None = None
+    official_number: str | None = Field(default=None, max_length=128)
     published_date: date | None = None
     effective_date: date | None = None
 
@@ -315,6 +336,19 @@ async def upload_document_version(
 
     if body.title and body.title.strip():
         doc.title = body.title.strip()[:500]
+    if body.title_zh and body.title_zh.strip():
+        doc.title_zh = body.title_zh.strip()[:500]
+    if body.business_topic is not None:
+        doc.business_topic = body.business_topic
+    if body.business_weight is not None:
+        doc.business_weight = body.business_weight
+    if body.business_topic in ("personal_data", "cybersecurity", "vehicle", "telecom") and doc.relevance not in (
+        "relevant",
+        "related",
+    ):
+        doc.relevance = "relevant"
+        doc.relevance_source = "manual"
+        doc.relevance_note = "管理员手工上传并指定业务板块"
     if not doc.relevance_note:
         doc.relevance, doc.relevance_note = assess_document_relevance(
             doc.title, doc.source_url, doc.document_type
@@ -358,7 +392,8 @@ async def upload_document_version(
             version_label=body.version_label,
             published_date=body.published_date,
             effective_date=body.effective_date,
-            legal_status=LegalStatus.UNKNOWN.value,
+            legal_status=body.legal_status or LegalStatus.UNKNOWN.value,
+            review_status="approved" if body.legal_status == LegalStatus.IN_FORCE.value else "pending_review",
             metadata_source="manual_upload",
         )
         session.add(version)
@@ -383,9 +418,23 @@ async def upload_document_version(
             settings.tesseract_cmd, settings.tessdata_dir, settings.ocr_dpi, settings.paddle_python
         )
         await parse_version(session, archive, version, doc.language, ocr)
+        if (
+            body.legal_status == LegalStatus.IN_FORCE.value
+            and version.state == "parsed"
+            and not version.ocr_required
+        ):
+            version.review_status = "approved"
         await session.commit()
     else:
+        if body.legal_status is not None:
+            existing.legal_status = body.legal_status
+            if body.legal_status == LegalStatus.IN_FORCE.value:
+                existing.review_status = "approved"
         await session.commit()
+
+    from app.sources.router import invalidate_sites_cache
+
+    invalidate_sites_cache()
 
     versions = (await _versions_by_doc(session, [doc.id])).get(doc.id, [])
     base = DocumentOut.model_validate(doc)
@@ -645,6 +694,54 @@ async def override_document_relevance(
     await session.commit()
     await session.refresh(doc)
     return DocumentOut.model_validate(doc)
+
+
+@router.patch(
+    "/documents/{document_id}/metadata",
+    response_model=DocumentDetail,
+    summary="更新文档中文名、业务板块、重要程度及最新版本的效力状态",
+)
+async def update_document_metadata(
+    document_id: uuid.UUID,
+    body: DocumentMetadataPatchIn,
+    _: Principal = Depends(require_platform_admin),
+    session: AsyncSession = Depends(get_session),
+):
+    doc = await session.get(Document, document_id)
+    if doc is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "文档不存在")
+    if body.title_zh is not None:
+        doc.title_zh = body.title_zh.strip()[:500] or None
+    if body.business_topic is not None:
+        doc.business_topic = body.business_topic
+    if body.business_weight is not None:
+        doc.business_weight = body.business_weight
+    versions = (await _versions_by_doc(session, [doc.id])).get(doc.id, [])
+    if versions:
+        latest = versions[0]
+        if body.legal_status is not None:
+            latest.legal_status = body.legal_status
+            if body.legal_status == LegalStatus.IN_FORCE.value:
+                latest.review_status = "approved"
+        if body.official_number is not None:
+            latest.official_number = body.official_number.strip()[:128] or None
+        if body.published_date is not None:
+            latest.published_date = body.published_date
+        if body.effective_date is not None:
+            latest.effective_date = body.effective_date
+    await session.commit()
+    from app.sources.router import invalidate_sites_cache
+
+    invalidate_sites_cache()
+    versions = (await _versions_by_doc(session, [doc.id])).get(doc.id, [])
+    base = DocumentOut.model_validate(doc)
+    version_out = [VersionOut.model_validate(v) for v in versions]
+    return DocumentDetail(
+        **base.model_dump(exclude={"latest_version", "has_date"}),
+        has_date=bool(versions and (versions[0].effective_date or versions[0].published_date)),
+        latest_version=version_out[0] if version_out else None,
+        versions=version_out,
+    )
 
 
 async def _version_or_404(session: AsyncSession, version_id: uuid.UUID) -> DocumentVersion:

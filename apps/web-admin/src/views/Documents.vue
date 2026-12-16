@@ -501,6 +501,11 @@ const uploadForm = reactive({
   site_id: '' as string,
   source_url: '',
   title: '',
+  title_zh: '',
+  official_number: '',
+  business_topic: '' as string,
+  business_weight: 'core' as string,
+  legal_status: 'in_force' as string,
   version_label: '',
   published_date: '',
   file_name: '',
@@ -520,6 +525,13 @@ async function openUploadDialog(doc?: DocumentOut) {
   uploadForm.site_id = doc?.site_id ?? siteId.value ?? sites.value[0]?.id ?? ''
   uploadForm.source_url = doc?.source_url ?? ''
   uploadForm.title = doc?.title ?? ''
+  uploadForm.title_zh = doc?.title_zh ?? ''
+  uploadForm.official_number = doc?.latest_version?.official_number ?? ''
+  uploadForm.business_topic = doc?.business_topic ?? ''
+  uploadForm.business_weight = doc?.business_weight ?? 'core'
+  uploadForm.legal_status = doc?.latest_version?.legal_status && doc.latest_version.legal_status !== 'unknown'
+    ? doc.latest_version.legal_status
+    : 'in_force'
   uploadForm.version_label = ''
   uploadForm.published_date = ''
   uploadForm.file_name = ''
@@ -532,8 +544,16 @@ function onFileChange(e: Event) {
   const file = input.files?.[0]
   if (!file) return
   uploadForm.file_name = file.name
+  const lname = file.name.toLowerCase()
   uploadForm.mime_type =
-    file.type || (file.name.toLowerCase().endsWith('.html') ? 'text/html' : 'application/pdf')
+    file.type ||
+    (lname.endsWith('.html') || lname.endsWith('.htm')
+      ? 'text/html'
+      : lname.endsWith('.txt')
+        ? 'text/plain'
+        : lname.endsWith('.docx')
+          ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          : 'application/pdf')
   const reader = new FileReader()
   reader.onload = () => {
     const res = String(reader.result || '')
@@ -545,7 +565,7 @@ function onFileChange(e: Event) {
 
 async function submitUpload() {
   if (!uploadForm.content_base64) {
-    ElMessage.warning('请先选择要上传的官方 PDF 或网页原文文件')
+    ElMessage.warning('请先选择要上传的官方原文文件')
     return
   }
   uploading.value = true
@@ -555,6 +575,11 @@ async function submitUpload() {
       site_id: uploadForm.document_id ? null : uploadForm.site_id || null,
       source_url: uploadForm.document_id ? null : uploadForm.source_url.trim() || null,
       title: uploadForm.title.trim() || null,
+      title_zh: uploadForm.title_zh.trim() || null,
+      official_number: uploadForm.official_number.trim() || null,
+      business_topic: uploadForm.business_topic || null,
+      business_weight: uploadForm.business_weight || null,
+      legal_status: uploadForm.legal_status || null,
       mime_type: uploadForm.mime_type,
       content_base64: uploadForm.content_base64,
       version_label: uploadForm.version_label.trim() || null,
@@ -1013,8 +1038,39 @@ const COMPARE_STATUS_META: Record<
             <el-input v-model="uploadForm.source_url" placeholder="https://..." />
           </el-form-item>
         </template>
-        <el-form-item label="法规标题">
-          <el-input v-model="uploadForm.title" placeholder="官方法规名称" />
+        <el-form-item label="法规原文标题">
+          <el-input v-model="uploadForm.title" placeholder="东道国官方法规原名" />
+        </el-form-item>
+        <el-form-item label="中文名称">
+          <el-input v-model="uploadForm.title_zh" placeholder="规范中文名称（选填，便于检索与简报引用）" />
+        </el-form-item>
+        <el-form-item label="官方文号">
+          <el-input v-model="uploadForm.official_number" placeholder="如 Ley N° 21.663（选填）" />
+        </el-form-item>
+        <el-form-item label="所属业务板块">
+          <el-select v-model="uploadForm.business_topic" clearable style="width: 100%" placeholder="选择业务板块">
+            <el-option label="个人数据保护与跨境传输" value="personal_data" />
+            <el-option label="网络安全与关键信息基础设施" value="cybersecurity" />
+            <el-option label="车联网通信与无线电设备" value="telecom" />
+            <el-option label="车辆准入、自动驾驶与道路交通" value="vehicle" />
+            <el-option label="其他相关法规" value="other" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="重要程度">
+          <el-select v-model="uploadForm.business_weight" style="width: 100%">
+            <el-option label="核心主干法规" value="core" />
+            <el-option label="配套细则与指南" value="supporting" />
+            <el-option label="一般参考" value="peripheral" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="效力状态">
+          <el-select v-model="uploadForm.legal_status" style="width: 100%">
+            <el-option label="现行有效" value="in_force" />
+            <el-option label="已修订" value="amended" />
+            <el-option label="草案（不作为现行依据）" value="draft" />
+            <el-option label="已废止" value="repealed" />
+            <el-option label="待核实" value="unknown" />
+          </el-select>
         </el-form-item>
         <el-form-item label="发布日期（选填）">
           <el-input v-model="uploadForm.published_date" placeholder="YYYY-MM-DD" />
@@ -1023,7 +1079,7 @@ const COMPARE_STATUS_META: Record<
           <el-input v-model="uploadForm.version_label" placeholder="如 Revised Edition 2020" />
         </el-form-item>
         <el-form-item label="原文文件">
-          <input type="file" accept=".pdf,.html,.htm" @change="onFileChange" />
+          <input type="file" accept=".pdf,.html,.htm,.txt,.docx" @change="onFileChange" />
           <div v-if="uploadForm.file_name" style="font-size: 13px; color: #67c23a; margin-top: 4px">
             已选择：{{ uploadForm.file_name }}
           </div>

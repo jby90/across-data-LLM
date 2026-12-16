@@ -1381,8 +1381,8 @@ def unify_authorities(text: str, forms: list[tuple[re.Pattern, str, str]], count
         if ab:
             cc_lead = f"(?:{re.escape(country_name)}\\s*)?" if country_name and proper.startswith(country_name) else ""
             text = re.sub(rf"(?<![（(A-Za-z-]){cc_lead}{ab.group(1)}(?![A-Za-z0-9）)\-]|\s?(?:第|F\d|决议|-))", proper, text)
-            if country_name and proper.startswith(country_name):
-                text = text.replace(country_name + proper, proper)
+        if country_name and proper.startswith(country_name):
+            text = text.replace(country_name + proper, proper)
         text = re.sub(rf"{re.escape(proper)}\s*[（(]\s*{re.escape(proper)}\s*[）)]", proper, text)
         if keep:
             text = re.sub(re.escape(proper) + r"\s*[（(][^）)]*[A-Za-zÀ-ÿ\u0600-\u06FF][^）)]*[）)]", proper, text)
@@ -1395,6 +1395,10 @@ def unify_authorities(text: str, forms: list[tuple[re.Pattern, str, str]], count
         if bare:
             text = re.sub(rf"[（(](?:以下)?简称{bare}[）)]", "", text)  # 全称之后不再留“简称委员会”
             text = re.sub(rf"(?:(?<=[向按由经报附至给称被对让])|(?<=规定的)|(?<![一-鿿（(])){bare}(?:（Commission）)?(?!{bare[-1]})(?![一-鿿]{{0,2}}(?:法|指南))", lambda _m, proper=proper: proper, text)
+            if country_name and proper.startswith(country_name):
+                text = text.replace(country_name + proper, proper)
+    if country_name:
+        text = text.replace(country_name + country_name, country_name)
     return text
 
 

@@ -348,6 +348,8 @@ def test_short_names_of_a_body_become_its_one_proper_name():
     sg = authority_forms(["新加坡个人数据保护委员会 PDPC"], "新加坡")
     assert unify_authorities("事件后向委员会通报", sg) == "事件后向新加坡个人数据保护委员会（PDPC）通报"
     assert unify_authorities("新加坡个人数据保护委员会（PDPC）（简称委员会）负责实施", sg) == "新加坡个人数据保护委员会（PDPC）负责实施"
+    cl = authority_forms(["智利电信副秘书处"], "智利")
+    assert unify_authorities("智利电信副秘书处可责令限期改正", cl, "智利") == "智利电信副秘书处可责令限期改正"
     assert unify_authorities("向上诉委员会提出", sg) == "向上诉委员会提出"  # 别的委员会不动
     assert foreign_name_dropped("电信监管机构（الجهاز）") == "电信监管机构"
     assert foreign_name_dropped("黎巴嫩电信监管局（TRA）") == "黎巴嫩电信监管局（TRA）"

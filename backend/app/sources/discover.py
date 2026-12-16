@@ -1557,6 +1557,18 @@ async def smart_discover_sources(
         pub_orig = _clean_user_text(str(src.get("publisher_orig") or ""))[:220]
         publisher = pub_zh or pub_orig or _norm_host(norm_u)
 
+        # 合并多职能主管部委的明确板块信号（如“交通与电信部”同时涵盖 telecom 与 vehicle，避免宽泛词误伤）
+        pub_blob = f"{publisher} {pub_orig}".lower()
+        multidomain_hints: dict[RegulatoryDomain, tuple[str, ...]] = {
+            "personal_data": ("个人数据", "个人信息", "数据保护", "隐私保护", "data protection", "personal data"),
+            "cybersecurity": ("网络安全", "网信", "信息安全", "cybersecurity", "cyber security", "ciberseguridad"),
+            "telecom": ("电信", "通信", "无线电", "频谱", "telecom", "telekom", "telecomm", "communications"),
+            "vehicle": ("交通", "车辆", "汽车", "机动车", "自动驾驶", "transport", "vehicle", "motor", "road traffic"),
+        }
+        for dom_key, hints in multidomain_hints.items():
+            if dom_key not in reg_doms and any(h in pub_blob for h in hints):
+                reg_doms.append(dom_key)
+
         core_laws = [
             _clean_user_text(str(x))[:180]
             for x in (src.get("expected_core_laws") or [])

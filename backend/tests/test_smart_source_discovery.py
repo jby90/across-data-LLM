@@ -600,3 +600,137 @@ async def test_probe_preview_rejects_nonexistent_domain_and_404_dead_page():
     assert out_404.recommended_manual_mode is False
     assert "404" in out_404.probe_summary
     assert not contains_engineering_jargon(out_404.probe_summary)
+
+
+async def test_smart_discover_auto_merges_multidomain_ministry_tags(
+    client, seed, monkeypatch
+):
+    """跨交通与电信的合署部委（如交通与电信部）仅标单一板块时，系统须自动补全双板块标签。"""
+    admin_h = await _admin_headers(client)
+
+    async def fake_llm(messages, **kwargs):
+        return LlmResult(
+            data={
+                "country_code": "CL",
+                "country_name_zh": "智利",
+                "country_name_orig": "Republic of Chile",
+                "expected_laws": [],
+                "sources": [
+                    {
+                        "domain": "telecom",
+                        "regulatory_domains": ["telecom"],
+                        "publisher_zh": "智利交通与电信部（MTT）",
+                        "publisher_orig": "Ministerio de Transportes y Telecomunicaciones",
+                        "entry_url": "https://www.mtt.gob.cl/",
+                        "language": "es",
+                        "document_type": "REGULATION",
+                        "rationale": "主管道路交通、车辆型式核准与电信事务",
+                    }
+                ],
+            },
+            prompt_tokens=60,
+            completion_tokens=40,
+            duration_ms=30,
+            model="mock",
+        )
+
+    monkeypatch.setattr(discover_mod, "call_llm_json", fake_llm)
+    r = await client.post(
+        "/api/admin/sites/smart-discover",
+        headers=admin_h,
+        json={"country": "智利", "probe_live": False},
+    )
+    assert r.status_code == 200, r.text
+    cand = r.json()["candidates"][0]
+    assert "telecom" in cand["regulatory_domains"]
+    assert "vehicle" in cand["regulatory_domains"]
+    assert "vehicle" in cand["config"]["regulatory_domains"]
+
+
+async def test_manual_upload_metadata_and_patch_endpoint(client, seed, session_factory):
+    """管理员手工上传新国家法规时可直接填写中文名、业务板块与现行有效状态，并支持事后补录修订。"""
+    import base64
+
+    admin_h = await _admin_headers(client)
+    async with session_factory() as db_session:
+        site = SourceSite(
+            country_code="CL",
+            publisher="智利国家议会图书馆（BCN）",
+            language="es",
+            document_type="LAW",
+            entry_url="https://www.bcn.cl/leychile/",
+            strategy="INDEX_PAGE",
+            config={"regulatory_domains": ["personal_data"]},
+            enabled=True,
+            terms_status="approved",
+            terms_approval_scope="production",
+        )
+        db_session.add(site)
+        await db_session.commit()
+        site_id = str(site.id)
+
+    sample_text = (
+        "Artículo 1°.- El tratamiento de datos personales se regirá por esta ley.\n"
+        "Artículo 2°.- El titular de los datos podrá solicitar acceso y eliminación.\n"
+    ).encode()
+    r = await client.post(
+        "/api/admin/documents/upload",
+        headers=admin_h,
+        json={
+            "site_id": site_id,
+            "source_url": "https://www.bcn.cl/leychile/navegar?idNorma=141599",
+            "title": "Ley N° 19.628 sobre Protección de la Vida Privada",
+            "title_zh": "智利个人数据与隐私保护法（第19.628号法）",
+            "official_number": "Ley N° 19.628",
+            "business_topic": "personal_data",
+            "business_weight": "core",
+            "legal_status": "in_force",
+            "published_date": "1999-08-28",
+            "mime_type": "text/plain",
+            "content_base64": base64.b64encode(sample_text).decode("ascii"),
+        },
+    )
+    assert r.status_code == 201, r.text
+    doc = r.json()
+    assert doc["title_zh"] == "智利个人数据与隐私保护法（第19.628号法）"
+    assert doc["business_topic"] == "personal_data"
+    assert doc["business_weight"] == "core"
+    assert doc["latest_version"]["legal_status"] == "in_force"
+    assert doc["latest_version"]["review_status"] == "approved"
+    assert doc["latest_version"]["official_number"] == "Ley N° 19.628"
+
+    # 验证覆盖矩阵立即计入 personal_data 已覆盖
+    cm = await client.get("/api/admin/sites/coverage-matrix?country_code=CL", headers=admin_h)
+    assert cm.status_code == 200
+    assert cm.json()["rows"][0]["domains"]["personal_data"]["status"] == "covered"
+
+    # 验证事后 PATCH 元数据修订接口
+    pr = await client.patch(
+        f"/api/admin/documents/{doc['id']}/metadata",
+        headers=admin_h,
+        json={
+            "title_zh": "智利个人数据保护法（第19.628号法）",
+            "effective_date": "1999-10-28",
+            "business_weight": "core",
+        },
+    )
+    assert pr.status_code == 200, pr.text
+    patched = pr.json()
+    assert patched["title_zh"] == "智利个人数据保护法（第19.628号法）"
+    assert patched["latest_version"]["effective_date"] == "1999-10-28"
+
+    # 验证非管理员无法调用（403）且不存在文档返回中文 404
+    user_h = bearer(await login(client, "user", seed["a_admin"].email))
+    forbid = await client.patch(
+        f"/api/admin/documents/{doc['id']}/metadata",
+        headers=user_h,
+        json={"title_zh": "越权修改"},
+    )
+    assert forbid.status_code in (401, 403)
+    miss = await client.patch(
+        "/api/admin/documents/00000000-0000-0000-0000-000000000099/metadata",
+        headers=admin_h,
+        json={"title_zh": "不存在"},
+    )
+    assert miss.status_code == 404
+    assert not contains_engineering_jargon(miss.text)
