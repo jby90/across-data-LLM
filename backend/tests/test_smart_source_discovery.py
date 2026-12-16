@@ -566,3 +566,37 @@ async def test_smart_discover_downgrades_noisy_homepage_to_manual_mode(
     assert cand["recommended_manual_mode"] is True
     assert cand["preview_links"] == []
     assert not contains_engineering_jargon(cand["probe_summary"])
+
+
+async def test_probe_preview_rejects_nonexistent_domain_and_404_dead_page():
+    """连接失败（不存在域名）与 404 改版失效页必须标为 unreachable 且不得自动推荐人工核查。"""
+
+    def handler_dead_domain(req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("All connection attempts failed", request=req)
+
+    fetcher_dead = make_fetcher(handler_dead_domain)
+    out_dead, _ = await discover_mod.probe_and_preview_url(
+        fetcher_dead,
+        "https://nonexistent.gov.example/laws",
+        auto_suggest=True,
+    )
+    assert out_dead.probe_status == "unreachable"
+    assert out_dead.recommended_manual_mode is False
+    assert "域名" in out_dead.probe_summary
+    assert not contains_engineering_jargon(out_dead.probe_summary)
+
+    def handler_404(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(404, text="<html><title>404 Not Found</title></html>")
+
+    fetcher_404 = make_fetcher(handler_404)
+    out_404, _ = await discover_mod.probe_and_preview_url(
+        fetcher_404,
+        "https://portal.gov.example/old-section-404",
+        auto_suggest=True,
+    )
+    assert out_404.probe_status == "unreachable"
+    assert out_404.recommended_manual_mode is False
+    assert "404" in out_404.probe_summary
+    assert not contains_engineering_jargon(out_404.probe_summary)

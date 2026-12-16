@@ -975,10 +975,10 @@ async def probe_and_preview_url(
                 probe_summary=(
                     "该地址触发安全访问拦截，无法建立监测连接"
                     if is_blocked
-                    else "目标官方网站当前无法连通或域名解析超时，建议先人工核验官方链接，必要时设为 30 天人工定期核查"
+                    else "目标域名无法解析或不存在，系统已取消默认勾选；请先核实真实官方域名后再决定是否入库"
                 ),
                 recommended_strategy=strategy,
-                recommended_manual_mode=True,
+                recommended_manual_mode=False,
                 suggested_config=cfg,
             ),
             None,
@@ -986,6 +986,26 @@ async def probe_and_preview_url(
 
     robots_ok = pre.get("robots") == "允许"
     if not robots_ok:
+        robots_detail = str(pre.get("robots_detail") or "")
+        is_dead_conn = robots_detail.startswith("网络错误") and any(
+            tok in robots_detail for tok in ("ConnectError", "DNS", "gaierror", "NameResolution")
+        )
+        if is_dead_conn:
+            return (
+                ProbePreviewOut(
+                    entry_url=norm_entry,
+                    final_url=norm_entry,
+                    reachable=False,
+                    robots_allowed=False,
+                    probe_status="unreachable",
+                    probe_summary="目标域名无法建立连接或域名不存在，系统已取消默认勾选；请先在浏览器核实真实官方域名后再决定是否入库",
+                    recommended_strategy=strategy,
+                    recommended_manual_mode=False,
+                    suggested_config=cfg,
+                ),
+                None,
+            )
+        is_timeout = robots_detail.startswith("网络错误")
         return (
             ProbePreviewOut(
                 entry_url=norm_entry,
@@ -993,14 +1013,22 @@ async def probe_and_preview_url(
                 reachable=False,
                 robots_allowed=False,
                 probe_status="manual_recommended",
-                probe_summary="官网访问声明限制自动读取或未开放自动巡检，建议设为 30 天人工定期核查（保留官方直达入口）",
+                probe_summary=(
+                    "目标官网跨境连接超时，建议确认地址有效后设为 30 天人工定期核查（保留官方直达入口）"
+                    if is_timeout
+                    else "官网访问声明限制自动读取或未开放自动巡检，建议设为 30 天人工定期核查（保留官方直达入口）"
+                ),
                 recommended_strategy=strategy,
                 recommended_manual_mode=True,
                 suggested_config=cfg.model_copy(
                     update={
                         "manual_check_mode": True,
                         "manual_check_interval_days": MANUAL_CHECK_INTERVAL_DAYS,
-                        "manual_check_reason": "官网访问声明限制自动读取，实行每 30 天人工定期核查",
+                        "manual_check_reason": (
+                            "官方网站跨境链路访问不稳定，实行每 30 天人工定期核查"
+                            if is_timeout
+                            else "官网访问声明限制自动读取，实行每 30 天人工定期核查"
+                        ),
                     }
                 ),
             ),
@@ -1032,7 +1060,28 @@ async def probe_and_preview_url(
         )
     except FetchError as exc:
         err_str = str(exc)
+        is_not_found = any(code in err_str for code in ("HTTP 404", "HTTP 410"))
+        is_conn_dead = any(tok in err_str for tok in ("ConnectError", "DNS", "gaierror"))
         is_waf_status = any(code in err_str for code in ("HTTP 403", "HTTP 429", "HTTP 503", "HTTP 401"))
+        if is_not_found or is_conn_dead:
+            return (
+                ProbePreviewOut(
+                    entry_url=norm_entry,
+                    final_url=norm_entry,
+                    reachable=False,
+                    robots_allowed=True,
+                    probe_status="unreachable",
+                    probe_summary=(
+                        "目标栏目页面不存在（404），可能已随官网改版失效，请核对最新官方入口后再入库"
+                        if is_not_found
+                        else "目标域名无法建立连接或域名不存在，请核实真实官方域名后再入库"
+                    ),
+                    recommended_strategy=strategy,
+                    recommended_manual_mode=False,
+                    suggested_config=cfg,
+                ),
+                None,
+            )
         return (
             ProbePreviewOut(
                 entry_url=norm_entry,
