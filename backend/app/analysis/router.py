@@ -910,6 +910,17 @@ async def get_admin_workflow(
     return _to_workflow_out(cfg)
 
 
+@admin_router.get("/pipelines")
+async def list_platform_pipelines(
+    admin: AdminDep,
+    session: SessionDep,
+) -> dict:
+    """查看全平台 5 条核心业务工作流的拓扑结构、各环节实时指标与最近执行记录。"""
+    from app.analysis.platform_pipelines import build_platform_pipelines
+
+    return await build_platform_pipelines(admin, session)
+
+
 @admin_router.get("/workflow/versions", response_model=list[WorkflowVersionSummaryOut])
 async def list_workflow_versions(
     _: AdminDep,

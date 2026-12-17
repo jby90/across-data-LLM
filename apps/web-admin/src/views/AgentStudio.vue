@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { startProgressStream, type StreamState, localTime, COUNTRY_NAMES } from '@cyshuhe/shared'
 import { api } from '../api'
 import { useAuth } from '../auth'
@@ -56,6 +57,38 @@ interface WorkflowNode {
   responsibility_desc: string
   runtime_settings: Record<string, unknown>
   configurable_fields: string[]
+  status_label?: string
+  status_tone?: string
+  metric_text?: string
+}
+
+interface PlatformPipelineRun {
+  time: string | null
+  title: string
+  status: string
+  tone: string
+  summary: string
+}
+
+interface PlatformPipelineItem {
+  key: string
+  name: string
+  short_name: string
+  badge: string
+  description: string
+  is_interactive_assessment: boolean
+  summary_line: string
+  jump_route: string | null
+  jump_label: string | null
+  nodes: WorkflowNode[]
+  edges: WorkflowEdge[]
+  recent_runs: PlatformPipelineRun[]
+}
+
+interface PlatformPipelinesResp {
+  generated_at: string
+  total_pipelines: number
+  pipelines: PlatformPipelineItem[]
 }
 
 interface WorkflowEdge {
@@ -490,8 +523,74 @@ function plainMarkdown(raw?: unknown): string {
     .trim()
 }
 
+const router = useRouter()
 const loading = ref(false)
 const workflow = ref<WorkflowConfig | null>(null)
+const platformPipelines = ref<PlatformPipelineItem[]>([])
+const activePipelineKey = ref<string>('compliance_assessment')
+const activePipeline = computed<PlatformPipelineItem | null>(
+  () => platformPipelines.value.find((p) => p.key === activePipelineKey.value) || null,
+)
+const isAssessmentPipeline = computed(() => activePipelineKey.value === 'compliance_assessment')
+const displayWorkflow = computed<WorkflowConfig | null>(() => {
+  if (isAssessmentPipeline.value) return workflow.value
+  const p = activePipeline.value
+  if (!p) return workflow.value
+  return {
+    id: `pipeline:${p.key}`,
+    workflow_key: p.key,
+    version_no: 1,
+    name: p.name,
+    description: p.description,
+    dsl_version: '1.0',
+    is_active: true,
+    readonly_locked: true,
+    executable: false,
+    runtime_schema_version: null,
+    nodes: p.nodes,
+    edges: p.edges,
+    change_note: null,
+    created_at: '',
+  }
+})
+
+function pipelineStatusType(tone?: string): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
+  if (tone === 'primary' || tone === 'success' || tone === 'warning' || tone === 'danger' || tone === 'info') {
+    return tone
+  }
+  return 'info'
+}
+
+async function selectPipeline(key: string) {
+  if (activePipelineKey.value === key) return
+  cancelDrag()
+  activePipelineKey.value = key
+  nodeHeights.value = {}
+  await nextTick()
+  const nodes = displayWorkflow.value?.nodes || []
+  if (nodes.length > 0) {
+    selectedNodeId.value = nodes[0].node_id
+  }
+  userZoomed.value = false
+  await fitCanvas(true)
+}
+
+async function refreshPipelines() {
+  try {
+    const resp = await api.get<PlatformPipelinesResp>('/api/admin/agent-studio/pipelines')
+    if (Array.isArray(resp?.pipelines)) {
+      platformPipelines.value = resp.pipelines
+    }
+    ElMessage.success('已同步最新运行状态')
+  } catch (e: unknown) {
+    ElMessage.error((e as Error).message || '刷新工作流状态失败')
+  }
+}
+
+function goPipelineRoute(routePath?: string | null) {
+  if (!routePath) return
+  void router.push(routePath)
+}
 
 const tasks = ref<TaskSummary[]>([])
 const selectedTaskId = ref<string>('')
@@ -541,12 +640,12 @@ let drag: {
 } | null = null
 let suppressClickUntil = 0
 const layoutKey = computed(() =>
-  workflow.value && auth.user
-    ? `cysh:studio-layout:v2:${auth.user.id}:${workflow.value.id}:${workflow.value.version_no}`
+  displayWorkflow.value && auth.user
+    ? `cysh:studio-layout:v2:${auth.user.id}:${displayWorkflow.value.id}:${displayWorkflow.value.version_no}`
     : '',
 )
 const defaultPositions = computed(() =>
-  spacedLayout(workflow.value?.nodes || [], nodeHeights.value),
+  spacedLayout(displayWorkflow.value?.nodes || [], nodeHeights.value),
 )
 function positionOf(node: WorkflowNode): NodePosition {
   return (
@@ -559,11 +658,11 @@ function heightOf(node: WorkflowNode) {
 const stageSize = computed(() => ({
   width: Math.max(
     880,
-    ...(workflow.value?.nodes || []).map((n) => positionOf(n).x + NODE_WIDTH + 32),
+    ...(displayWorkflow.value?.nodes || []).map((n) => positionOf(n).x + NODE_WIDTH + 32),
   ),
   height: Math.max(
     460,
-    ...(workflow.value?.nodes || []).map((n) => positionOf(n).y + heightOf(n) + 56),
+    ...(displayWorkflow.value?.nodes || []).map((n) => positionOf(n).y + heightOf(n) + 56),
   ),
 }))
 watch(layoutKey, () => {
@@ -571,7 +670,7 @@ watch(layoutKey, () => {
   try {
     customPositions.value = readPositions(
       localStorage.getItem(layoutKey.value),
-      workflow.value?.nodes || [],
+      displayWorkflow.value?.nodes || [],
     )
   } catch {
     customPositions.value = {}
@@ -589,7 +688,15 @@ function saveLayout() {
   }
 }
 function registerNode(id: string, element: unknown) {
-  if (!(element instanceof HTMLElement) || nodeElements.get(id) === element) return
+  if (!(element instanceof HTMLElement)) {
+    const old = nodeElements.get(id)
+    if (old) {
+      nodeObserver?.unobserve(old)
+      nodeElements.delete(id)
+    }
+    return
+  }
+  if (nodeElements.get(id) === element) return
   const old = nodeElements.get(id)
   if (old) nodeObserver?.unobserve(old)
   nodeElements.set(id, element)
@@ -795,25 +902,25 @@ const filteredHistoryTasks = computed(() => {
 
 const nodeMap = computed(() => {
   const m = new Map<string, WorkflowNode>()
-  for (const n of workflow.value?.nodes || []) {
+  for (const n of displayWorkflow.value?.nodes || []) {
     m.set(n.node_id, n)
   }
   return m
 })
 
 const selectedNode = computed<WorkflowNode | null>(() => {
-  if (!workflow.value) return null
-  return nodeMap.value.get(selectedNodeId.value) || workflow.value.nodes[0] || null
+  if (!displayWorkflow.value) return null
+  return nodeMap.value.get(selectedNodeId.value) || displayWorkflow.value.nodes[0] || null
 })
 
 const upstreamEdges = computed(() => {
-  if (!workflow.value || !selectedNode.value) return []
-  return workflow.value.edges.filter((e) => e.target_node_id === selectedNode.value?.node_id)
+  if (!displayWorkflow.value || !selectedNode.value) return []
+  return displayWorkflow.value.edges.filter((e) => e.target_node_id === selectedNode.value?.node_id)
 })
 
 const downstreamEdges = computed(() => {
-  if (!workflow.value || !selectedNode.value) return []
-  return workflow.value.edges.filter((e) => e.source_node_id === selectedNode.value?.node_id)
+  if (!displayWorkflow.value || !selectedNode.value) return []
+  return displayWorkflow.value.edges.filter((e) => e.source_node_id === selectedNode.value?.node_id)
 })
 
 const nodeTraceStatsMap = computed(() => {
@@ -857,8 +964,8 @@ const selectedNodeTraces = computed(() => {
 })
 
 const computedSvgEdges = computed(() => {
-  if (!workflow.value) return []
-  return workflow.value.edges
+  if (!displayWorkflow.value) return []
+  return displayWorkflow.value.edges
     .map((e) => {
       const src = nodeMap.value.get(e.source_node_id)
       const dst = nodeMap.value.get(e.target_node_id)
@@ -867,7 +974,22 @@ const computedSvgEdges = computed(() => {
       const targetPosition = positionOf(dst)
 
       if (e.edge_type === 'backtrack') {
-        // 核验未通过退回补充依据连线：从核验环节连回分析环节底部
+        if (sourcePosition.x > targetPosition.x + 80) {
+          // 横向退回连线（如入库质量异常重读、六道门禁退回重译）：从源卡片顶部拱起回连目标卡片顶部
+          const x1 = sourcePosition.x + NODE_WIDTH / 2
+          const y1 = sourcePosition.y
+          const x2 = targetPosition.x + NODE_WIDTH / 2
+          const y2 = targetPosition.y
+          const archY = Math.max(8, Math.min(y1, y2) - 42)
+          const path = `M ${x1} ${y1} C ${x1} ${archY}, ${x2} ${archY}, ${x2} ${y2}`
+          return {
+            ...e,
+            path,
+            labelX: (x1 + x2) / 2,
+            labelY: Math.max(14, archY + 8),
+          }
+        }
+        // 纵向核验未通过退回补充依据连线：从核验环节连回分析环节底部
         const x1 = sourcePosition.x + NODE_WIDTH / 2
         const y1 = sourcePosition.y
         const x2 = targetPosition.x + NODE_WIDTH / 2
@@ -913,13 +1035,17 @@ function normalizeTaskList(raw: TaskSummary[]): TaskSummary[] {
 
 async function reloadTasksList() {
   try {
-    const [rawTasks, admList] = await Promise.all([
+    const [rawTasks, admList, pipesResp] = await Promise.all([
       api.get<TaskSummary[]>(tasksEndpoint()),
       api.get<AdminAdmissionProjectRow[]>('/api/admin/agent-studio/admission-projects').catch(() => [] as AdminAdmissionProjectRow[]),
+      api.get<PlatformPipelinesResp>('/api/admin/agent-studio/pipelines').catch(() => null),
     ])
     const list = normalizeTaskList(rawTasks)
     tasks.value = list
     admissionProjects.value = admList
+    if (Array.isArray(pipesResp?.pipelines)) {
+      platformPipelines.value = pipesResp.pipelines
+    }
     if (selectedTaskId.value && !list.some((t) => t.id === selectedTaskId.value)) {
       selectedTaskId.value = list[0]?.id || ''
       if (selectedTaskId.value) await loadTaskTrace(selectedTaskId.value)
@@ -934,17 +1060,21 @@ async function loadStudioData(versionNo?: number) {
   loading.value = true
   try {
     const query = versionNo ? `?version_no=${versionNo}` : ''
-    const [wfRaw, rawList, admList] = await Promise.all([
+    const [wfRaw, rawList, admList, pipesResp] = await Promise.all([
       api.get<WorkflowConfig>(`/api/admin/agent-studio/workflow${query}`),
       api.get<TaskSummary[]>(tasksEndpoint()),
       api.get<AdminAdmissionProjectRow[]>('/api/admin/agent-studio/admission-projects').catch(() => [] as AdminAdmissionProjectRow[]),
+      api.get<PlatformPipelinesResp>('/api/admin/agent-studio/pipelines').catch(() => null),
     ])
     const wf = sanitizeWorkflowConfig(wfRaw)
     const taskList = normalizeTaskList(rawList)
     workflow.value = wf
     tasks.value = taskList
     admissionProjects.value = admList
-    if (wf.nodes.length > 0 && !wf.nodes.some((n) => n.node_id === selectedNodeId.value)) {
+    if (Array.isArray(pipesResp?.pipelines)) {
+      platformPipelines.value = pipesResp.pipelines
+    }
+    if (isAssessmentPipeline.value && wf.nodes.length > 0 && !wf.nodes.some((n) => n.node_id === selectedNodeId.value)) {
       selectedNodeId.value = wf.nodes[0].node_id
     }
     if (!userZoomed.value) {
@@ -985,7 +1115,7 @@ async function loadTaskTrace(taskId: string): Promise<boolean> {
       const wfRaw = await api.get<WorkflowConfig>(`/api/admin/agent-studio/workflow?version_no=${detail.workflow_version_no}`)
       workflow.value = sanitizeWorkflowConfig(wfRaw)
     }
-    if (detail.status === 'running' && detail.current_active_node_id && autoFollowRunning.value) {
+    if (isAssessmentPipeline.value && detail.status === 'running' && detail.current_active_node_id && autoFollowRunning.value) {
       selectedNodeId.value = detail.current_active_node_id
     }
     if (expandedStageNames.value.length === 0 && detail.step_traces.length > 0) {
@@ -1040,6 +1170,9 @@ async function pollLiveWorkflows() {
 }
 
 async function trackConversationOnCanvas(task: TaskSummary) {
+  if (activePipelineKey.value !== 'compliance_assessment') {
+    await selectPipeline('compliance_assessment')
+  }
   selectedTaskId.value = task.id
   const ok = await loadTaskTrace(task.id)
   if (!ok) return
@@ -1128,8 +1261,9 @@ async function deleteTaskRecord(task: TaskSummary) {
   }
 }
 
-function formatTime(iso?: string): string {
+function formatTime(iso?: string | null): string {
   if (!iso) return '-'
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso.trim())) return iso.trim()
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
   return localTime(d.toISOString())
@@ -1190,11 +1324,35 @@ onUnmounted(() => {
     <header class="page-heading">
       <div>
         <h1 class="workflow-title">评估执行记录</h1>
-        <p class="workflow-sub">查看企业合规评估各环节的执行记录、相关法条匹配情况、原文逐字核验与退回补充依据过程。</p>
+        <p class="workflow-sub">统一查看全平台五条核心业务工作流的运行拓扑与实时状态，支持追踪企业合规评估逐字核验与退回补充依据过程。</p>
       </div>
     </header>
   <div class="agent-studio-page" v-loading="loading">
-    <div class="studio-topbar" data-testid="agent-studio-toolbar">
+    <!-- 顶部 5 条核心业务工作流切换栏 -->
+    <div
+      v-if="platformPipelines.length > 0"
+      class="pipeline-switcher"
+      role="tablist"
+      aria-label="全平台核心业务工作流"
+      data-testid="pipeline-switcher"
+    >
+      <button
+        v-for="p in platformPipelines"
+        :key="p.key"
+        type="button"
+        role="tab"
+        :aria-selected="activePipelineKey === p.key"
+        class="pipeline-tab"
+        :class="{ active: activePipelineKey === p.key }"
+        :data-testid="`pipeline-tab-${p.key}`"
+        @click="selectPipeline(p.key)"
+      >
+        <span class="pipeline-tab-name">{{ p.short_name }}</span>
+        <span class="pipeline-tab-badge">{{ p.badge }}</span>
+      </button>
+    </div>
+
+    <div v-if="isAssessmentPipeline" class="studio-topbar" data-testid="agent-studio-toolbar">
       <div class="topbar-actions">
         <div class="task-selector">
           <span class="ctrl-label">选择评估记录：</span>
@@ -1243,7 +1401,31 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div class="live-monitor-bar" data-testid="live-monitor-bar">
+    <!-- 其余 4 条平台业务工作流顶部操作条 -->
+    <div v-else-if="activePipeline" class="studio-topbar pipeline-topbar" data-testid="pipeline-toolbar">
+      <div class="pipeline-topbar-info">
+        <span class="pipeline-topbar-title">{{ activePipeline.name }}</span>
+        <span class="pipeline-topbar-desc">{{ activePipeline.description }}</span>
+      </div>
+      <div class="topbar-actions">
+        <el-button
+          v-if="activePipeline.jump_route"
+          size="small"
+          type="primary"
+          plain
+          data-testid="btn-pipeline-jump"
+          @click="goPipelineRoute(activePipeline.jump_route)"
+        >
+          {{ activePipeline.jump_label || '前往对应管理模块' }}
+        </el-button>
+        <el-button size="small" @click="refreshPipelines">刷新</el-button>
+        <el-button size="small" @click="inspectorOpen = !inspectorOpen">{{
+          inspectorOpen ? '收起环节说明' : '环节说明'
+        }}</el-button>
+      </div>
+    </div>
+
+    <div v-if="isAssessmentPipeline" class="live-monitor-bar" data-testid="live-monitor-bar">
       <div class="live-monitor-left">
         <span class="live-dot" :class="{ active: runningTasks.length > 0 }" />
         <span class="live-summary" data-testid="live-running-count-badge">评估执行中 {{ runningTasks.length }} 个 · 信息采集中 {{ collectingTasks.length }} 个 · <span data-testid="awaiting-user-facts-count">待补充信息 {{ awaitingFactTasks.length }} 个</span> · 累计记录 {{ tasks.length }} 次 · <span data-testid="admin-progress-transport">{{ progressState === 'live' ? '实时同步中' : '定时同步中' }}</span></span>
@@ -1289,18 +1471,25 @@ onUnmounted(() => {
         <el-button size="small" @click="reloadTasksList">刷新</el-button>
       </div>
     </div>
+
+    <div v-else-if="activePipeline" class="live-monitor-bar" data-testid="pipeline-summary-bar">
+      <div class="live-monitor-left">
+        <span class="live-dot active" />
+        <span class="live-summary">{{ activePipeline.summary_line }}</span>
+      </div>
+    </div>
     <!-- 主体：左侧流程节点连线画布 + 右侧只读详情与轨迹栏 -->
     <div class="studio-workspace">
       <!-- 左侧画布 -->
       <div class="canvas-wrapper" data-testid="dify-workflow-canvas">
         <div class="canvas-floating-bar">
           <el-tag size="small" effect="plain">
-            共 {{ workflow?.nodes.length || 0 }} 个环节
+            共 {{ displayWorkflow?.nodes.length || 0 }} 个环节
           </el-tag>
           <el-tag size="small" effect="plain" type="success">
-            流程衔接 {{ workflow?.edges.length || 0 }} 条
+            流程衔接 {{ displayWorkflow?.edges.length || 0 }} 条
           </el-tag>
-          <el-popover v-if="selectedTaskDetail" trigger="click" placement="bottom" :width="320"
+          <el-popover v-if="isAssessmentPipeline && selectedTaskDetail" trigger="click" placement="bottom" :width="320"
             ><template #reference><el-button size="small" text>执行统计</el-button></template>
             <div class="task-metrics-list">
               <el-tag size="small" type="primary">
@@ -1448,19 +1637,21 @@ onUnmounted(() => {
 
               <!-- Dify 风格节点卡片层 -->
               <div
-                v-for="node in workflow?.nodes || []"
+                v-for="node in displayWorkflow?.nodes || []"
                 :key="node.node_id"
                 :ref="(el) => registerNode(node.node_id, el)"
                 class="dify-node-card"
                 :class="{
                   active: selectedNode?.node_id === node.node_id,
                   'is-dragging': draggingNodeId === node.node_id,
-                  'has-backtrack': nodeTraceStatsMap.get(node.node_id)?.hasBacktrack,
+                  'has-backtrack': isAssessmentPipeline && nodeTraceStatsMap.get(node.node_id)?.hasBacktrack,
                   'is-live-running':
+                    isAssessmentPipeline &&
                     selectedTaskDetail?.workflow_version_id === workflow?.id &&
                     selectedTaskDetail?.status === 'running' &&
                     selectedTaskDetail?.current_active_node_id === node.node_id,
                   'is-collecting':
+                    isAssessmentPipeline &&
                     selectedTaskDetail?.status === 'collecting_facts' &&
                     selectedTaskDetail?.current_active_node_id === node.node_id,
                 }"
@@ -1515,9 +1706,10 @@ onUnmounted(() => {
                   </div>
                 </div>
 
-                <!-- 实时运行中指示条 -->
+                <!-- 实时运行中指示条（合规评估工作流） -->
                 <div
                   v-if="
+                    isAssessmentPipeline &&
                     selectedTaskDetail?.workflow_version_id === workflow?.id &&
                     selectedTaskDetail?.status === 'running' &&
                     selectedTaskDetail?.current_active_node_id === node.node_id
@@ -1529,6 +1721,7 @@ onUnmounted(() => {
                 </div>
                 <div
                   v-else-if="
+                    isAssessmentPipeline &&
                     selectedTaskDetail?.status === 'collecting_facts' &&
                     selectedTaskDetail?.current_active_node_id === node.node_id
                   "
@@ -1538,6 +1731,7 @@ onUnmounted(() => {
                 </div>
                 <div
                   v-else-if="
+                    isAssessmentPipeline &&
                     selectedTaskDetail?.workflow_version_id === workflow?.id &&
                     selectedTaskDetail?.status === 'awaiting_user_facts' &&
                     selectedTaskDetail?.current_active_node_id === node.node_id
@@ -1548,8 +1742,8 @@ onUnmounted(() => {
                   待补充情况
                 </div>
 
-                <!-- 叠加任务运行耗时与退回状态条 -->
-                <div v-if="nodeTraceStatsMap.get(node.node_id)" class="node-trace-footer">
+                <!-- 叠加任务运行耗时与退回状态条（合规评估工作流） -->
+                <div v-if="isAssessmentPipeline && nodeTraceStatsMap.get(node.node_id)" class="node-trace-footer">
                   <el-tag
                     size="small"
                     :type="
@@ -1570,6 +1764,16 @@ onUnmounted(() => {
                   </el-tag>
                   <span class="trace-ms">
                     {{ humanDuration(nodeTraceStatsMap.get(node.node_id)?.duration_ms) }}
+                  </span>
+                </div>
+
+                <!-- 平台核心业务工作流各环节实时状态与量化指标 -->
+                <div v-else-if="!isAssessmentPipeline && node.status_label" class="node-trace-footer">
+                  <el-tag size="small" :type="pipelineStatusType(node.status_tone)">
+                    {{ node.status_label }}
+                  </el-tag>
+                  <span v-if="node.metric_text" class="trace-ms">
+                    {{ node.metric_text }}
                   </span>
                 </div>
               </div>
@@ -1677,8 +1881,16 @@ onUnmounted(() => {
             </div>
           </el-tab-pane>
 
-          <!-- Tab 2: 本环节执行记录 -->
-          <el-tab-pane :label="`本环节执行记录（${selectedNodeTraces.length}）`" name="trace">
+          <!-- Tab 2: 本环节执行记录 / 最近执行记录 -->
+          <el-tab-pane
+            :label="
+              isAssessmentPipeline
+                ? `本环节执行记录（${selectedNodeTraces.length}）`
+                : `最近执行记录（${activePipeline?.recent_runs.length || 0}）`
+            "
+            name="trace"
+          >
+            <template v-if="isAssessmentPipeline">
             <div v-if="selectedTaskDetail" class="inspector-trace-top">
               <div>
                 <div style="font-size: 13px; font-weight: 600; color: #0f172a">
@@ -1750,6 +1962,28 @@ onUnmounted(() => {
                 </div>
               </div>
             </div>
+            </template>
+
+            <template v-else>
+              <div v-if="!activePipeline || activePipeline.recent_runs.length === 0" class="empty-state-box">
+                当前工作流尚无最近执行记录。
+              </div>
+              <div
+                v-for="(run, idx) in activePipeline?.recent_runs || []"
+                :key="`${activePipeline?.key}-${idx}`"
+                class="trace-step-card"
+                data-testid="pipeline-recent-run-card"
+              >
+                <div class="trace-step-head">
+                  <el-tag size="small" :type="pipelineStatusType(run.tone)">
+                    {{ run.status }}
+                  </el-tag>
+                  <span class="trace-metrics">{{ formatTime(run.time) }}</span>
+                </div>
+                <div class="pipeline-run-title">{{ run.title }}</div>
+                <div class="trace-summary">{{ run.summary }}</div>
+              </div>
+            </template>
           </el-tab-pane>
         </el-tabs>
       </div>
@@ -3348,5 +3582,77 @@ onUnmounted(() => {
 .edge-group { pointer-events: stroke; }
 .edge-group:hover .edge-label { opacity: 1; }
 .edge-group path { pointer-events: stroke; cursor: default; }
+
+/* 全平台 5 条核心业务工作流顶部切换栏（公文极简风，字号 >= 13px，字重仅 400/600） */
+.pipeline-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  background: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
+}
+.pipeline-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 13px;
+  background: #ffffff;
+  border: 1px solid #d5dde7;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 400;
+  color: #334155;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.pipeline-tab:hover {
+  border-color: #93c5fd;
+  background: #f8fafc;
+  color: #0f172a;
+}
+.pipeline-tab.active {
+  border-color: #1d4ed8;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.pipeline-tab-badge {
+  font-size: 13px;
+  font-weight: 400;
+  color: #64748b;
+}
+.pipeline-tab.active .pipeline-tab-badge {
+  color: #1d4ed8;
+}
+.pipeline-topbar {
+  gap: 14px;
+}
+.pipeline-topbar-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.pipeline-topbar-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+}
+.pipeline-topbar-desc {
+  font-size: 13px;
+  font-weight: 400;
+  color: #475569;
+  line-height: 1.45;
+}
+.pipeline-run-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+  margin: 6px 0 4px;
+  line-height: 1.45;
+}
 </style>
 
