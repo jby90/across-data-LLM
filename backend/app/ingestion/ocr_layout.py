@@ -19,6 +19,8 @@ MIN_LINES_PER_COLUMN = 4
 MAX_CROSSING_SHARE = 0.12  # lines allowed to cross the gutter (titles, signatures)
 GUTTER_SEARCH = (0.30, 0.70)  # where the gutter may lie, as a share of the page width
 MIN_GUTTER_FRACTION = 0.012  # the clear strip must be at least this share of the page width
+MIN_COLUMN_SPAN_FRACTION = 0.18  # each side must span a real column, not a narrow margin strip
+MIN_COLUMN_MEDIAN_RATIO = 0.30  # reject asymmetric margin-number vs full-width body layouts
 
 
 def find_gutter(boxes: Sequence[Box], width: float) -> float | None:
@@ -37,15 +39,25 @@ def find_gutter(boxes: Sequence[Box], width: float) -> float | None:
     if best is None or best[0] > MAX_CROSSING_SHARE * len(boxes):
         return None
     # widen to the clear strip around the best x: the gutter must be a real gap, not a hairline
-    left_edges = [b[2] for b in boxes if b[2] <= best[1]]
-    right_edges = [b[0] for b in boxes if b[0] >= best[1]]
-    if not left_edges or not right_edges:
+    left_boxes = [b for b in boxes if b[2] <= best[1]]
+    right_boxes = [b for b in boxes if b[0] >= best[1]]
+    if len(left_boxes) < MIN_LINES_PER_COLUMN or len(right_boxes) < MIN_LINES_PER_COLUMN:
         return None
+    left_edges = [b[2] for b in left_boxes]
+    right_edges = [b[0] for b in right_boxes]
     if min(right_edges) - max(left_edges) < MIN_GUTTER_FRACTION * width:
         return None
-    left = sum(1 for b in boxes if b[2] <= best[1])
-    right = sum(1 for b in boxes if b[0] >= best[1])
-    if left < MIN_LINES_PER_COLUMN or right < MIN_LINES_PER_COLUMN:
+    # Reject narrow marginal clause-number / TOC columns beside a single prose body column
+    left_span = max(b[2] for b in left_boxes) - min(b[0] for b in left_boxes)
+    right_span = max(b[2] for b in right_boxes) - min(b[0] for b in right_boxes)
+    if min(left_span, right_span) < MIN_COLUMN_SPAN_FRACTION * width:
+        return None
+    left_widths = sorted(b[2] - b[0] for b in left_boxes)
+    right_widths = sorted(b[2] - b[0] for b in right_boxes)
+    left_med = left_widths[len(left_widths) // 2]
+    right_med = right_widths[len(right_widths) // 2]
+    wider_med = max(left_med, right_med)
+    if wider_med <= 0 or min(left_med, right_med) < MIN_COLUMN_MEDIAN_RATIO * wider_med:
         return None
     return (max(left_edges) + min(right_edges)) / 2
 

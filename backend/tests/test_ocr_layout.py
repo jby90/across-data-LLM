@@ -43,6 +43,15 @@ def test_a_single_column_or_a_sparse_page_keeps_top_to_bottom_order():
     assert reading_order(few, W) == sorted(range(4), key=lambda i: (few[i][1], few[i][0]))
 
 
+def test_narrow_left_margin_numbering_is_not_treated_as_two_columns():
+    """法条左边栏编号（如 5.1(1)）+ 右侧正文栏必须按行顺序读取，绝不能误拆成双栏把编号与正文分离。"""
+    nums = _col(60, 140, [100, 160, 220, 280, 340])
+    body = _col(340, 920, [100, 130, 160, 190, 220, 250, 280, 310, 340, 370])
+    boxes = nums + body
+    order = reading_order(boxes, W)
+    assert order == sorted(range(len(boxes)), key=lambda i: (boxes[i][1], boxes[i][0]))
+
+
 def test_the_render_scale_is_capped_for_very_large_pages_but_not_for_a4():
     import re
     from pathlib import Path
