@@ -23,7 +23,51 @@ router = APIRouter(prefix="/api/admin/opinion", tags=["opinion"])
 AdminDep = Annotated[Principal, Depends(require_platform_admin)]
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 LEVEL_LABEL = {"high": "高", "medium": "中", "low": "低"}
-_ORDER = case((OpinionItem.level == "high", 0), (OpinionItem.level == "medium", 1), else_=2)
+_RISK_RANK = case(
+    (OpinionItem.level == "high", 3),
+    (OpinionItem.level == "medium", 2),
+    (OpinionItem.level == "low", 1),
+    else_=0,
+)
+
+
+def _opinion_order_by(sort_by: str, sort_order: str) -> tuple:
+    asc = sort_order == "asc"
+    if sort_by == "published_on":
+        primary = (
+            OpinionItem.published_on.asc().nulls_last()
+            if asc
+            else OpinionItem.published_on.desc().nulls_last()
+        )
+        return (
+            primary,
+            _RISK_RANK.desc(),
+            OpinionItem.fetched_at.asc() if asc else OpinionItem.fetched_at.desc(),
+            OpinionItem.id.desc(),
+        )
+    if sort_by == "publisher":
+        primary = OpinionItem.publisher.asc() if asc else OpinionItem.publisher.desc()
+        return (
+            primary,
+            _RISK_RANK.desc(),
+            OpinionItem.published_on.desc().nulls_last(),
+            OpinionItem.id.desc(),
+        )
+    if sort_by == "title":
+        primary = OpinionItem.title.asc() if asc else OpinionItem.title.desc()
+        return (
+            primary,
+            OpinionItem.published_on.desc().nulls_last(),
+            OpinionItem.id.desc(),
+        )
+    # Default: risk (desc = 高→中→低, asc = 低→中→高)
+    primary = _RISK_RANK.asc() if asc else _RISK_RANK.desc()
+    return (
+        primary,
+        OpinionItem.published_on.desc().nulls_last(),
+        OpinionItem.fetched_at.desc(),
+        OpinionItem.id.desc(),
+    )
 
 
 @router.get("/summary")
@@ -52,12 +96,12 @@ async def items(
     level: Literal["high", "medium", "low"] | None = None,
     kind: Literal["regulator", "industry", "media"] | None = None,
     q: str | None = Query(None, max_length=60),
+    sort_by: Literal["risk", "published_on", "publisher", "title"] = "risk",
+    sort_order: Literal["asc", "desc"] = "desc",
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0, le=2147483647),
 ) -> list[dict]:
-    stmt = select(OpinionItem).order_by(
-        _ORDER, OpinionItem.published_on.desc().nulls_last(), OpinionItem.fetched_at.desc()
-    )
+    stmt = select(OpinionItem).order_by(*_opinion_order_by(sort_by, sort_order))
     if level:
         stmt = stmt.where(OpinionItem.level == level)
     if kind:

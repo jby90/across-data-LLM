@@ -526,3 +526,143 @@ def test_a_traffic_article_that_only_says_vehicles_is_not_about_cars():
     )
     assert not on_topic("交通强国建设试点典型案例", body)
     assert on_topic("汽车数据出境安全", "汽车数据出境。" * 10 + "智能网联汽车的数据跨境传输。")
+
+
+async def test_opinion_items_multi_dimension_sorting_and_invalid_sort_rejection(
+    client, seed, session_factory
+):
+    """舆情列表须支持按风险等级、发布日期、来源及标题升降序排序，非法参数返回中文 422。"""
+    from datetime import date
+
+    from app.core.jargon import contains_engineering_jargon
+    from tests.conftest import bearer, login
+
+    admin_h = bearer(await login(client, "admin", "admin@example.com"))
+    async with session_factory() as db_session:
+        src = OpinionSource(
+            publisher="国家互联网信息办公室",
+            kind="regulator",
+            entry_url="https://www.cac.gov.cn/opinion-sort-test/",
+            enabled=True,
+        )
+        db_session.add(src)
+        await db_session.flush()
+        db_session.add_all(
+            [
+                OpinionItem(
+                    source_id=src.id,
+                    publisher="新华网",
+                    kind="media",
+                    url="https://www.news.cn/sort-1.htm",
+                    title="C 汽车行业数据安全动态",
+                    body="正文内容" * 20,
+                    content_hash="sort_hash_1",
+                    published_on=date(2026, 12, 10),
+                    level="low",
+                    bases=[],
+                    facts={},
+                ),
+                OpinionItem(
+                    source_id=src.id,
+                    publisher="国家互联网信息办公室",
+                    kind="regulator",
+                    url="https://www.cac.gov.cn/sort-2.htm",
+                    title="A 车外人脸车牌违规通报",
+                    body="正文内容" * 20,
+                    content_hash="sort_hash_2",
+                    published_on=date(2025, 8, 18),
+                    level="high",
+                    bases=["《汽车数据安全管理若干规定（试行）》"],
+                    facts={},
+                ),
+                OpinionItem(
+                    source_id=src.id,
+                    publisher="中国汽车工业协会",
+                    kind="industry",
+                    url="https://www.caam.org.cn/sort-3.htm",
+                    title="B 智能网联数据合规新规征求意见",
+                    body="正文内容" * 20,
+                    content_hash="sort_hash_3",
+                    published_on=date(2026, 5, 1),
+                    level="medium",
+                    bases=["行业新规提示"],
+                    facts={},
+                ),
+                OpinionItem(
+                    source_id=src.id,
+                    publisher="工业和信息化部",
+                    kind="regulator",
+                    url="https://www.miit.gov.cn/sort-4.htm",
+                    title="D 无发布日期的补充公告",
+                    body="正文内容" * 20,
+                    content_hash="sort_hash_4",
+                    published_on=None,
+                    level="low",
+                    bases=[],
+                    facts={},
+                ),
+            ]
+        )
+        await db_session.commit()
+
+    # 1. 默认与 risk:desc（高 → 中 → 低）
+    r_def = await client.get("/api/admin/opinion/items", headers=admin_h)
+    assert r_def.status_code == 200
+    assert [x["level"] for x in r_def.json()] == ["high", "medium", "low", "low"]
+
+    # 2. risk:asc（低 → 中 → 高）
+    r_risk_asc = await client.get(
+        "/api/admin/opinion/items?sort_by=risk&sort_order=asc", headers=admin_h
+    )
+    assert r_risk_asc.status_code == 200
+    assert [x["level"] for x in r_risk_asc.json()] == ["low", "low", "medium", "high"]
+
+    # 3. published_on:desc 与 asc（无日期统一排末尾）
+    r_date_desc = await client.get(
+        "/api/admin/opinion/items?sort_by=published_on&sort_order=desc", headers=admin_h
+    )
+    assert r_date_desc.status_code == 200
+    assert [x["published_on"] for x in r_date_desc.json()] == [
+        "2026-12-10",
+        "2026-05-01",
+        "2025-08-18",
+        None,
+    ]
+    r_date_asc = await client.get(
+        "/api/admin/opinion/items?sort_by=published_on&sort_order=asc", headers=admin_h
+    )
+    assert r_date_asc.status_code == 200
+    assert [x["published_on"] for x in r_date_asc.json()] == [
+        "2025-08-18",
+        "2026-05-01",
+        "2026-12-10",
+        None,
+    ]
+
+    # 4. publisher 升序/降序
+    r_pub_asc = await client.get(
+        "/api/admin/opinion/items?sort_by=publisher&sort_order=asc", headers=admin_h
+    )
+    r_pub_desc = await client.get(
+        "/api/admin/opinion/items?sort_by=publisher&sort_order=desc", headers=admin_h
+    )
+    assert r_pub_asc.status_code == 200 and r_pub_desc.status_code == 200
+    assert [x["publisher"] for x in r_pub_asc.json()] == list(
+        reversed([x["publisher"] for x in r_pub_desc.json()])
+    )
+
+    # 5. title 升序/降序
+    r_title_asc = await client.get(
+        "/api/admin/opinion/items?sort_by=title&sort_order=asc", headers=admin_h
+    )
+    r_title_desc = await client.get(
+        "/api/admin/opinion/items?sort_by=title&sort_order=desc", headers=admin_h
+    )
+    assert r_title_asc.status_code == 200 and r_title_desc.status_code == 200
+    assert [x["title"][0] for x in r_title_asc.json()] == ["A", "B", "C", "D"]
+    assert [x["title"][0] for x in r_title_desc.json()] == ["D", "C", "B", "A"]
+
+    # 6. 非法排序字段返回中文 422，零 500、零黑话
+    bad = await client.get("/api/admin/opinion/items?sort_by=invalid_col", headers=admin_h)
+    assert bad.status_code == 422
+    assert not contains_engineering_jargon(bad.text)

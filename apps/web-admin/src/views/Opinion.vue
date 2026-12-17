@@ -54,6 +54,23 @@ const totalCount = ref(0)
 const level = ref('')
 const kind = ref('')
 const keyword = ref('')
+type SortField = 'risk' | 'published_on' | 'publisher' | 'title'
+type SortDir = 'asc' | 'desc'
+const sortBy = ref<SortField>('risk')
+const sortOrder = ref<SortDir>('desc')
+const sortPreset = ref('risk:desc')
+const tableRef = ref<{ sort?: (prop: string, order: string) => void } | null>(null)
+let syncingTableSort = false
+const SORT_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'risk:desc', label: '按风险（高 → 低）' },
+  { value: 'risk:asc', label: '按风险（低 → 高）' },
+  { value: 'published_on:desc', label: '按发布日期（最新优先）' },
+  { value: 'published_on:asc', label: '按发布日期（最早优先）' },
+  { value: 'publisher:asc', label: '按来源机构（正序）' },
+  { value: 'publisher:desc', label: '按来源机构（倒序）' },
+  { value: 'title:asc', label: '按标题（正序）' },
+  { value: 'title:desc', label: '按标题（倒序）' },
+]
 const loading = ref(false)
 const detail = ref<Detail | null>(null)
 const showSources = ref(false)
@@ -206,7 +223,11 @@ async function collectNow() {
 async function load() {
   loading.value = true
   try {
-    const p = new URLSearchParams({ limit: '500' })
+    const p = new URLSearchParams({
+      limit: '500',
+      sort_by: sortBy.value,
+      sort_order: sortOrder.value,
+    })
     if (level.value) p.set('level', level.value)
     if (kind.value) p.set('kind', kind.value)
     if (keyword.value.trim()) p.set('q', keyword.value.trim())
@@ -223,6 +244,43 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+function onSortChange(ev: { prop?: string | null; order?: 'ascending' | 'descending' | null }) {
+  if (syncingTableSort) return
+  const validFields: SortField[] = ['risk', 'published_on', 'publisher', 'title']
+  if (!ev.order || !ev.prop || !validFields.includes(ev.prop as SortField)) {
+    sortBy.value = 'risk'
+    sortOrder.value = 'desc'
+  } else {
+    sortBy.value = ev.prop as SortField
+    sortOrder.value = ev.order === 'ascending' ? 'asc' : 'desc'
+  }
+  sortPreset.value = `${sortBy.value}:${sortOrder.value}`
+  opPage.value = 1
+  void load()
+}
+
+function onSortPresetChange(val: string) {
+  const [f, d] = (val || 'risk:desc').split(':')
+  const validFields: SortField[] = ['risk', 'published_on', 'publisher', 'title']
+  sortBy.value = validFields.includes(f as SortField) ? (f as SortField) : 'risk'
+  sortOrder.value = d === 'asc' ? 'asc' : 'desc'
+  sortPreset.value = `${sortBy.value}:${sortOrder.value}`
+  syncingTableSort = true
+  try {
+    tableRef.value?.sort?.(sortBy.value, sortOrder.value === 'asc' ? 'ascending' : 'descending')
+  } finally {
+    syncingTableSort = false
+  }
+  opPage.value = 1
+  void load()
+}
+
+function selectLevelCard(target: '' | 'high' | 'medium' | 'low') {
+  level.value = target && level.value === target ? '' : target
+  opPage.value = 1
+  void load()
 }
 
 async function open(row: Item) {
@@ -255,7 +313,7 @@ onBeforeUnmount(() => {
     <div class="page-heading">
       <div>
         <h1>舆情监测</h1>
-        <p>来自网信办、汽车行业主管部门、行业协会和官方媒体的车载数据、智能网联汽车安全、数据出境相关资讯，按关注程度高、中、低排序。</p>
+        <p>来自网信办、汽车行业主管部门、行业协会和官方媒体的车载数据、智能网联汽车安全、数据出境相关资讯，支持按风险等级、发布日期、来源及标题自由排序。</p>
       </div>
       <div class="page-actions">
         <el-button type="primary" plain data-testid="opinion-digest-btn" @click="openDigestDrawer">合规周报与邮件推送</el-button>
@@ -264,10 +322,10 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="summary">
-      <div class="card high"><div class="n">{{ counts.high || 0 }}</div><div class="t">高风险 · 法定红线与执法预警</div></div>
-      <div class="card medium"><div class="n">{{ counts.medium || 0 }}</div><div class="t">中风险 · 新规标准与监管动向</div></div>
-      <div class="card low"><div class="n">{{ counts.low || 0 }}</div><div class="t">低风险 · 行业常规合规动态</div></div>
-      <div class="card"><div class="n">{{ totalCount }}</div><div class="t">累计收录合规资讯</div></div>
+      <div class="card high clickable" :class="{ active: level === 'high' }" @click="selectLevelCard('high')"><div class="n">{{ counts.high || 0 }}</div><div class="t">高风险 · 法定红线与执法预警</div></div>
+      <div class="card medium clickable" :class="{ active: level === 'medium' }" @click="selectLevelCard('medium')"><div class="n">{{ counts.medium || 0 }}</div><div class="t">中风险 · 新规标准与监管动向</div></div>
+      <div class="card low clickable" :class="{ active: level === 'low' }" @click="selectLevelCard('low')"><div class="n">{{ counts.low || 0 }}</div><div class="t">低风险 · 行业常规合规动态</div></div>
+      <div class="card clickable" :class="{ active: !level }" @click="selectLevelCard('')"><div class="n">{{ totalCount }}</div><div class="t">累计收录合规资讯</div></div>
     </div>
     <div class="grading-guide">
       <div><strong>法定分级依据：</strong>对照《汽车数据安全管理若干规定（试行）》《促进和规范数据跨境流动规定》《数据出境安全评估办法》及《个人信息保护法》条文规则自动判定：</div>
@@ -285,21 +343,34 @@ onBeforeUnmount(() => {
       <el-select v-model="kind" placeholder="全部来源类型" clearable style="width: 150px" @change="load">
         <el-option v-for="(n, k) in KIND" :key="k" :label="n" :value="k" />
       </el-select>
+      <el-select v-model="sortPreset" placeholder="排序方式" style="width: 210px" data-testid="opinion-sort-select" @change="onSortPresetChange">
+        <el-option v-for="opt in SORT_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
+      </el-select>
       <el-input v-model="keyword" placeholder="搜索标题" clearable style="width: 220px" @keyup.enter="load" @clear="load" />
       <el-button :type="showDigest ? 'default' : 'primary'" @click="load">查询</el-button>
     </div>
 
-    <el-table :data="pagedItems" v-loading="loading" border max-height="calc(100vh - 260px)" style="cursor: pointer" @row-click="open">
-      <el-table-column label="风险" width="76" class-name="cy-col-nowrap">
+    <el-table
+      ref="tableRef"
+      :data="pagedItems"
+      v-loading="loading"
+      border
+      max-height="calc(100vh - 260px)"
+      :default-sort="{ prop: 'risk', order: 'descending' }"
+      style="cursor: pointer"
+      @row-click="open"
+      @sort-change="onSortChange"
+    >
+      <el-table-column prop="risk" label="风险" width="90" sortable="custom" class-name="cy-col-nowrap">
         <template #default="{ row }">
           <el-tag :type="TAG[row.level || ''] || 'info'" size="small">{{ row.level_label }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="title" label="标题" min-width="270" />
-      <el-table-column label="来源" width="206">
+      <el-table-column prop="title" label="标题" min-width="270" sortable="custom" />
+      <el-table-column prop="publisher" label="来源" width="206" sortable="custom">
         <template #default="{ row }">{{ row.publisher }}</template>
       </el-table-column>
-      <el-table-column label="发布日期" width="118" class-name="cy-col-nowrap">
+      <el-table-column prop="published_on" label="发布日期" width="132" sortable="custom" class-name="cy-col-nowrap">
         <template #default="{ row }">{{ row.published_on || '—' }}</template>
       </el-table-column>
       <el-table-column label="预警提示" min-width="220">
@@ -415,13 +486,16 @@ onBeforeUnmount(() => {
 .page-actions { display: flex; gap: 10px; flex-shrink: 0; flex-wrap: wrap; }
 .summary { display: flex; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .card { border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 18px; min-width: 170px; background: #fff; }
+.card.clickable { cursor: pointer; }
+.card.clickable:hover { border-color: #94a3b8; }
+.card.clickable.active { border-color: #2563eb; background: #f8fafc; }
 .grading-guide { margin: 0 0 14px; padding: 10px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 13px; color: #334155; line-height: 1.75; }
 .guide-items { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
 .card .n { font-size: 24px; font-weight: 600; }
 .card .t { color: #64748b; font-size: 13px; }
 .card.high .n { color: #dc2626; }
 .card.medium .n { color: #d97706; }
-.filters { display: flex; gap: 10px; margin-bottom: 14px; }
+.filters { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
 .muted { color: #64748b; }
 .bad { color: #dc2626; }
 blockquote { margin: 6px 0; padding: 6px 12px; border-left: 3px solid #cbd5e1; color: #334155; }
