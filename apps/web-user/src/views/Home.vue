@@ -178,6 +178,21 @@ const COUNTRIES: Record<string, string> = COUNTRY_NAMES
 const FOLD_LIMIT = 2
 
 const isFullscreen = ref(false)
+const THEME_STORAGE_KEY = 'cysh:user-board-theme'
+const isLightMode = ref(false)
+try {
+  isLightMode.value = localStorage.getItem(THEME_STORAGE_KEY) === 'light'
+} catch {
+  isLightMode.value = false
+}
+function toggleThemeMode() {
+  isLightMode.value = !isLightMode.value
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, isLightMode.value ? 'light' : 'dark')
+  } catch {
+    /* 忽略浏览器存储限制 */
+  }
+}
 const boardEl = ref<HTMLElement | null>(null)
 const selectedRouteKey = ref<string>('ALL')
 const showGlobalOverlay = ref(false)
@@ -753,10 +768,24 @@ function submitHomeNav(preset?: string) {
 <template>
   <div class="home-wrap">
     <!-- 企业试用账号：同款旗舰视觉底座，严格限定为“公开法规覆盖与本单位试用问答”（零正式项目/零流向/零导出） -->
-    <section v-if="isPortalTrial" class="portal-welcome user-board" data-testid="home-portal-welcome">
+    <section
+      v-if="isPortalTrial"
+      class="portal-welcome user-board"
+      :class="{ 'is-light': isLightMode }"
+      data-testid="home-portal-welcome"
+    >
       <div class="portal-head">
         <div class="portal-badge-row">
           <span class="perm-role-chip portal">企业试用空间权限 · 仅限查阅公开法规库与在线问答（正式项目创建与导出待转正开通）</span>
+          <button
+            type="button"
+            class="portal-theme-btn"
+            :aria-pressed="isLightMode"
+            data-testid="user-theme-toggle"
+            @click="toggleThemeMode"
+          >
+            {{ isLightMode ? '深色模式' : '浅色模式' }}
+          </button>
         </div>
         <h1>欢迎试用车研数合汽车跨境数据合规服务平台</h1>
         <p>当前为自助注册企业试用账号：您可查阅全球在册汽车数据法规、国家八维合规简报与海外属地合规事项库，或使用咨询助手开展法规问答与跨模块语义直达（试用期提问独立隔离保存，转入签约企业后即可开通正式合规评估与多语种文书导出）。</p>
@@ -838,7 +867,7 @@ function submitHomeNav(preset?: string) {
       <div
         ref="boardEl"
         class="user-board"
-        :class="{ 'is-fullscreen': isFullscreen, 'has-projects': loaded && rows.length > 0 }"
+        :class="{ 'is-fullscreen': isFullscreen, 'is-light': isLightMode, 'has-projects': loaded && rows.length > 0 }"
       >
         <header class="hero-head">
           <div class="hero-title-group">
@@ -856,6 +885,16 @@ function submitHomeNav(preset?: string) {
           </div>
 
           <div class="hero-actions">
+            <button
+              v-if="loaded && rows.length"
+              type="button"
+              class="fs-btn"
+              :aria-pressed="isLightMode"
+              data-testid="user-theme-toggle"
+              @click="toggleThemeMode"
+            >
+              {{ isLightMode ? '深色模式' : '浅色模式' }}
+            </button>
             <button
               v-if="loaded && rows.length"
               type="button"
@@ -1190,8 +1229,8 @@ function submitHomeNav(preset?: string) {
                           <path
                             :d="arc.path"
                             class="arc-base"
+                            :class="`arc-${arc.tone}`"
                             vector-effect="non-scaling-stroke"
-                            :stroke="arc.tone === 'danger' ? '#f87171' : arc.tone === 'warn' ? '#fbbf24' : '#34d399'"
                           />
                           <path :d="arc.path" class="arc-dash" vector-effect="non-scaling-stroke" />
                         </g>
@@ -1535,7 +1574,27 @@ function submitHomeNav(preset?: string) {
   gap: 14px;
 }
 .portal-badge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
   margin-bottom: 6px;
+}
+.portal-theme-btn {
+  border: 1px solid var(--ub-border);
+  background: var(--ub-panel);
+  color: var(--ub-tx-1);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.portal-theme-btn:hover {
+  border-color: var(--ub-accent);
+  color: var(--ub-accent);
 }
 .portal-head h1 {
   margin: 0 0 6px;
@@ -1692,12 +1751,12 @@ function submitHomeNav(preset?: string) {
   border-color: #2563eb;
   color: #1d4ed8;
 }
-.user-board.is-fullscreen .fs-btn {
+.user-board.is-fullscreen:not(.is-light) .fs-btn {
   border-color: #334155;
   background: rgba(15, 23, 42, 0.78);
   color: #f8fafc;
 }
-.user-board.is-fullscreen .fs-btn:hover {
+.user-board.is-fullscreen:not(.is-light) .fs-btn:hover {
   border-color: #38bdf8;
   color: #38bdf8;
 }
@@ -2221,6 +2280,15 @@ function submitHomeNav(preset?: string) {
   stroke-linecap: round;
   opacity: 0.42;
 }
+.arc-base.arc-done {
+  stroke: #34d399;
+}
+.arc-base.arc-warn {
+  stroke: #fbbf24;
+}
+.arc-base.arc-danger {
+  stroke: #f87171;
+}
 .arc-item.selected .arc-base {
   stroke-width: 3.6;
   opacity: 0.86;
@@ -2663,5 +2731,150 @@ function submitHomeNav(preset?: string) {
   .empty-cap-strip {
     grid-template-columns: 1fr;
   }
+}
+
+/* 客户端看板浅色公文极简模式（白底黑字、零阴影、零花哨渐变、>=13px、字重仅 400/600、WCAG AA+ 对比度） */
+.user-board.is-light {
+  --ub-screen: #f4f6fa;
+  --ub-panel: #ffffff;
+  --ub-inner: #f8fafc;
+  --ub-border: #dce3ee;
+  --ub-accent: #1d4ed8;
+  --ub-link: #1d4ed8;
+  --ub-emerald: #059669;
+  --ub-emerald-tx: #047857;
+  --ub-gold: #d97706;
+  --ub-gold-tx: #b45309;
+  --ub-danger: #dc2626;
+  --ub-danger-tx: #b91c1c;
+  --ub-tx-1: #0f172a;
+  --ub-tx-2: #334155;
+  --ub-tx-muted: #475569;
+  --ub-ocean: #eef4fb;
+  --ub-grid: #dbe6f2;
+  --ub-land: #dde4ee;
+  --ub-land-stroke: #ffffff;
+  --ub-overlay: #93c5fd;
+  --ub-active-land: #2563eb;
+  --ub-lbl-stroke: #ffffff;
+}
+.user-board.is-light .perm-role-chip.portal {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fcd34d;
+}
+.user-board.is-light .portal-theme-btn {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+.user-board.is-light .portal-theme-btn:hover {
+  border-color: #1d4ed8;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+.user-board.is-light .assure-chip {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+.user-board.is-light .assure-chip.warn {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+.user-board.is-light .kpi-chip {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.user-board.is-light .kpi-chip.safe {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+.user-board.is-light .kpi-chip.gold {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+.user-board.is-light .kpi-chip.danger {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+.user-board.is-light .kpi-bar,
+.user-board.is-light .bar-track,
+.user-board.is-light .p-proj-bar {
+  background: #e2e8f0;
+}
+.user-board.is-light .overlay-country {
+  fill: #93c5fd;
+  fill-opacity: 0.62;
+  stroke: #ffffff;
+  stroke-width: 0.7;
+}
+.user-board.is-light .active-country {
+  fill: #2563eb;
+  fill-opacity: 0.86;
+  stroke: #ffffff;
+  stroke-width: 0.95;
+}
+.user-board.is-light .active-country.origin-cn {
+  fill: #d97706;
+  fill-opacity: 0.9;
+  stroke: #ffffff;
+}
+.user-board.is-light .arc-base {
+  opacity: 0.72;
+}
+.user-board.is-light .arc-base.arc-done {
+  stroke: #059669;
+}
+.user-board.is-light .arc-base.arc-warn {
+  stroke: #d97706;
+}
+.user-board.is-light .arc-base.arc-danger {
+  stroke: #dc2626;
+}
+.user-board.is-light .arc-dash {
+  stroke: #ffffff;
+  opacity: 0.95;
+}
+.user-board.is-light .hub-label.gold {
+  fill: #92400e;
+}
+.user-board.is-light .mf-legend .lg.safe::before {
+  background: #059669;
+}
+.user-board.is-light .mf-legend .lg.warn::before {
+  background: #d97706;
+}
+.user-board.is-light .mf-legend .lg.danger::before {
+  background: #dc2626;
+}
+.user-board.is-light .p-mod-tag {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.user-board.is-light .p-status-chip.is-ok {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+}
+.user-board.is-light .p-status-chip.is-pending {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+}
+.user-board.is-light .p-todo-badge.danger {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+}
+.user-board.is-light .p-todo-badge.warning {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+}
+.user-board.is-light .p-todo-badge.info {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+.user-board.is-light .p-fold-btn {
+  background: #ffffff;
+}
+.user-board.is-light .p-fold-btn:hover {
+  background: #eff6ff;
 }
 </style>

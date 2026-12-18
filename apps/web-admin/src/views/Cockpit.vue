@@ -140,6 +140,21 @@ const loading = ref(false)
 const selectedGeoCode = ref<string>('ALL')
 const activeCamera = ref<CameraKey>('WORLD')
 const isFullscreen = ref(!props.opsMode && route.query.fullscreen === '1')
+const THEME_STORAGE_KEY = 'cysh:admin-cockpit-theme'
+const isLightMode = ref(false)
+try {
+  isLightMode.value = localStorage.getItem(THEME_STORAGE_KEY) === 'light'
+} catch {
+  isLightMode.value = false
+}
+function toggleThemeMode() {
+  isLightMode.value = !isLightMode.value
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, isLightMode.value ? 'light' : 'dark')
+  } catch {
+    /* 忽略浏览器存储限制 */
+  }
+}
 const data = ref<CockpitOverview | null>(null)
 
 const camScale = ref(1)
@@ -538,7 +553,7 @@ onUnmounted(() => {
   <div
     ref="boardRef"
     class="cockpit-board"
-    :class="{ 'is-fullscreen': isFullscreen }"
+    :class="{ 'is-fullscreen': isFullscreen, 'is-light': isLightMode }"
     v-loading="loading"
     :data-testid="props.opsMode ? 'ops-admin-cockpit' : 'super-admin-cockpit'"
   >
@@ -562,6 +577,15 @@ onUnmounted(() => {
       </div>
 
       <div class="cockpit-actions">
+        <button
+          type="button"
+          class="cockpit-theme-btn"
+          :aria-pressed="isLightMode"
+          :data-testid="props.opsMode ? 'ops-cockpit-theme-toggle' : 'cockpit-theme-toggle'"
+          @click="toggleThemeMode"
+        >
+          {{ isLightMode ? '深色模式' : '浅色模式' }}
+        </button>
         <el-button
           type="primary"
           :data-testid="props.opsMode ? 'ops-cockpit-fullscreen-toggle' : 'cockpit-fullscreen-toggle'"
@@ -1373,6 +1397,22 @@ onUnmounted(() => {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+.cockpit-theme-btn {
+  border: 1px solid var(--ck-border);
+  background: var(--ck-inner);
+  color: var(--ck-tx-1);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+.cockpit-theme-btn:hover {
+  border-color: var(--ck-accent);
+  color: var(--ck-accent);
 }
 
 .takeaway-ribbon {
@@ -2190,5 +2230,121 @@ onUnmounted(() => {
 }
 .cockpit-board.is-fullscreen .geo-svg {
   max-height: 448px;
+}
+
+/* 浅色公文极简模式（白底黑字、零阴影、零花哨渐变、>=13px、字重仅 400/600、WCAG AA+ 对比度） */
+.cockpit-board.is-light {
+  --ck-bg: #f4f6fa;
+  --ck-header: #ffffff;
+  --ck-card: #ffffff;
+  --ck-inner: #f8fafc;
+  --ck-border: #dce3ee;
+  --ck-accent: #1d4ed8;
+  --ck-emerald: #059669;
+  --ck-emerald-tx: #047857;
+  --ck-gold: #d97706;
+  --ck-gold-tx: #b45309;
+  --ck-tx-1: #0f172a;
+  --ck-tx-2: #334155;
+  --ck-tx-muted: #475569;
+  --ck-ocean: #eef4fb;
+  --ck-grid: #dbe6f2;
+  --ck-land: #dde4ee;
+  --ck-land-stroke: #ffffff;
+  --ck-tier-base: #93c5fd;
+  --ck-tier-mid: #3b82f6;
+  --ck-tier-high: #1d4ed8;
+  --ck-tier-cn: #d97706;
+  --ck-lbl-stroke: #ffffff;
+}
+.cockpit-board.is-light .cockpit-theme-btn {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+.cockpit-board.is-light .cockpit-theme-btn:hover {
+  border-color: #1d4ed8;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+.cockpit-board.is-light .perm-scope-pill.super {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fcd34d;
+}
+.cockpit-board.is-light .perm-scope-pill.ops {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+}
+.cockpit-board.is-light .takeaway-badge {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+.cockpit-board.is-light .dk-btn-card:hover {
+  background: #f8fafc;
+}
+.cockpit-board.is-light .dk-kpi-tag {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.cockpit-board.is-light .dk-kpi-tag.emerald {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+.cockpit-board.is-light .dk-kpi-tag.gold {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+.cockpit-board.is-light .dk-mini-track,
+.cockpit-board.is-light .dk-track {
+  background: #e2e8f0;
+}
+.cockpit-board.is-light .ring-track-svg {
+  stroke: #e2e8f0;
+}
+.cockpit-board.is-light .radar-grid-line {
+  stroke: #cbd5e1;
+}
+.cockpit-board.is-light .radar-area {
+  fill-opacity: 0.16;
+}
+.cockpit-board.is-light .rank-num {
+  background: #e2e8f0;
+  color: #334155;
+}
+.cockpit-board.is-light .rank-num.top3 {
+  background: #fef3c7;
+  color: #b45309;
+}
+.cockpit-board.is-light .geo-land.geo-covered {
+  fill-opacity: 0.88;
+  stroke: #ffffff;
+  stroke-width: 0.9;
+}
+.cockpit-board.is-light .geo-land.geo-covered.dimmed {
+  fill-opacity: 0.28;
+}
+.cockpit-board.is-light .geo-land.geo-covered:hover,
+.cockpit-board.is-light .geo-land.geo-covered.active {
+  fill: #d97706;
+  fill-opacity: 0.95;
+  stroke: #0f172a;
+  stroke-width: 1.4;
+}
+.cockpit-board.is-light .map-lbl-cn {
+  fill: #92400e;
+}
+.cockpit-board.is-light .arc-glow {
+  stroke-opacity: 0.18;
+}
+.cockpit-board.is-light .dossier-tag {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.cockpit-board.is-light .dossier-tag.active {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
 }
 </style>
