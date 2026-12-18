@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin, urlparse, urlsplit
+from urllib.parse import urljoin, urlparse, urlsplit, urlunsplit
 
 import httpx
 from bs4 import BeautifulSoup
@@ -933,6 +933,239 @@ def _heuristic_suggest_config(
     return base_cfg, []
 
 
+_HUB_CORE_PATH_RE = re.compile(
+    r"(?:^|[/\-_])("
+    r"legislation|laws?|statutes?|regulations?|regulatory|legal(?:[\-_]framework)?|"
+    r"rules|decrees?|acts?|standards?|guidelines?|gazette|directives?|compliance|"
+    r"normativa|legislaci[oó]n|leyes|reglamentos?|marco[\-_]legal|legisla[cç][aã]o|leis|"
+    r"lois|r[eé]glementation|textes[\-_]juridiques|cadre[\-_]juridique|"
+    r"gesetzgebung|gesetze|recht|verordnungen|vorschriften|wetgeving|lagstiftning|"
+    r"prawo|ustawy|mevzuat|kanun|leggi|norme|peraturan|undang|"
+    r"data[\-_]protection|cybersecurity|telecom(?:munications?)?|type[\-_]approval|road[\-_]traffic"
+    r")(?:$|[/\-_])",
+    re.IGNORECASE,
+)
+_HUB_TEXT_HINTS: tuple[str, ...] = (
+    "legislation",
+    "laws and regulations",
+    "laws & regulations",
+    "laws",
+    "regulations",
+    "regulatory",
+    "legal framework",
+    "statutes",
+    "decrees",
+    "guidelines",
+    "standards",
+    "official gazette",
+    "normativa",
+    "legislación",
+    "legislacion",
+    "leyes",
+    "reglamentos",
+    "legislação",
+    "legislacao",
+    "leis",
+    "réglementation",
+    "reglementation",
+    "lois",
+    "textes juridiques",
+    "cadre juridique",
+    "gesetzgebung",
+    "gesetze",
+    "rechtsgrundlagen",
+    "verordnungen",
+    "wetgeving",
+    "lagstiftning",
+    "mevzuat",
+    "законодательство",
+    "законы",
+    "تشريعات",
+    "قوانين",
+    "لوائح",
+    "أنظمة",
+    "法律法规",
+    "政策法规",
+    "法规",
+    "规章",
+    "法令",
+    "法律",
+    "법령",
+    "กฎหมาย",
+    "peraturan",
+    "văn bản",
+    "pháp luật",
+)
+_HUB_NOISE_RE = re.compile(
+    r"(?:^|[/\-_?=&\s])("
+    r"login|signin|sign[\-_]in|logout|register|account|my[\-_]account|portal[\-_]login|"
+    r"search|contact|contact[\-_]us|about|about[\-_]us|careers?|jobs|vacancy|vacancies|"
+    r"news|press|media[\-_]center|events?|blog|newsletter|sitemap|cookie|cookies|"
+    r"privacy[\-_]policy|terms[\-_]of[\-_]use|disclaimer|accessibility|faq|help|support|"
+    r"maintenance|rss|feed|print|share|feedback|survey|gallery|videos?|photos?|"
+    r"facebook|twitter|linkedin|youtube|instagram"
+    r")(?:$|[/\-_?=&\s.])",
+    re.IGNORECASE,
+)
+_HUB_ALLOWED_EXTS = frozenset({"", ".html", ".htm", ".php", ".aspx", ".jsp"})
+_DIRECT_DOC_EXTS = frozenset({".pdf", ".doc", ".docx", ".rtf"})
+
+
+def _rebuild_migrated_url(orig_url: str, migrated_origin: str) -> str | None:
+    """当官方旧域名经重定向迁址至新域名时，安全拼出保留路径的新官方入口。"""
+    if not migrated_origin:
+        return None
+    try:
+        clean_origin = validate_public_http_url(migrated_origin)
+    except ValueError:
+        return None
+    if is_blocked_non_official_host(clean_origin):
+        return None
+    if _norm_host(clean_origin) == _norm_host(orig_url):
+        return None
+    m_parts = urlsplit(clean_origin)
+    o_parts = urlsplit(orig_url)
+    rebuilt = urlunsplit((m_parts.scheme, m_parts.netloc, o_parts.path or "/", o_parts.query, ""))
+    return normalise_url(rebuilt) or rebuilt
+
+
+def _same_official_site_family(url_host: str, base_host: str) -> bool:
+    if not url_host or not base_host:
+        return False
+    return (
+        url_host == base_host
+        or url_host.endswith("." + base_host)
+        or base_host.endswith("." + url_host)
+    )
+
+
+def _find_legislation_hub_links(
+    html_bytes: bytes,
+    base_url: str,
+    *,
+    domain_keywords: list[str] | None = None,
+    max_hubs: int = 3,
+) -> list[tuple[str, str]]:
+    """从官方法规机构首页/综合页中提取站内“法规/条例/法律库”导航栏目链接，用于 1 层深探。"""
+    soup = BeautifulSoup(html_bytes, "html.parser")
+    base_host = _norm_host(base_url)
+    norm_base = normalise_url(base_url)
+    dom_kws = [k.strip().lower() for k in (domain_keywords or []) if len(k.strip()) >= 3][:8]
+
+    seen: set[str] = set()
+    scored: list[tuple[int, int, str, str]] = []
+    for a in soup.select("a[href]"):
+        href = a.get("href")
+        if not isinstance(href, str) or not href.strip():
+            continue
+        url = normalise_url(urljoin(base_url, href))
+        if not url or url == norm_base or url in seen:
+            continue
+        try:
+            url = validate_public_http_url(url)
+        except ValueError:
+            continue
+        if is_blocked_non_official_host(url):
+            continue
+        u_host = _norm_host(url)
+        if not _same_official_site_family(u_host, base_host):
+            continue
+        parts = urlsplit(url)
+        path_clean = parts.path.strip("/")
+        if not path_clean or len(parts.query) > 40:
+            continue
+        ext = extension_of(url)
+        if ext not in _HUB_ALLOWED_EXTS:
+            continue
+        segs = [s for s in path_clean.split("/") if s]
+        if len(segs) > 4:
+            continue
+
+        label = " ".join(a.get_text(" ", strip=True).split())[:80]
+        if len(label) < 2:
+            continue
+        low_path = parts.path.lower()
+        low_label = label.lower()
+        if _HUB_NOISE_RE.search(low_path) or _HUB_NOISE_RE.search(low_label):
+            continue
+
+        score = 0
+        if _HUB_CORE_PATH_RE.search(low_path):
+            score += 5
+        if any(h in low_label for h in _HUB_TEXT_HINTS):
+            score += 4
+        if dom_kws and any(k in low_label or k in low_path for k in dom_kws):
+            score += 2
+        if score < 4:
+            continue
+        if len(segs) <= 2:
+            score += 1
+        if u_host == base_host:
+            score += 1
+        seen.add(url)
+        scored.append((score, -len(segs), url, label))
+
+    scored.sort(key=lambda item: (-item[0], -item[1], item[2]))
+    return [(u, lbl) for _, _, u, lbl in scored[:max_hubs]]
+
+
+async def _drill_legislation_hubs(
+    fetcher: PoliteFetcher,
+    html_bytes: bytes,
+    landing_url: str,
+    cfg: SiteConfig,
+    base_matched: list[Candidate],
+) -> tuple[str, str, str | None, SiteConfig, list[Candidate], bytes] | None:
+    """在官网首页未直接列出法规文件时，遵守 robots 规范向下深探至多 3 个站内法规栏目页。"""
+    hubs = _find_legislation_hub_links(
+        html_bytes,
+        landing_url,
+        domain_keywords=cfg.keywords,
+        max_hubs=3,
+    )
+    if not hubs:
+        return None
+
+    best: tuple[tuple[int, int], str, str, str | None, SiteConfig, list[Candidate], bytes] | None = None
+    for hub_url, hub_label in hubs:
+        try:
+            hub_res = await fetcher.get(hub_url)
+        except (BlockedError, FetchError):
+            continue
+        hub_content = hub_res.content or b""
+        hub_mime = (hub_res.mime or "").lower()
+        is_hub_html = "html" in hub_mime or hub_content[:256].lstrip().lower().startswith(
+            (b"<!doctype", b"<html")
+        )
+        if not is_hub_html:
+            continue
+        hub_html = hub_content.decode("utf-8", errors="replace")
+        if _looks_like_waf_or_captcha(hub_html):
+            continue
+        hub_cfg, hub_matched = _heuristic_suggest_config(hub_content, hub_res.url, cfg)
+        if not hub_matched:
+            continue
+        doc_count = sum(1 for c in hub_matched if extension_of(c.url) in _DIRECT_DOC_EXTS)
+        is_strictly_better = (
+            not base_matched
+            or doc_count >= 1
+            or (len(hub_matched) > len(base_matched) and len(hub_matched) >= 2)
+        )
+        if not is_strictly_better:
+            continue
+        hub_title, _ = _extract_page_link_inventory(hub_content, hub_res.url, limit=5)
+        rank = (doc_count, len(hub_matched))
+        if best is None or rank > best[0]:
+            best = (rank, hub_res.url, hub_label, hub_title, hub_cfg, hub_matched, hub_content)
+        if doc_count >= 2 or len(hub_matched) >= 5:
+            break
+
+    if best is None:
+        return None
+    _, b_url, b_label, b_title, b_cfg, b_matched, b_bytes = best
+    return b_url, b_label, b_title, b_cfg, b_matched, b_bytes
+
+
 async def probe_and_preview_url(
     fetcher: PoliteFetcher,
     entry_url: str,
@@ -940,6 +1173,8 @@ async def probe_and_preview_url(
     strategy: Strategy = Strategy.INDEX_PAGE,
     config: SiteConfig | None = None,
     auto_suggest: bool = True,
+    _allow_root_fallback: bool = True,
+    _allow_hub_drill: bool = True,
 ) -> tuple[ProbePreviewOut, bytes | None]:
     """对单个官方网址执行合规探活与试采预览（零入库），同时返回原始页面字节供可选模型规则精修。"""
     cfg = config.model_copy(deep=True) if config is not None else SiteConfig()
@@ -965,6 +1200,28 @@ async def probe_and_preview_url(
     if pre.get("target") != "ok":
         target_msg = str(pre.get("target") or "")
         is_blocked = target_msg.startswith("拦截")
+        is_dns_timeout = "域名解析临时超时" in target_msg
+        if is_dns_timeout:
+            return (
+                ProbePreviewOut(
+                    entry_url=norm_entry,
+                    final_url=norm_entry,
+                    reachable=False,
+                    robots_allowed=False,
+                    probe_status="manual_recommended",
+                    probe_summary="跨境域名解析临时超时，暂无法确认官网是否失效；请点击「打开官网核验」在浏览器确认，或稍后点击「重新试采预览」",
+                    recommended_strategy=strategy,
+                    recommended_manual_mode=True,
+                    suggested_config=cfg.model_copy(
+                        update={
+                            "manual_check_mode": True,
+                            "manual_check_interval_days": MANUAL_CHECK_INTERVAL_DAYS,
+                            "manual_check_reason": "官方网站跨境域名解析不稳定，实行每 30 天人工定期核查",
+                        }
+                    ),
+                ),
+                None,
+            )
         return (
             ProbePreviewOut(
                 entry_url=norm_entry,
@@ -987,6 +1244,32 @@ async def probe_and_preview_url(
     robots_ok = pre.get("robots") == "允许"
     if not robots_ok:
         robots_detail = str(pre.get("robots_detail") or "")
+        migrated_url = _rebuild_migrated_url(norm_entry, str(pre.get("migrated_origin") or ""))
+        if migrated_url:
+            mig_host = urlsplit(migrated_url).netloc
+            return (
+                ProbePreviewOut(
+                    entry_url=norm_entry,
+                    final_url=migrated_url,
+                    reachable=False,
+                    robots_allowed=False,
+                    probe_status="manual_recommended",
+                    probe_summary=(
+                        f"官网已迁址至 {mig_host}，且启用了自动访问限制；系统已自动识别新域名，"
+                        "建议点击「打开官网核验」确认后设为 30 天人工定期核查"
+                    ),
+                    recommended_strategy=strategy,
+                    recommended_manual_mode=True,
+                    suggested_config=cfg.model_copy(
+                        update={
+                            "manual_check_mode": True,
+                            "manual_check_interval_days": MANUAL_CHECK_INTERVAL_DAYS,
+                            "manual_check_reason": f"官方网站已迁址至 {mig_host} 并设置自动访问限制，实行每 30 天人工定期核查",
+                        }
+                    ),
+                ),
+                None,
+            )
         is_dead_conn = robots_detail.startswith("网络错误") and any(
             tok in robots_detail for tok in ("ConnectError", "DNS", "gaierror", "NameResolution")
         )
@@ -1014,7 +1297,7 @@ async def probe_and_preview_url(
                 robots_allowed=False,
                 probe_status="manual_recommended",
                 probe_summary=(
-                    "目标官网跨境连接超时，建议确认地址有效后设为 30 天人工定期核查（保留官方直达入口）"
+                    "目标官网跨境连接超时（本地浏览器可能仍可访问），建议点击「打开官网核验」确认后设为 30 天人工定期核查"
                     if is_timeout
                     else "官网访问声明限制自动读取或未开放自动巡检，建议设为 30 天人工定期核查（保留官方直达入口）"
                 ),
@@ -1063,6 +1346,41 @@ async def probe_and_preview_url(
         is_not_found = any(code in err_str for code in ("HTTP 404", "HTTP 410"))
         is_conn_dead = any(tok in err_str for tok in ("ConnectError", "DNS", "gaierror"))
         is_waf_status = any(code in err_str for code in ("HTTP 403", "HTTP 429", "HTTP 503", "HTTP 401"))
+        if is_not_found and _allow_root_fallback:
+            entry_parts = urlsplit(norm_entry)
+            if entry_parts.path.strip("/"):
+                root_url = f"{entry_parts.scheme}://{entry_parts.netloc}/"
+                root_out, root_bytes = await probe_and_preview_url(
+                    fetcher,
+                    root_url,
+                    strategy=strategy,
+                    config=cfg,
+                    auto_suggest=auto_suggest,
+                    _allow_root_fallback=False,
+                    _allow_hub_drill=_allow_hub_drill,
+                )
+                if root_out.probe_status in ("reachable_index", "reachable_direct", "manual_recommended"):
+                    if root_out.probe_status == "reachable_index":
+                        rec_summary = (
+                            f"原推荐子路径已随官网改版失效，已自动回退官网主站并定位法规栏目，"
+                            f"试采命中 {root_out.total_matched_links} 条候选法规链接，建议启用“目录页自动巡检”"
+                        )
+                    elif root_out.probe_status == "reachable_direct":
+                        rec_summary = "原推荐子路径已随官网改版失效，已自动切换为可直连的官方主站入口"
+                    else:
+                        rec_summary = (
+                            "原推荐子路径已随官网改版失效，但官网主站可正常访问；"
+                            "系统已自动切换为主站入口，建议改填最新法规栏目页或设为 30 天人工定期核查"
+                        )
+                    return (
+                        root_out.model_copy(
+                            update={
+                                "entry_url": norm_entry,
+                                "probe_summary": rec_summary,
+                            }
+                        ),
+                        root_bytes,
+                    )
         if is_not_found or is_conn_dead:
             return (
                 ProbePreviewOut(
@@ -1114,6 +1432,9 @@ async def probe_and_preview_url(
     content = res.content or b""
     mime = (res.mime or "").lower()
     is_html = "html" in mime or content[:256].lstrip().lower().startswith((b"<!doctype", b"<html"))
+    migrated_note = ""
+    if _norm_host(res.url) != _norm_host(norm_entry):
+        migrated_note = f"（已自动跟随官网迁址至 {urlsplit(res.url).netloc}）"
 
     if not is_html:
         # 直接指向官方 PDF / Word 等法规文档
@@ -1124,7 +1445,7 @@ async def probe_and_preview_url(
                 reachable=True,
                 robots_allowed=True,
                 probe_status="reachable_direct",
-                probe_summary="官网原件直连正常，建议采用“单入口直连监测”追踪文件更新",
+                probe_summary=f"官网原件直连正常{migrated_note}，建议采用“单入口直连监测”追踪文件更新",
                 recommended_strategy=Strategy.DIRECT,
                 recommended_manual_mode=False,
                 suggested_config=cfg.model_copy(update={"manual_check_mode": False}),
@@ -1143,7 +1464,7 @@ async def probe_and_preview_url(
                 reachable=False,
                 robots_allowed=True,
                 probe_status="manual_recommended",
-                probe_summary="官网页面存在人机验证或动态加载限制，建议设为 30 天人工定期核查并保留官方直达入口",
+                probe_summary=f"官网页面存在人机验证或动态加载限制{migrated_note}，建议设为 30 天人工定期核查并保留官方直达入口",
                 recommended_strategy=strategy,
                 recommended_manual_mode=True,
                 suggested_config=cfg.model_copy(
@@ -1166,7 +1487,7 @@ async def probe_and_preview_url(
                 reachable=True,
                 robots_allowed=True,
                 probe_status="reachable_direct",
-                probe_summary="官方网页直连正常，可按单入口监测页面更新",
+                probe_summary=f"官方网页直连正常{migrated_note}，可按单入口监测页面更新",
                 recommended_strategy=Strategy.DIRECT,
                 recommended_manual_mode=False,
                 suggested_config=cfg.model_copy(update={"manual_check_mode": False}),
@@ -1190,6 +1511,38 @@ async def probe_and_preview_url(
             allow_extensionless_html=cfg.allow_extensionless_html,
         )
 
+    # 若入口页落在部委首页/综合页且无直接法规文档下载链接，自动沿站内法规导航栏目深探 1 层
+    has_direct_docs = any(extension_of(c.url) in _DIRECT_DOC_EXTS for c in matched)
+    if auto_suggest and _allow_hub_drill and not has_direct_docs and len(matched) <= 3:
+        drilled = await _drill_legislation_hubs(fetcher, content, res.url, cfg, matched)
+        if drilled is not None:
+            hub_url, hub_label, hub_title, hub_cfg, hub_matched, hub_bytes = drilled
+            hub_name = (hub_label or hub_title or "法规栏目")[:36]
+            preview = [
+                PreviewLinkOut(title=c.title or c.url.rsplit("/", 1)[-1][:120], url=c.url)
+                for c in hub_matched[:MAX_PREVIEW_LINKS]
+            ]
+            return (
+                ProbePreviewOut(
+                    entry_url=norm_entry,
+                    final_url=hub_url,
+                    reachable=True,
+                    robots_allowed=True,
+                    probe_status="reachable_index",
+                    probe_summary=(
+                        f"官网主站连通正常{migrated_note}，已自动沿站内「{hub_name}」栏目深探定位法规列表，"
+                        f"试采命中 {len(hub_matched)} 条候选法规链接，建议启用“目录页自动巡检”"
+                    ),
+                    recommended_strategy=Strategy.INDEX_PAGE,
+                    recommended_manual_mode=False,
+                    suggested_config=hub_cfg.model_copy(update={"manual_check_mode": False}),
+                    preview_links=preview,
+                    total_matched_links=len(hub_matched),
+                    page_title=hub_title,
+                ),
+                hub_bytes,
+            )
+
     if matched:
         preview = [
             PreviewLinkOut(title=c.title or c.url.rsplit("/", 1)[-1][:120], url=c.url)
@@ -1202,7 +1555,7 @@ async def probe_and_preview_url(
                 reachable=True,
                 robots_allowed=True,
                 probe_status="reachable_index",
-                probe_summary=f"官网目录页连通正常，试采命中 {len(matched)} 条候选法规链接，建议启用“目录页自动巡检”",
+                probe_summary=f"官网目录页连通正常{migrated_note}，试采命中 {len(matched)} 条候选法规链接，建议启用“目录页自动巡检”",
                 recommended_strategy=Strategy.INDEX_PAGE,
                 recommended_manual_mode=False,
                 suggested_config=suggested_cfg.model_copy(update={"manual_check_mode": False}),
@@ -1220,7 +1573,7 @@ async def probe_and_preview_url(
             reachable=True,
             robots_allowed=True,
             probe_status="manual_recommended",
-            probe_summary="官网可访问，但该页为动态检索表单或暂未识别出直接法规文件链接；可改填具体法规列表页网址重试，或先设为 30 天人工定期核查",
+            probe_summary=f"官网可访问{migrated_note}，但该页为动态检索表单或暂未识别出直接法规文件链接；可改填具体法规列表页网址重试，或先设为 30 天人工定期核查",
             recommended_strategy=Strategy.DIRECT,
             recommended_manual_mode=True,
             suggested_config=cfg.model_copy(

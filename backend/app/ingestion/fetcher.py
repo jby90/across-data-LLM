@@ -80,9 +80,51 @@ def is_blocked_host(host: str) -> bool:
         return False
 
 
+_NXDOMAIN_ERRNOS = frozenset(
+    {
+        getattr(socket, "EAI_NONAME", -2),
+        getattr(socket, "EAI_NODATA", -5),
+        11001,  # Windows WSAHOST_NOT_FOUND
+        11004,  # Windows WSANO_DATA
+    }
+)
+_TRANSIENT_DNS_ERRNOS = frozenset(
+    {
+        getattr(socket, "EAI_AGAIN", -3),
+        11002,  # Windows WSATRY_AGAIN
+    }
+)
+
+
+def _is_nxdomain_error(exc: OSError) -> bool:
+    """区分明确不存在的域名(NXDOMAIN)与跨境解析临时超时/抖动(EAI_AGAIN/TimeoutError)。"""
+    if isinstance(exc, TimeoutError):
+        return False
+    errno_val = getattr(exc, "errno", None)
+    if errno_val in _TRANSIENT_DNS_ERRNOS:
+        return False
+    if errno_val in _NXDOMAIN_ERRNOS:
+        return True
+    msg = str(exc).lower()
+    if any(tok in msg for tok in ("temporary failure", "try again", "timed out", "timeout")):
+        return False
+    return any(
+        tok in msg
+        for tok in (
+            "name or service not known",
+            "nodename nor servname",
+            "no address associated",
+            "non-recoverable failure",
+        )
+    )
+
+
 async def default_resolver(host: str) -> list[str]:
     loop = asyncio.get_running_loop()
-    infos = await loop.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    infos = await asyncio.wait_for(
+        loop.getaddrinfo(host, None, type=socket.SOCK_STREAM),
+        timeout=5.0,
+    )
     return [str(info[4][0]) for info in infos]
 
 
@@ -129,6 +171,7 @@ class PoliteFetcher:
         self._last_hit: dict[str, float] = {}
         self._robots: dict[str, RobotFileParser | None] = {}  # None = 一律不允许
         self._robots_note: dict[str, str] = {}  # 每个源站 robots.txt 的获取情况,供预检报告
+        self._robots_final_origin: dict[str, str] = {}  # 跟随 robots.txt 迁址重定向后的最终合法源站
 
     async def _check_target(self, url: str) -> str:
         parts = urlsplit(url)
@@ -140,7 +183,16 @@ class PoliteFetcher:
         try:
             addresses = await self._resolver(host)
         except OSError as e:
-            raise FetchError(f"域名解析失败: {host}: {e}") from e
+            if _is_nxdomain_error(e):
+                raise FetchError(f"域名解析失败(不存在): {host}: {e}") from e
+            # 跨境域名解析偶发抖动或临时超时时自动重试 1 次，避免误判真实官网不存在
+            await self._sleep(0.35)
+            try:
+                addresses = await self._resolver(host)
+            except OSError as e2:
+                if _is_nxdomain_error(e2):
+                    raise FetchError(f"域名解析失败(不存在): {host}: {e2}") from e2
+                raise FetchError(f"域名解析临时超时: {host}: {e2}") from e2
         for addr in addresses:
             try:
                 ip = ipaddress.ip_address(addr)
@@ -183,6 +235,11 @@ class PoliteFetcher:
             robots_bytes = b""
             for _ in range(min(self._max_redirects, 5) + 1):
                 r_host = await self._check_target(current_robots_url)
+                hop_parts = urlsplit(current_robots_url)
+                if hop_parts.scheme in ("http", "https") and hop_parts.netloc:
+                    hop_origin = f"{hop_parts.scheme}://{hop_parts.netloc}"
+                    if hop_origin.lower() != origin.lower():
+                        self._robots_final_origin[origin] = hop_origin
                 await self._throttle(r_host)
                 redirect_loc: str | None = None
                 try:
@@ -258,7 +315,13 @@ class PoliteFetcher:
 
     async def preflight(self, url: str) -> dict[str, str]:
         """只读预检:不下载文件,只检查地址是否被策略拦截,以及 robots.txt 是否允许抓取。"""
-        result = {"url": url, "target": "ok", "robots": "", "robots_detail": ""}
+        result = {
+            "url": url,
+            "target": "ok",
+            "robots": "",
+            "robots_detail": "",
+            "migrated_origin": "",
+        }
         try:
             await self._check_target(url)
         except BlockedError as e:
@@ -271,6 +334,7 @@ class PoliteFetcher:
         origin = "{0.scheme}://{0.netloc}".format(urlsplit(url))
         result["robots"] = "允许" if allowed else "不允许/无法确认"
         result["robots_detail"] = self._robots_note.get(origin, "")
+        result["migrated_origin"] = self._robots_final_origin.get(origin, "")
         return result
 
     async def get(

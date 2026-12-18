@@ -383,6 +383,7 @@ interface EditableDiscoverCandidate extends SmartSourceCandidate {
   extensions_text: string
   manual_check_mode: boolean
   probing?: boolean
+  original_suggested_url?: string
 }
 
 const discoverDialog = ref(false)
@@ -437,14 +438,23 @@ async function runSmartDiscover() {
       probe_live: discoverForm.probe_live,
     })
     discoverResult.value = res
-    discoverCandidates.value = res.candidates.map((c) => ({
-      ...c,
-      selected: c.selected_by_default && c.probe_status !== 'rejected_non_official' && !c.already_exists,
-      keywords_text: (c.config?.keywords || []).join(', '),
-      extensions_text: (c.config?.extensions || ['.pdf']).join(', '),
-      manual_check_mode: Boolean(c.recommended_manual_mode),
-      probing: false,
-    }))
+    discoverCandidates.value = res.candidates.map((c) => {
+      const canAdoptFinal =
+        Boolean(c.final_url) &&
+        c.final_url !== c.entry_url &&
+        c.probe_status !== 'unreachable' &&
+        c.probe_status !== 'rejected_non_official'
+      return {
+        ...c,
+        entry_url: canAdoptFinal ? c.final_url : c.entry_url,
+        original_suggested_url: canAdoptFinal ? c.entry_url : undefined,
+        selected: c.selected_by_default && c.probe_status !== 'rejected_non_official' && !c.already_exists,
+        keywords_text: (c.config?.keywords || []).join(', '),
+        extensions_text: (c.config?.extensions || ['.pdf']).join(', '),
+        manual_check_mode: Boolean(c.recommended_manual_mode),
+        probing: false,
+      }
+    })
     discoverStep.value = 2
   } catch (e) {
     ElMessage.error((e as Error).message)
@@ -472,6 +482,7 @@ async function reProbeCandidate(item: EditableDiscoverCandidate) {
         regulatory_domains: item.regulatory_domains,
       },
     })
+    const prevUrl = item.entry_url.trim()
     item.final_url = res.final_url
     item.probe_status = res.probe_status === 'blocked' ? 'unreachable' : res.probe_status
     item.probe_summary = res.probe_summary
@@ -480,12 +491,23 @@ async function reProbeCandidate(item: EditableDiscoverCandidate) {
     item.manual_check_mode = res.recommended_manual_mode
     item.preview_links = res.preview_links
     item.total_matched_links = res.total_matched_links
+    let urlUpdated = false
+    if (
+      res.final_url &&
+      res.final_url !== prevUrl &&
+      res.probe_status !== 'unreachable' &&
+      res.probe_status !== 'blocked'
+    ) {
+      item.original_suggested_url = item.original_suggested_url || prevUrl
+      item.entry_url = res.final_url
+      urlUpdated = true
+    }
     if (res.suggested_config) {
       item.config = { ...item.config, ...res.suggested_config }
       item.keywords_text = (res.suggested_config.keywords || []).join(', ')
       item.extensions_text = (res.suggested_config.extensions || ['.pdf']).join(', ')
     }
-    ElMessage.success('已完成重新探活与试采预览')
+    ElMessage.success(urlUpdated ? '已完成重新探活，并已自动更新为现行官方入口' : '已完成重新探活与试采预览')
   } catch (e) {
     ElMessage.error((e as Error).message)
   } finally {
@@ -1072,7 +1094,7 @@ onUnmounted(() => {
         <div v-else class="discover-candidates-list">
           <div
             v-for="(item, idx) in discoverCandidates"
-            :key="`${item.entry_url}-${idx}`"
+            :key="idx"
             class="discover-card"
             :class="{ 'is-disabled': item.probe_status === 'rejected_non_official' }"
           >
@@ -1115,6 +1137,12 @@ onUnmounted(() => {
             </div>
 
             <div class="discover-card-meta">
+              <div
+                v-if="item.original_suggested_url && item.original_suggested_url !== item.entry_url"
+                class="site-note"
+              >
+                <b>入口自动纠偏：</b>已由原建议地址 {{ item.original_suggested_url }} 自动更新为现行官方入口（可继续手动调整）
+              </div>
               <div class="site-note">
                 <b>探活结论：</b>{{ item.probe_summary }}
                 <template v-if="item.rationale"> · {{ item.rationale }}</template>
