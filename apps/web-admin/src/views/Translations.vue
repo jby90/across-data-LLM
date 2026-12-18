@@ -171,6 +171,23 @@ async function showHistory(id: string, action?: string) {
   historyDialog.value = true
 }
 
+async function refreshCountrySummary() {
+  try {
+    const res = await api.get<typeof countryOptions.value>('/admin/knowledge/countries')
+    if (Array.isArray(res)) {
+      countryOptions.value = res
+    }
+  } catch {
+    /* 静默保留上次汇总 */
+  }
+}
+
+function enterCountry(code: string, presetStatus = '') {
+  countryFilter.value = code
+  statusFilter.value = presetStatus
+  void resetAndLoad()
+}
+
 function resetAndLoad() {
   translationPage.value = 1
   return loadAll()
@@ -351,7 +368,7 @@ async function submitTranslationReview(decision: 'approved' | 'rejected') {
       decision === 'approved' ? '已确认译文' : '已标为译文有误',
     )
     editTranslationDialog.value = false
-    await loadAll()
+    await Promise.all([loadAll(), refreshCountrySummary()])
   } catch (e: unknown) {
     ElMessage.error((e as Error).message)
   }
@@ -364,7 +381,7 @@ async function quickApproveTranslation(row: ClauseTranslation) {
       reviewer_note: '管理员核对通过',
     })
     ElMessage.success('已确认译文')
-    await loadAll()
+    await Promise.all([loadAll(), refreshCountrySummary()])
   } catch (e: unknown) {
     ElMessage.error((e as Error).message)
   }
@@ -378,7 +395,7 @@ async function batchTranslateDoc(row: ClauseTranslation) {
       translated_count: number
     }>(`/admin/knowledge/documents/${row.document_id}/translate`)
     ElMessage.success(`按文档批量翻译完成：共处理 ${res.translated_count} 条条款`)
-    await loadAll()
+    await Promise.all([loadAll(), refreshCountrySummary()])
   } catch (e: unknown) {
     ElMessage.error((e as Error).message)
   } finally {
@@ -492,12 +509,19 @@ onBeforeUnmount(() => {
       <div v-else-if="!countryOptions.some((x) => (x.documents_count ?? 0) > 0)" style="grid-column: 1 / -1; padding: 24px">
         <el-empty description="当前法规库尚未收录条文，请先在「采集站点」或「法规文件」中导入法规后再开展译文与术语核验" />
       </div>
-      <button v-for="c in countryOptions.filter((x) => (x.documents_count ?? 0) > 0)" :key="c.country_code" type="button" class="country-card" :data-testid="`tr-country-${c.country_code}`" @click="countryFilter = c.country_code; resetAndLoad()">
+      <button v-for="c in countryOptions.filter((x) => (x.documents_count ?? 0) > 0)" :key="c.country_code" type="button" class="country-card" :data-testid="`tr-country-${c.country_code}`" @click="enterCountry(c.country_code, '')">
         <strong>
           {{ c.country_name_zh }}
           <small>{{ c.documents_count ?? 0 }} 份法规 · 更新于 {{ localTime(c.last_updated_at, 'date') || '—' }}</small>
         </strong>
-        <el-tag v-if="c.pending_translations_count" size="small" type="warning" effect="plain">待处理 {{ c.pending_translations_count }} 条</el-tag>
+        <el-tag
+          v-if="c.pending_translations_count"
+          size="small"
+          type="warning"
+          effect="plain"
+          title="点击直接查看该国待复核条文"
+          @click.stop="enterCountry(c.country_code, 'translation_failed')"
+        >待处理 {{ c.pending_translations_count }} 条</el-tag>
         <span v-else>已全部核验</span>
       </button>
     </div>
@@ -529,7 +553,7 @@ onBeforeUnmount(() => {
               value="approved"
               label="已确认" /><el-option
               value="translation_failed"
-              label="暂无译文" /><el-option value="not_translated" label="未翻译" /><el-option
+              label="待人工复核 / 未通过质检" /><el-option value="not_translated" label="未翻译" /><el-option
               value="stale"
               label="原文已更新"
           /></el-select>

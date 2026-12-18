@@ -24,7 +24,7 @@ _ZH_PROHIBIT = re.compile(r"不得(?!不)|禁止|严禁|不应|不准(?!确|备)
 
 # ---- 英语
 _EN_NEGATION_ANY = re.compile(
-    r"\b(?:not|no|never|neither|nor|cannot|without|unless|except|prohibit\w*|forbid\w*|ban\w*|"
+    r"\b(?:not|no|nothing|none|nobody|nowhere|never|neither|nor|cannot|without|unless|except|prohibit\w*|forbid\w*|ban\w*|"
     r"bar\w*|restrict\w*|prevent\w*|preclud\w*|refus\w*|deny|denies|denied|void|invalid|illegal|unlawful|"
     r"fail\w*|refrain\w*|exclud\w*|exempt\w*|non-\w+|un\w{4,}|in(?:accura|practica|complet|valid|effect)\w*|"
     r"only|solely|exclusively|offence|offense|penalt\w+|otherwise)\b|n't",
@@ -43,7 +43,7 @@ _EN_NOT_REQUIRED = re.compile(
 
 # ---- 法语（ne … que 是“仅”，不是否定；只认 ne … pas/plus/jamais 和 interdit）
 _FR_NEGATION_ANY = re.compile(
-    r"\bne\b|\bn['’]|\binterdi\w*\b|\bsans\b|\bà\s+moins\b|\bsauf\b|\bnon\b|\bnul\w*\b|\binvalide\b|"
+    r"\bne\b|\bn['’]|\brien\b|\bpersonne\b|\binterdi\w*\b|\bsans\b|\bà\s+moins\b|\bsauf\b|\bnon\b|\bnul\w*\b|\binvalide\b|"
     r"\billégal\w*\b|\billicit\w*\b|\bdéfaut\b|\bsanction\w*\b|\bamende\b|\bpeine\b|\baucun\w*\b|"
     r"\bdéfend\w*\b|\bempêch\w*\b|\babstenir\b|\bsecret\w*\b|\bconfidentiel\w*\b|\bexclus\w*\b|"
     r"\binfraction\w*\b|\bviolation\w*\b|\blimit\w*\b|\brefus\w*\b|\bcontraire\w*\b",

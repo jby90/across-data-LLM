@@ -156,53 +156,60 @@ def tokens(text: str) -> set[tuple[str, bool]]:
 
 # Bare '$' remains ambiguous: it must stay '$', not silently become USD/EUR/SGD.
 CURRENCIES = {
-    "SGD": r"S\$|SGD|新加坡元|新元",
-    "USD": r"US\$|USD|美元|美金",
-    "EUR": r"€|EUR|euros?|欧元",
-    "GBP": r"£|GBP|英镑",
-    "EGP": r"EGP|جنيه(?:اً|ا)?\s+مصري(?:اً|ا)?|livres?\s+[ée]gyptiennes?|Egyptian\s+pounds?|埃及镑",
-    "TND": r"TND|دينار(?:اً|ا)?\s+تونسي(?:اً|ا)?|dinars?\s+tunisiens?|突尼斯第纳尔",
-    "MAD": r"MAD|درهم(?:اً|ا)?\s+مغربي(?:اً|ا)?|dirhams?\s+marocains?|摩洛哥迪拉姆",
-    "LBP": r"LBP|ليرة\s+لبنانية|livres?\s+libanaises?|黎巴嫩镑",
-    "CNY": r"CNY|RMB|人民币",
-    "JPY": r"JPY|(?<![一-鿿])円|日元|日圆",
-    "KRW": r"₩|KRW|(?<![가-힣])원(?![가-힣])|韩元|韩圆",
-    "THB": r"฿|THB|บาท|泰铢",
-    "MYR": r"RM|MYR|ringgit|马来西亚林吉特|林吉特",
-    "IDR": r"Rp\.?|IDR|rupiah|印度尼西亚盾|印尼盾|印尼卢比",
-    "VND": r"₫|VND|越南盾",
-    "PHP": r"₱|PHP|菲律宾比索",
-    "AED": r"AED|阿联酋迪拉姆",
-    "SAR": r"SAR|沙特里亚尔",
-    "QAR": r"QAR|卡塔尔里亚尔",
-    "KWD": r"KWD|科威特第纳尔",
-    "OMR": r"OMR|阿曼里亚尔",
-    "DZD": r"DZD|阿尔及利亚第纳尔",
-    "RUB": r"₽|RUB|рубл(?:ей|я|ь)|俄罗斯卢布|卢布",
-    "KZT": r"₸|KZT|哈萨克斯坦坚戈|坚戈",
-    "KGS": r"KGS|吉尔吉斯斯坦索姆|索姆",
+    "SGD": r"S\$|(?-i:SGD)|新加坡元|新元",
+    "USD": r"US\$|(?-i:USD)|美元|美金",
+    "EUR": r"€|(?-i:EUR)|euros?|欧元",
+    "GBP": r"£|(?-i:GBP)|英镑",
+    "EGP": (
+        r"(?-i:EGP)|جنيه(?:اً|ا)?\s+مصري(?:اً|ا)?|"
+        r"livres?\s+[ée]gyptiennes?|Egyptian\s+pounds?|埃及镑"
+    ),
+    "TND": r"(?-i:TND)|دينار(?:اً|ا)?\s+تونسي(?:اً|ا)?|dinars?\s+tunisiens?|突尼斯第纳尔",
+    "MAD": r"(?-i:MAD)|درهم(?:اً|ا)?\s+مغربي(?:اً|ا)?|dirhams?\s+marocains?|摩洛哥迪拉姆",
+    "LBP": r"(?-i:LBP)|ليرة\s+لبنانية|livres?\s+libanaises?|黎巴嫩镑",
+    "CNY": r"(?-i:CNY|RMB)|人民币",
+    "JPY": r"(?-i:JPY)|(?<![一-鿿])円|日元|日圆",
+    "KRW": r"₩|(?-i:KRW)|(?<![가-힣])원(?![가-힣])|韩元|韩圆",
+    "THB": r"฿|(?-i:THB)|บาท|泰铢",
+    "MYR": r"(?-i:RM|MYR)|ringgit|马来西亚林吉特|林吉特",
+    "IDR": r"Rp\.?|(?-i:IDR)|rupiah|印度尼西亚盾|印尼盾|印尼卢比",
+    "VND": r"₫|(?-i:VND)|越南盾",
+    "PHP": r"₱|(?-i:PHP)|菲律宾比索",
+    "AED": r"(?-i:AED)|阿联酋迪拉姆",
+    "SAR": r"(?-i:SAR)|沙特里亚尔",
+    "QAR": r"(?-i:QAR)|卡塔尔里亚尔",
+    "KWD": r"(?-i:KWD)|科威特第纳尔",
+    "OMR": r"(?-i:OMR)|阿曼里亚尔",
+    "DZD": r"(?-i:DZD)|阿尔及利亚第纳尔",
+    "RUB": r"₽|(?-i:RUB)|рубл(?:ей|я|ь)|俄罗斯卢布|卢布",
+    "KZT": r"₸|(?-i:KZT)|哈萨克斯坦坚戈|坚戈",
+    "KGS": r"(?-i:KGS)|吉尔吉斯斯坦索姆|索姆",
     "TRY": r"₺|(?-i:TRY|TL)|t[üu]rk\s+liras\w*|liras?\s+turques?|土耳其里拉",
     "ILS": r"₪|(?-i:ILS)|以色列新谢克尔|新谢克尔|谢克尔",
-    "INR": r"₹|INR|印度卢比",
-    "PKR": r"PKR|巴基斯坦卢比",
-    "BDT": r"৳|BDT|孟加拉塔卡|塔卡",
-    "AUD": r"A\$|AUD|澳大利亚元|澳元",
-    "CAD": r"C\$|CAD|加拿大元|加元",
-    "BRL": r"R\$|BRL|巴西雷亚尔|雷亚尔",
-    "MXN": r"Mex\$|MXN|墨西哥比索",
-    "ARS": r"ARS|阿根廷比索",
-    "CLP": r"CLP|智利比索",
-    "COP": r"COP|哥伦比亚比索",
-    "PEN": r"S/\.|PEN|秘鲁索尔|索尔",
-    "ZAR": r"ZAR|南非兰特|兰特",
-    "NGN": r"₦|NGN|尼日利亚奈拉|奈拉",
-    "PLN": r"zł|PLN|złot(?:y|ych|ego)|波兰兹罗提|兹罗提",
-    "SEK": r"SEK|kronor|瑞典克朗",
-    "CHF": r"CHF|francs?\s+suisses?|Swiss\s+francs?|瑞士法郎|瑞郎",
+    "INR": r"₹|(?-i:INR)|印度卢比",
+    "PKR": r"(?-i:PKR)|巴基斯坦卢比",
+    "BDT": r"৳|(?-i:BDT)|孟加拉塔卡|塔卡",
+    "AUD": r"A\$|(?-i:AUD)|澳大利亚元|澳元",
+    "CAD": r"C\$|(?-i:CAD)|加拿大元|加元",
+    "BRL": r"R\$|(?-i:BRL)|巴西雷亚尔|雷亚尔",
+    "MXN": r"Mex\$|(?-i:MXN)|墨西哥比索",
+    "ARS": r"(?-i:ARS)|阿根廷比索",
+    "CLP": r"(?-i:CLP)|智利比索",
+    "COP": r"(?-i:COP)|哥伦比亚比索",
+    "PEN": r"S/\.|(?-i:PEN)|秘鲁索尔|索尔",
+    "ZAR": r"(?-i:ZAR)|南非兰特|兰特",
+    "NGN": r"₦|(?-i:NGN)|尼日利亚奈拉|奈拉",
+    "PLN": r"zł|(?-i:PLN)|złot(?:y|ych|ego)|波兰兹罗提|兹罗提",
+    "SEK": r"(?-i:SEK)|kronor|瑞典克朗",
+    "CHF": r"(?-i:CHF)|francs?\s+suisses?|Swiss\s+francs?|瑞士法郎|瑞郎",
     "DOLLAR_UNSPECIFIED": r"(?<![A-Za-z])\$|dollars?",
 }
 
 _ALPHA_BOUND = r"[A-Za-zÀ-ÖØ-öø-ÿĀ-žА-Яа-яЁё\u0600-\u06ff]"
+_OBD_HEX_BEFORE_RE = re.compile(
+    r"(?:\b(?:service|mode|test\s+id|monitor\s+id|pid|hex|opcode)\s*$)",
+    re.IGNORECASE,
+)
 
 
 def amounts(text: str) -> set[tuple[str, str]]:
@@ -220,7 +227,18 @@ def amounts(text: str) -> set[tuple[str, str]]:
             re.IGNORECASE,
         )
         for match in pattern.finditer(text):
-            found.add((currency, canonical(match.group(1) or match.group(2))[0]))
+            raw_num = match.group(1) or match.group(2)
+            if currency == "DOLLAR_UNSPECIFIED" and "$" in match.group(0):
+                before = text[max(0, match.start() - 24) : match.start()]
+                after = text[match.end() : match.end() + 16]
+                # Automotive OBD-II hex identifiers: "service $ 05", "Test ID $ 21 to FF", "$00"
+                if (
+                    _OBD_HEX_BEFORE_RE.search(before)
+                    or re.match(r"^0\d\b", raw_num)
+                    or re.match(r"^\s+to\s+[0-9A-F]{2}\b", after)
+                ):
+                    continue
+            found.add((currency, canonical(raw_num)[0]))
     return found
 
 

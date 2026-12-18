@@ -78,9 +78,10 @@ _CYSH_LEAK_RE = re.compile(r"_*CYSH_[A-Za-z0-9_]*", re.IGNORECASE)
 _BARE_PROCESSOR_RE = re.compile(r"(?<![微中央信号协图形网络流数字音频视频图像车载安全应用视觉神经网络基带多核])处理器")
 _ECU_COMPOUND_PREFIX_RE = re.compile(
     r"(?:微|域|总线|网关|座舱|驾驶|智驾|行泊|总成|动力|底盘|电池|主驱|辅驱|电机|整车|车身|制动|转向|刹车|"
-    r"安全气囊|气囊|巡航|热管理|逻辑|存储|闪存|中断|温度|电子|车载|充电|灯光|空调|悬架|悬挂|门窗|门禁|"
+    r"安全气囊|气囊|巡航|热管理|逻辑|存储|闪存|中断|温度|电子|车载|充电|灯光|照明|灯具|空调|悬架|悬挂|门窗|门禁|"
     r"发动机|变速器|变速箱|通讯|通信|远程|区域|协同|硬件|设备|终端|传感器|执行器|飞控|雷达|视觉|域控|车控|电控|微控|工控|云控|智控|"
-    r"T-?Box|ECU|VCU|BMS|MCU|TCU|ADAS|CAN|LIN)[ \t\-]*$",
+    r"现场|工业|网络|路由|安全|系统|内存|电源|压力|车速|速度|风扇|流量|负载|集群|主机|访问|接口|伺服|比例|可编程|"
+    r"T-?Box|ECU|VCU|BMS|MCU|TCU|ADAS|CAN|LIN|PLC|OT|ICS|SCADA|RAID|USB|SDN)[ \t\-]*$",
     re.IGNORECASE,
 )
 
@@ -732,12 +733,61 @@ def verify_translation(
 
     # ③ 术语表要求的译法全部出现
     updated_hits: list[dict] = []
+    squashed_full = " ".join(trans_clean.split())
+    # 剥离内嵌外文括号注（如“内容应用服务（content applications services）提供者”→“内容应用服务提供者”），
+    # 避免紧跟原词括注打断复合中文术语的连续子串匹配
+    squashed_no_gloss = re.sub(r"[（(]\s*[A-Za-z0-9][A-Za-z0-9\s\-/&.,'’]{0,80}\s*[）)]", "", squashed_full)
     for h in glossary_hits:
+        src_low = " ".join((h.get("source_term") or "").casefold().split())
+        # 语境消歧：排除明显的非术语短语误命中
+        if (h.get("concept_code") == "data_subject" or src_low == "data subject") and orig_clean:
+            all_ds = list(re.finditer(r"\bdata\s+subjects?\b", orig_clean, re.IGNORECASE))
+            if all_ds and all(
+                re.match(r"^\s+(?:to|of)\b", orig_clean[m.end() :], re.IGNORECASE) for m in all_ds
+            ):
+                continue
+        if src_low == "mass" and h.get("target_zh") == "质量" and orig_clean:
+            all_mass = list(re.finditer(r"\bmass\b", orig_clean, re.IGNORECASE))
+            if all_mass and all(
+                re.match(r"^[\s\-]+produc\w*\b", orig_clean[m.end() :], re.IGNORECASE) for m in all_mass
+            ):
+                continue
+        if src_low == "commission" and h.get("target_zh") == "委员会" and orig_clean:
+            all_comm = list(re.finditer(r"\bcommission\b", orig_clean, re.IGNORECASE))
+            if all_comm and all(
+                m.group(0)[0].islower()
+                and re.match(
+                    r"^\s+of\s+(?:an?|the|any|such|that)\s+(?:offence|offense|crime|act)\b",
+                    orig_clean[m.end() :],
+                    re.IGNORECASE,
+                )
+                for m in all_comm
+            ):
+                continue
+        if src_low == "number" and h.get("target_zh") == "编号" and orig_clean:
+            all_num = list(re.finditer(r"\bnumber\b", orig_clean, re.IGNORECASE))
+            if all_num and all(
+                re.match(r"^\s+of\b", orig_clean[m.end() :], re.IGNORECASE) for m in all_num
+            ):
+                continue
+        if src_low == "register" and h.get("target_zh") == "登记册" and orig_clean:
+            all_reg = list(re.finditer(r"\bregister\b", orig_clean, re.IGNORECASE))
+            if all_reg and all(
+                re.search(
+                    r"\b(?:shall|must|may|to|will|should|can|cannot)\s+(?:be\s+)?$",
+                    orig_clean[max(0, m.start() - 24) : m.start()],
+                    re.IGNORECASE,
+                )
+                for m in all_reg
+            ):
+                continue
+
         # 原词跨行（PDF 换行）时术语里带换行：比较前统一空白，免得把对的译法判错
-        squashed = " ".join(trans_clean.split())
+        target_norm = " ".join(h["target_zh"].split())
         ok = bool(trans_clean) and (
-            " ".join(h["target_zh"].split()) in squashed
-            or (h.get("concept_code") == "sensitive_data" and "敏感个人数据" in squashed)
+            target_norm in squashed_full
+            or target_norm in squashed_no_gloss
+            or (h.get("concept_code") == "sensitive_data" and "敏感个人数据" in squashed_full)
         )
         if h.get("preserve_original"):
             is_arabic_src = bool(re.search(r"[\u0600-\u06ff]", h["source_term"]))
@@ -794,7 +844,7 @@ def verify_translation(
             or (
                 re.search(r"\bcontrollers?\b", orig_clean, re.IGNORECASE)
                 and re.search(
-                    r"\b(?:authority|supervisory|personal|data|processing|breach|subject|notify|notification|consent|gdpr|pdpa|privacy|lawful|erasure|rectification)\b",
+                    r"\b(?:supervisory\s+authority|personal\s+data|data\s+subject|data\s+protection|data\s+processing|gdpr|pdpa|privacy|erasure|rectification)\b",
                     orig_clean,
                     re.IGNORECASE,
                 )
