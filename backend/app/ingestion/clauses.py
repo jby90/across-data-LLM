@@ -32,7 +32,7 @@ _KEYWORD_PATTERNS: list[re.Pattern[str]] = [
         r"^(?:(?:Section|SECTION|Article|ARTICLE|Artikel|ARTIKEL|Art[ií]culo|ART[IÍ]CULO|Artigo|ARTIGO|Articolo|ARTICOLO|"
         r"Regulation|REGULATION|Rule|RULE|Clause|CLAUSE|Madde|MADDE|GEÇİCİ\s+MADDE|Geçici\s+Madde|"
         r"Điều|ĐIỀU|Pasal|PASAL|Seksyen|SEKSYEN|Peraturan|PERATURAN|Art|ART)\s+|(?:Art|ART|Sec|SEC)[.,]\s*)"
-        r"(?P<num>\d{1,3}\s*[–—]\s*\d{1,3}|\(\d+[A-Za-z]?\)|\d+[A-Za-z]?(?:\.\d+)*(?:[º°])?|[Pp]remier|PREMIER|1er|[Úú]nico|ÚNICO)"
+        r"(?P<num>\d{1,3}\s*[–—]\s*\d{1,3}|\(\d+[A-Za-z]?\)|\d+[A-Za-z]?(?:[.-]\d+)*(?:[º°])?(?:\.?\s+(?:[Bb][Ii][Ss]|[Tt][Ee][Rr]|[Qq][Uu][AÁaá][Tt][Ee][Rr]|[Qq][Uu][Ii][Nn][Qq][Uu][Ii][Ee][Ss]|[Ss][Ee][Xx][Ii][Ee][Ss])(?:\s+\d+)?)?|[Pp]remier|PREMIER|1er|[Úú]nico|ÚNICO)"
         r"(?=\s|[.:—–-]|$)(?!\s*(?:Rev\.?\s*)?Ed\.?\b)(?!.*\bChapter\s+[A-Z0-9.-]+\s*$)[\s.:—–-]*(?P<rest>.*)$",
     ),
     re.compile(rf"^第(?P<num>[{_CN_NUM}\d{_FULLWIDTH_DIGITS}]+(?:[の之][{_CN_NUM}\d{_FULLWIDTH_DIGITS}]+)?)条[\s、.:：　]*(?P<rest>.*)$"),
@@ -104,8 +104,16 @@ _DECIMAL = re.compile(r"^(?P<num>\d{1,3}(?:\.\d{1,3}){1,5})[.)]?(?:\s+(?P<rest>\
 # 通用"1. Text"(要求大写字母/西里尔大写/引号/括号开头,减少误判)
 _SIMPLE = re.compile(r"^(?P<num>\d{1,3})[.)]\s+(?!(?:Rev\.?\s*)?Ed\.?\b)(?P<rest>[A-ZА-ЯЁ“\"(].*)$")
 
+_WORD_NUM = (
+    r"(?:One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|"
+    r"ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE|"
+    r"First|Second|Third|Fourth|Fifth|Sixth|Seventh|Eighth|Ninth|Tenth|"
+    r"FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH)"
+)
 _PART = re.compile(
-    r"^(?P<kind>PART|CHAPTER|DIVISION|Part|Chapter)\s+(?P<id>\d+[A-Z]?|[IVXLC]+[A-Z]?)\b"
+    rf"^(?P<kind>(?:PART|CHAPTER|DIVISION|Part|Chapter)(?=\s+(?:\d+[A-Z]?|[IVXLC]+[A-Z]?|{_WORD_NUM})\b)"
+    rf"|(?:SECTION|Section)(?=\s+{_WORD_NUM}\b))\s+"
+    rf"(?P<id>\d+[A-Z]?|[IVXLC]+[A-Z]?|{_WORD_NUM})\b"
     r"[\s:.—–-]*(?P<title>.*)$"
 )
 _SCHEDULE = re.compile(
@@ -180,6 +188,7 @@ def clean_number(num: str | None) -> str | None:
     # “المادة :89” 这种排版把冒号留在编号前，条号是 89，不是 “:89”
     cleaned = cleaned.lstrip(":：").strip()
     cleaned = re.sub(r"^(\d+)[.]?[º°]$", r"\1", cleaned)
+    cleaned = re.sub(r"^([1-9])o\.?$", r"\1", cleaned)
     cleaned = re.sub(r"^(\d+)\s*조부터\s*제\s*(\d+)$", r"\1–\2", cleaned)
     cleaned = re.sub(r"^(\d+)조의\s*(\d+)$", r"\1의\2", cleaned)
     cleaned = re.sub(r"^(\d+)\s+([a-zA-Z])$", r"\1\2", cleaned)
@@ -196,6 +205,7 @@ def article_number(num: str | None) -> int | None:
         return None
     cleaned = num.strip().strip("()-–—−").strip().lstrip(":：").strip().translate(_ALL_DIGITS_TO_ASCII)
     cleaned = re.sub(r"^(\d+)[.]?[º°]$", r"\1", cleaned)
+    cleaned = re.sub(r"^([1-9])o\.?$", r"\1", cleaned)
     if cleaned.lower() in ("premier", "première", "1er", "1ère", "único", "unico") or cleaned in _AR_FIRST:
         return 1  # 法文、西/葡文、阿文“第一条/唯一条”
     return int(cleaned) if cleaned.isascii() and cleaned.isdigit() and len(cleaned) <= 4 else None
@@ -219,10 +229,31 @@ def article_numbers_covered(num: str | None) -> list[int]:
 _SortKey = tuple[int, tuple[int, ...], str]
 
 
+_LATIN_ORD_MAP = {
+    "bis": 1,
+    "ter": 2,
+    "quater": 3,
+    "quáter": 3,
+    "quinquies": 4,
+    "sexies": 5,
+}
+_LATIN_ORD_RE = re.compile(
+    r"^(\d+)[oOº°]?\.?\s+(bis|ter|qu[aá]ter|quinquies|sexies)(?:\s+(\d+))?$",
+    re.IGNORECASE,
+)
+
+
 def _key(num: str) -> _SortKey:
     """编号的排序键:26A -> (26,(),'A');19.4 -> (19,(4,),'');28의8 -> (28,(8,),'');17–25 -> (25,(),'');premier -> (1,(),'')。"""
     num = num.translate(_ALL_DIGITS_TO_ASCII).strip("()").strip()
+    m_lat = _LATIN_ORD_RE.match(num)
+    if m_lat:
+        base = int(m_lat.group(1))
+        ord_rank = _LATIN_ORD_MAP[m_lat.group(2).lower()]
+        sub = (ord_rank, int(m_lat.group(3))) if m_lat.group(3) else (ord_rank,)
+        return base, sub, ""
     num = re.sub(r"^(\d+)[.]?[º°]$", r"\1", num)
+    num = re.sub(r"^([1-9])o\.?$", r"\1", num)
     num = re.sub(r"^(\d+)\s*조부터\s*제\s*(\d+)$", r"\1–\2", num)
     num = re.sub(r"^(\d+)(?:조의|의)\s*(\d+)$", r"\1.\2", num)
     num = re.sub(r"^(\d+)\s+([a-zA-Z])$", r"\1\2", num)
