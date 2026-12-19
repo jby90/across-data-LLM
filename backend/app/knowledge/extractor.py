@@ -2965,7 +2965,7 @@ async def _extract_knowledge_for_country_impl(
             await session.execute(
                 select(KgEdge).where(
                     KgEdge.country_code == cc,
-                    *active_edge_filters(),
+                    *active_edge_filters(country_code=cc),
                 )
             )
         )

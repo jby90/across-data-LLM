@@ -310,7 +310,9 @@ async def relation_counts(session: AsyncSession, version_ids: list) -> dict:
         .join(dst, dst.id == KgEdge.target_node_id)
         .where(
             Clause.version_id.in_(version_ids),
-            *reader_edge_conditions(src, dst),
+            *reader_edge_conditions(
+                src, dst, version_ids=list(version_ids) if len(version_ids) <= 200 else None
+            ),
         )
         .group_by(Clause.version_id)
     )

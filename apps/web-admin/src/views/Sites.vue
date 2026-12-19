@@ -866,9 +866,9 @@ onUnmounted(() => {
           <span v-else style="color: #909399">待收录</span>
         </template>
       </el-table-column>
-      <el-table-column label="监测与核验状态" width="130" align="center">
+      <el-table-column label="监测与核验状态" width="144" align="center" class-name="cy-col-nowrap">
         <template #default="{ row }">
-          <el-tag :type="siteVerifyStatus(row).type" size="small">
+          <el-tag :type="siteVerifyStatus(row).type" size="small" class="site-status-tag">
             {{ siteVerifyStatus(row).label }}
           </el-tag>
         </template>
@@ -1337,6 +1337,7 @@ onUnmounted(() => {
 .site-note.terms-note { white-space: normal; overflow: visible; }
 .site-note { display: block; font-size: 13px; line-height: 1.5; color: var(--cy-text-2); white-space: normal; overflow-wrap: anywhere; }
 :deep(.cy-col-ops .cell) { overflow: visible; text-overflow: clip; }
+.site-status-tag { white-space: nowrap; }
 .site-ops { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .site-ops :deep(.el-button.is-link) { padding: 2px 4px; }
 .site-ops :deep(.el-dropdown) { margin-left: 0 !important; }

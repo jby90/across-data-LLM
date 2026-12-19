@@ -80,6 +80,7 @@ def clear_user_caches() -> None:
     whitepaper_graph._KEYS.clear()
     router._TOPICS_CACHE.clear()
     router._OVERVIEW_CACHE.clear()
+    router._ADMIN_COUNTRIES_CACHE.clear()
     router._GRAPH_JSON_CACHE.clear()
     router._REGULATIONS_LIST_CACHE.clear()
     library_view._RELATIONS_CACHE.clear()
@@ -188,6 +189,10 @@ def _rebuild_in_thread() -> str:
                                 k_router._GRAPH_JSON_CACHE.pop(next(iter(k_router._GRAPH_JSON_CACHE)), None)
                             k_router._GRAPH_JSON_CACHE[(_cc, False)] = _gp.model_dump_json()
                             session.expunge_all()
+                        k_router._ADMIN_COUNTRIES_CACHE["all"] = [
+                            dict(item) for item in await k_router._build_admin_knowledge_countries(session)
+                        ]
+                        session.expunge_all()
                         await cockpit_router._kb_posture(session)
                         session.expunge_all()
             finally:

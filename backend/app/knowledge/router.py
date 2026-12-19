@@ -1321,9 +1321,11 @@ async def _count_needs_confirmation_edges(
     return counts
 
 
-@admin_router.get("/countries")
-async def get_admin_knowledge_countries(_: AdminSideDep, session: SessionDep) -> list[dict]:
-    """Read-only discovery; empty out_of_scope-only shell countries (e.g. DE) are excluded."""
+_ADMIN_COUNTRIES_CACHE: dict[str, list[dict]] = {}
+
+
+async def _build_admin_knowledge_countries(session: AsyncSession) -> list[dict]:
+    """Compute admin knowledge country cards with exact pending translation and KG counts."""
     codes = (
         await session.scalars(select(Document.country_code).union(select(KgNode.country_code)))
     ).all()
@@ -1473,6 +1475,20 @@ async def get_admin_knowledge_countries(_: AdminSideDep, session: SessionDep) ->
         )
         for c in active_catalog
     ]
+
+
+@admin_router.get("/countries")
+async def get_admin_knowledge_countries(_: AdminSideDep, session: SessionDep) -> list[dict]:
+    """Read-only discovery; empty out_of_scope-only shell countries (e.g. DE) are excluded."""
+    from app.knowledge.cache_sync import use_cached
+
+    hit = _ADMIN_COUNTRIES_CACHE.get("all")
+    if hit is not None and use_cached(True):
+        return [dict(item) for item in hit]
+    rows = await _build_admin_knowledge_countries(session)
+    if use_cached(True):
+        _ADMIN_COUNTRIES_CACHE["all"] = [dict(item) for item in rows]
+    return rows
 
 
 _GRAPH_JSON_CACHE: dict[tuple[str, bool], str] = {}
@@ -1811,8 +1827,9 @@ async def review_knowledge_node(
         incident = (
             await session.scalars(
                 select(KgEdge).where(
+                    KgEdge.country_code == node.country_code,
                     or_(KgEdge.source_node_id == node.id, KgEdge.target_node_id == node.id),
-                    *active_edge_filters(),
+                    *active_edge_filters(country_code=node.country_code),
                 )
             )
         ).all()
@@ -3010,7 +3027,8 @@ async def _build_regulation_summary(
             (
                 await session.execute(
                     select(KgEdge).where(
-                        *active_edge_filters(),
+                        KgEdge.country_code == doc.country_code,
+                        *active_edge_filters(country_code=doc.country_code),
                         or_(
                             KgEdge.source_node_id == inst_node.id,
                             KgEdge.target_node_id == inst_node.id,

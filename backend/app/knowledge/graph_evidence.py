@@ -13,6 +13,8 @@ def active_edge_filters(
     *,
     country_code: str | None = None,
     country_codes: list[str] | tuple[str, ...] | None = None,
+    version_id=None,
+    version_ids=None,
     check_quote_in_sql: bool = True,
 ):
     """Set-based active-edge filters using MATERIALIZED CTEs (5x–130x faster)."""
@@ -37,6 +39,10 @@ def active_edge_filters(
         doc_scope = [Document.country_code.in_(country_codes)]
     else:
         doc_scope = []
+    if version_id is not None:
+        doc_scope.append(DocumentVersion.id == version_id)
+    elif version_ids:
+        doc_scope.append(DocumentVersion.id.in_(version_ids))
     eligible_versions = (
         select(
             DocumentVersion.id.label("version_id"),
@@ -110,6 +116,10 @@ def active_edge_filters(
         e2_conds.append(e2.country_code == country_code)
     elif country_codes:
         e2_conds.append(e2.country_code.in_(country_codes))
+    if version_id is not None:
+        e2_conds.append(Clause.version_id == version_id)
+    elif version_ids:
+        e2_conds.append(Clause.version_id.in_(version_ids))
     if check_quote_in_sql:
         e2_conds.append(
             or_(

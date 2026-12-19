@@ -47,11 +47,15 @@ def relation_label(relation_type: str, src_type: str, dst_type: str, dst_name: s
     return RELATION_LABELS.get(relation_type, relation_type)
 
 
-def reader_edge_conditions(src, dst):
+def reader_edge_conditions(src, dst, *, country_code: str | None = None, version_id=None, version_ids=None):
     available_docs = select(Document.id).where(document_available())
     return (
         DocumentVersion.legal_status.not_in(NOT_CITABLE_STATUSES),
-        *active_edge_filters(),
+        *active_edge_filters(
+            country_code=country_code,
+            version_id=version_id,
+            version_ids=version_ids,
+        ),
         KgEdge.is_structural.is_(False),
         src.review_status.in_(("approved", "pending_review")),
         dst.review_status.in_(("approved", "pending_review")),
@@ -136,7 +140,7 @@ async def reader_relations(session, document_id, version_id, offset, limit):
         .where(
             Clause.version_id == version.id,
             Document.id == doc.id,
-            *reader_edge_conditions(src, dst),
+            *reader_edge_conditions(src, dst, country_code=doc.country_code, version_id=version.id),
         )
     )
     result.total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
