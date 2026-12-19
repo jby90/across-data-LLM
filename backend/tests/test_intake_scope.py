@@ -98,3 +98,83 @@ def test_scope_applies_to_the_version_it_was_decided_on():
     assert S.out_of_scope(scope, v1, 5) and not S.out_of_scope(scope, v1, 2)
     assert not S.out_of_scope(scope, v2, 5)  # 新版本重新判断前按整份处理
     assert S.note_for(scope, v1, 5) == "与汽车数据和准入无关" and S.note_for({}, v1, 5) is None
+
+
+def test_translate_document_latest_version_skips_out_of_scope_clauses(monkeypatch):
+    """Regression: POST /documents/{id}/translate must obey intake_scope and never waste calls on excluded clauses."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.knowledge import translator as T
+
+    doc_id, ver_id = uuid.uuid4(), uuid.uuid4()
+    doc = SimpleNamespace(
+        id=doc_id,
+        country_code="AE",
+        intake_scope={"mode": S.MODE, "version_id": str(ver_id), "in_scope_ordinals": [1, 3]},
+    )
+    ver = SimpleNamespace(id=ver_id)
+    clauses = [
+        SimpleNamespace(id=uuid.uuid4(), ordinal=0, language="en", original_text="Table of contents."),
+        SimpleNamespace(id=uuid.uuid4(), ordinal=1, language="en", original_text="Article 1 Scope of regulation."),
+        SimpleNamespace(id=uuid.uuid4(), ordinal=2, language="en", original_text="Annex C mapping codes."),
+        SimpleNamespace(id=uuid.uuid4(), ordinal=3, language="en", original_text="Article 2 Compliance audit."),
+    ]
+
+    class _Res:
+        def __init__(self, scalar=None, items=None):
+            self._scalar = scalar
+            self._items = items or []
+
+        def scalar_one_or_none(self):
+            return self._scalar
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self._items
+
+    class _FakeSession:
+        def __init__(self):
+            self._step = 0
+
+        async def get(self, _model, _id):
+            return doc
+
+        async def execute(self, _stmt):
+            self._step += 1
+            if self._step == 1:
+                return _Res(scalar=ver)
+            if self._step == 2:
+                return _Res(items=[])
+            return _Res(items=clauses)
+
+        async def scalar(self, _stmt):
+            return None
+
+        async def scalars(self, _stmt):
+            return _Res(items=[])
+
+        async def commit(self):
+            return None
+
+    async def _not_held(_s, _doc_id):
+        return False
+
+    async def _no_terms(_s, _c, _cc, _terms):
+        return []
+
+    called_ordinals: list[int] = []
+
+    async def _fake_translate_clause(_s, c, _cc, _terms):
+        called_ordinals.append(c.ordinal)
+        return SimpleNamespace(clause_id=c.id, quality_check_passed=True)
+
+    monkeypatch.setattr("app.ingestion.safety.document_is_held", _not_held)
+    monkeypatch.setattr("app.knowledge.legal_terms.translation_terms", _no_terms)
+    monkeypatch.setattr(T, "translate_clause", _fake_translate_clause)
+
+    out = asyncio.run(T.translate_document_latest_version(_FakeSession(), doc_id))
+    assert called_ordinals == [1, 3]
+    assert len(out) == 2

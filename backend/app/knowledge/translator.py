@@ -1757,8 +1757,11 @@ async def translate_document_latest_version(
         .scalars()
         .all()
     )
+    from app.ingestion.intake_scope import out_of_scope
     from app.ingestion.models import ClauseReading
     from app.ingestion.noise import clean_text
+
+    clauses = [c for c in clauses if not out_of_scope(doc.intake_scope, ver.id, c.ordinal)]
 
     out: list[ClauseTranslation] = []
     for c in clauses:

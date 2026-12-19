@@ -545,3 +545,31 @@ def test_clean_translation_always_drops_long_arabic_parentheticals():
     cleaned = clean_translation(raw)
     assert cleaned == "数据控制者应当向国家个人数据保护委员会提交事先申报。"
 
+
+def test_amendment_act_distinct_int_chain_beats_quoted_letter_insertions():
+    """Commonwealth amendment acts insert blocks of lettered sections (e.g. 5A..5L) inside
+    quoted text; the clause chain must preserve the continuous integer main sections 1..12."""
+    lines = [
+        "1. Section 1 of the principal Act is hereby amended by the insertion of definitions.",
+        "2. Section 3A of the principal Act is hereby amended by the deletion of paragraph (a).",
+        "3. Section 3B of the principal Act is hereby amended by the substitution of subsection (1).",
+        "4. Section 3C of the principal Act is hereby amended by the insertion of subsection (2).",
+        "5. Section 3D of the principal Act is hereby amended by the substitution of paragraph (b).",
+        "6. Section 3E of the principal Act is hereby amended by the deletion of subsection (3).",
+        "7. Section 3I of the principal Act is hereby amended by the insertion of paragraph (c).",
+        "8. The following section is hereby substituted for section 3L of the principal Act:",
+        "‘‘3L. A provincial department shall be registered as a training centre.’’.",
+        "9. The following sections are hereby inserted in the principal Act after section 3L:",
+        "‘‘3M. An authority desiring to offer qualifications shall apply in the prescribed manner.",
+        "3N. On receipt of an application the Committee shall register the training centre.",
+        "3O. The Committee may suspend registration upon non-compliance.’’.",
+        "10. Section 5 of the principal Act is hereby amended by the insertion of subsection (4).",
+        "11. The following sections are hereby inserted in the principal Act after section 5:",
+    ]
+    for suf in ("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"):
+        lines.append(f"5{suf}. No person shall manufacture or supply reflective number plates without registration.")
+    lines.append("12. Section 6 of the principal Act is hereby amended by the substitution of subsection (1).")
+    drafts, strategy = split_clauses(["\n".join(lines)])
+    assert strategy == "numbered"
+    assert [d.clause_number for d in drafts] == [str(i) for i in range(1, 13)]
+

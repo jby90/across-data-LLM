@@ -385,14 +385,16 @@ def _longest_chain(cands: list[tuple[int, str, str, _SortKey, int]]) -> list[int
     n = len(cands)
     if n == 0:
         return []
-    best = [1] * n
+    best: list[tuple[int, int]] = [(1, 1)] * n  # (不同整数条号数, 链总长度)：优先保住连续整数主条序，避免修订法引文中的字母插条(如5A..5L)反客为主
     prev = [-1] * n
     for i in range(n):
         ki = cands[i][3]
         for j in range(i):
             kj = cands[j][3]
-            if ki > kj and ki[0] - kj[0] <= _MAX_JUMP and best[j] + 1 > best[i]:
-                best[i], prev[i] = best[j] + 1, j
+            if ki > kj and ki[0] - kj[0] <= _MAX_JUMP:
+                score = (best[j][0] + (1 if ki[0] > kj[0] else 0), best[j][1] + 1)
+                if score > best[i]:
+                    best[i], prev[i] = score, j
     end = max(range(n), key=lambda i: (best[i], -cands[i][3][0], -i))
     chain = []
     while end != -1:
