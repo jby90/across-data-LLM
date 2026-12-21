@@ -88,29 +88,44 @@ const activeTab = ref<'translations' | 'glossary'>('translations')
 // 第 7.5 项二轮 规则 22：默认打开上次核对的国家；第一次进来给国家卡片，点一下就进入
 const TR_KEY = 'cyshuhe.admin.tr.country'
 const initQueryCountry = String(route.query.country || route.query.country_code || '').trim()
+const initQueryDoc = String(route.query.doc || route.query.document_id || '').trim()
 const countryFilter = ref(initQueryCountry || localStorage.getItem(TR_KEY) || '')
+const documentFilter = ref(initQueryDoc)
 watch(countryFilter, (v) => {
   if (v) localStorage.setItem(TR_KEY, v)
   else localStorage.removeItem(TR_KEY)
 })
 watch(
-  () => [route.query.country, route.query.country_code],
-  ([c1, c2]) => {
-    const next = String(c1 || c2 || '').trim()
-    if (next && next !== countryFilter.value) {
-      countryFilter.value = next
-      void resetAndLoad()
+  () => [route.query.country, route.query.country_code, route.query.doc, route.query.document_id],
+  ([c1, c2, d1, d2]) => {
+    const nextC = String(c1 || c2 || '').trim()
+    const nextD = String(d1 || d2 || '').trim()
+    let changed = false
+    if (nextC && nextC !== countryFilter.value) {
+      countryFilter.value = nextC
+      changed = true
     }
+    if (nextD !== documentFilter.value) {
+      documentFilter.value = nextD
+      changed = true
+    }
+    if (changed) void resetAndLoad()
   },
 )
 
 function clearCountryFilter() {
   countryFilter.value = ''
+  documentFilter.value = ''
   localStorage.removeItem(TR_KEY)
   translations.value = []
   glossaryTerms.value = []
   translationTotal.value = 0
   hasNextTranslations.value = false
+}
+
+function clearDocumentFilter() {
+  documentFilter.value = ''
+  void resetAndLoad()
 }
 const countryOptions = ref<
   Array<{
@@ -184,6 +199,7 @@ async function refreshCountrySummary() {
 
 function enterCountry(code: string, presetStatus = '') {
   countryFilter.value = code
+  documentFilter.value = ''
   statusFilter.value = presetStatus
   void resetAndLoad()
 }
@@ -309,6 +325,7 @@ async function loadAll() {
     const qCountry = `?country_code=${encodeURIComponent(countryFilter.value)}`
     const qTr = new URLSearchParams()
     qTr.set('country_code', countryFilter.value)
+    if (documentFilter.value) qTr.set('document_id', documentFilter.value)
     if (statusFilter.value) qTr.set('review_status', statusFilter.value)
     qTr.set('include_short', String(showShortItems.value))
     qTr.set('limit', String(translationPageSize + 1))
@@ -558,6 +575,7 @@ onBeforeUnmount(() => {
               label="原文已更新"
           /></el-select>
           <el-checkbox v-model="showShortItems" style="margin-left: 12px" @change="resetAndLoad">同时显示数字和表格条目</el-checkbox>
+          <el-button v-if="documentFilter" size="small" plain style="margin-left: auto" @click="clearDocumentFilter">当前仅显示指定法规 · 点击查看该国全部法规</el-button>
         </div>
 
         <el-table :data="visibleTranslations" v-loading="loading" border stripe>

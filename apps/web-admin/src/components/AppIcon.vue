@@ -34,6 +34,7 @@ const paths: Record<string, string> = {
   'chevron-down': 'M6 9l6 6 6-6',
   'chevron-up': 'M6 15l6-6 6 6',
   'arrow-left': 'M20 12H4 M10 6l-6 6 6 6',
+  bell: 'M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0',
 }
 </script>
 <template>

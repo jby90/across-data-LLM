@@ -411,6 +411,19 @@ async function checkVersion(id: string, approve: boolean) {
 }
 const clauses = ref<ClauseOut[]>([])
 const events = ref<EventOut[]>([])
+const clauseViewMode = ref<'bilingual' | 'original'>('bilingual')
+const isForeignDetail = computed(() =>
+  Boolean(detail.value && detail.value.language !== 'zh' && detail.value.country_code !== 'CN'),
+)
+const showBilingualClauses = computed(() => isForeignDetail.value && clauseViewMode.value === 'bilingual')
+function goToTranslations(doc: DocumentDetail | null) {
+  if (!doc) return
+  drawer.value = false
+  void router.push({
+    path: '/translations',
+    query: { country: doc.country_code, doc: doc.id },
+  })
+}
 const translatingDocId = ref<string>('')
 
 async function downloadOriginal() {
@@ -642,8 +655,8 @@ onMounted(async () => {
     }
   }
   await Promise.all([load(), loadNames()])
-  const documentId = route.query.document_id
-  if (typeof documentId === 'string') {
+  const documentId = route.query.document_id || route.query.doc
+  if (typeof documentId === 'string' && documentId.trim()) {
     try {
       const doc = docs.value.find(d => d.id === documentId)
         || await api.get<DocumentOut>(`/admin/documents/${encodeURIComponent(documentId)}`)
@@ -655,8 +668,46 @@ onMounted(async () => {
     } catch (e) {
       ElMessage.error((e as Error).message)
     }
+  } else if (typeof route.query.upload_url === 'string' && route.query.upload_url.trim()) {
+    await openUploadFromQuery()
   }
 })
+
+async function openUploadFromQuery() {
+  const upUrl = String(route.query.upload_url || '').trim()
+  const upTitle = String(route.query.upload_title || '').trim()
+  const upCc = String(route.query.upload_country || '').trim().toUpperCase()
+  const upSiteId = String(route.query.upload_site_id || '').trim()
+  await openUploadDialog()
+  if (upUrl) uploadForm.source_url = upUrl
+  if (upTitle) uploadForm.title = upTitle
+  if (upSiteId && sites.value.some((s) => s.id === upSiteId)) {
+    uploadForm.site_id = upSiteId
+  } else if (upCc) {
+    const matched = sites.value.find((s) => s.country_code === upCc)
+    if (matched) uploadForm.site_id = matched.id
+  }
+}
+
+watch(
+  () => [route.query.doc, route.query.document_id, route.query.upload_url],
+  async ([qDoc, qDocId, qUpUrl]) => {
+    const targetId = String(qDoc || qDocId || '').trim()
+    if (targetId && targetId !== selectedDocId.value) {
+      try {
+        const doc = docs.value.find((d) => d.id === targetId)
+          || await api.get<DocumentOut>(`/admin/documents/${encodeURIComponent(targetId)}`)
+        await open(doc)
+      } catch (e) {
+        ElMessage.error((e as Error).message)
+      }
+      return
+    }
+    if (typeof qUpUrl === 'string' && qUpUrl.trim() && !uploadDialog.value) {
+      await openUploadFromQuery()
+    }
+  },
+)
 // 补全译文会调用模型：只由平台管理员触发
 const isPlatformAdmin = ['platform_admin', 'ops_admin'].includes(useAuth().user?.role ?? '')  // 运维管理员也维护法规和译文
 
@@ -1091,7 +1142,7 @@ const COMPARE_STATUS_META: Record<
       </template>
     </el-dialog>
 
-    <el-drawer v-model="drawer" :title="detail?.title" size="min(880px, 94vw)" append-to-body>
+    <el-drawer v-model="drawer" :title="detail?.title" size="min(1080px, 96vw)" append-to-body>
       <el-alert v-for="resolution in provenance?.binding_resolutions" :key="resolution.canonical_document_id"
         type="info" :closable="false" style="margin-bottom: 12px">
         已登记正确原文关联（{{ resolution.expected_edition }}，待人工核对）。原错误关联记录已停用隐藏，新关联文本核对后生效。
@@ -1242,15 +1293,30 @@ const COMPARE_STATUS_META: Record<
           <span>当前法规为现行唯一收录版本，上传修订版后可逐条对比差异；也可选择同国其他编次法规文件对照差异。</span>
           <el-button size="small" link type="primary" @click="openCompareModal(detail)">打开版本对比</el-button>
         </div>
-        <h4>{{ clauses.length >= 500 ? "条款（显示前 500 条）" : `条款（共 ${clauses.length} 条）` }}</h4>
-        <el-table :data="clauses" border size="small" max-height="420">
-          <el-table-column label="条号" width="100">
+        <div class="clause-section-head">
+          <h4>{{ clauses.length >= 500 ? "条款（显示前 500 条）" : `条款（共 ${clauses.length} 条）` }}</h4>
+          <div v-if="isForeignDetail" class="clause-view-controls">
+            <el-radio-group v-model="clauseViewMode" size="small" data-testid="doc-clause-view-mode">
+              <el-radio-button value="bilingual">双语对照</el-radio-button>
+              <el-radio-button value="original">仅看原文</el-radio-button>
+            </el-radio-group>
+            <el-button
+              size="small"
+              link
+              type="primary"
+              data-testid="btn-jump-translations"
+              @click="goToTranslations(detail)"
+            >在翻译与术语中复核 →</el-button>
+          </div>
+        </div>
+        <el-table :data="clauses" border size="small" max-height="460">
+          <el-table-column label="条号" width="90">
             <template #default="{ row }">{{ articleLabel(row.clause_number) || (row.ordinal === 0 ? '前言' : '（无条号）') }}</template>
           </el-table-column>
-          <el-table-column label="所在章节" width="200">
+          <el-table-column label="所在章节" width="160">
             <template #default="{ row }">{{ row.section_path || '—' }}</template>
           </el-table-column>
-          <el-table-column label="页码" width="80">
+          <el-table-column label="页码" width="68">
             <template #default="{ row }">
               {{
                 row.page_start === row.page_end
@@ -1259,12 +1325,16 @@ const COMPARE_STATUS_META: Record<
               }}
             </template>
           </el-table-column>
-          <el-table-column label="原文">
+          <el-table-column label="原文" :min-width="showBilingualClauses ? 260 : 380">
             <template #default="{ row }"
-              ><div style="white-space: pre-wrap">
-                {{ row.original_text }}
-              </div></template
+              ><div class="clause-cell-text" dir="auto">{{ row.original_text }}</div></template
             >
+          </el-table-column>
+          <el-table-column v-if="showBilingualClauses" label="中文译文" min-width="260">
+            <template #default="{ row }">
+              <div v-if="row.translated_text" class="clause-cell-text">{{ row.translated_text }}</div>
+              <div v-else class="clause-cell-empty">暂无中文译文（可前往「翻译与术语」补译）</div>
+            </template>
           </el-table-column>
         </el-table>
 
@@ -1485,4 +1555,9 @@ const COMPARE_STATUS_META: Record<
 .cross-diff-text.is-removed { color: #64748b; text-decoration: line-through; }
 .cross-diff-text del { background: #fde8e8; color: #b42318; text-decoration: line-through; padding: 0 2px; }
 .cross-diff-text ins { background: #e3f6e8; color: #17613a; text-decoration: none; padding: 0 2px; }
+.clause-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 14px 0 8px; }
+.clause-section-head h4 { margin: 0; font-size: 15px; font-weight: 600; color: #111827; }
+.clause-view-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.clause-cell-text { white-space: pre-wrap; line-height: 1.65; color: #111827; font-size: 13px; }
+.clause-cell-empty { font-size: 13px; color: #64748b; }
 </style>

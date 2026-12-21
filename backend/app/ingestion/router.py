@@ -157,6 +157,8 @@ class ClauseOut(BaseModel):
     language: str
     ocr_required: bool = False
     needs_review: bool = True
+    translated_text: str | None = None
+    translation_passed: bool | None = None
 
 
 class EventOut(BaseModel):
@@ -981,15 +983,32 @@ async def list_clauses(
     _: Principal = Depends(require_admin_side),
     session: AsyncSession = Depends(get_session),
 ):
+    from app.knowledge.models import ClauseTranslation
+
     await _version_or_404(session, version_id)
     stmt = (
-        select(Clause)
+        select(
+            Clause,
+            ClauseTranslation.translated_text,
+            ClauseTranslation.quality_check_passed,
+        )
+        .outerjoin(
+            ClauseTranslation,
+            (ClauseTranslation.clause_id == Clause.id) & ClauseTranslation.is_current.is_(True),
+        )
         .where(Clause.version_id == version_id)
         .order_by(Clause.ordinal)
         .limit(limit)
         .offset(offset)
     )
-    return (await session.execute(stmt)).scalars().all()
+    rows = (await session.execute(stmt)).all()
+    out: list[ClauseOut] = []
+    for clause, tr_text, tr_passed in rows:
+        item = ClauseOut.model_validate(clause)
+        item.translated_text = tr_text
+        item.translation_passed = bool(tr_passed) if tr_passed is not None else None
+        out.append(item)
+    return out
 
 
 @router.get("/versions/{version_id}/events", response_model=list[EventOut], summary="流水线事件")

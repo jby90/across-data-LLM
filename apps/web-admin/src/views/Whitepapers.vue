@@ -3,7 +3,7 @@ import { serverFilename, localTime } from '@cyshuhe/shared'
 import { useAuth } from '../auth'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 
 interface Row {
@@ -100,6 +100,11 @@ function applyRouteCountryQuery() {
     return
   }
   focusCountryRow(qCountry)
+  if (route.query.diff === '1') {
+    const found = rows.value.find((r) => r.country_code === qCountry && r.available)
+    if (found) void openDiffDrawer(found)
+    return
+  }
   if (route.query.sync === '1') {
     const found = rows.value.find((r) => r.country_code === qCountry && r.available)
     const rawDims = typeof route.query.dims === 'string' ? route.query.dims.split(',').map((x) => x.trim().toUpperCase()) : []
@@ -122,8 +127,9 @@ onUnmounted(() => {
 })
 const auth = useAuth()
 const route = useRoute()
+const router = useRouter()
 watch(
-  () => [route.query.country, route.query.sync, route.query.dims],
+  () => [route.query.country, route.query.sync, route.query.dims, route.query.diff],
   () => applyRouteCountryQuery(),
 )
 const isAdmin = computed(() => auth.user?.role === 'platform_admin')
@@ -188,6 +194,76 @@ async function submitSyncDims() {
     syncingDims.value = false
   }
 }
+
+// 法规库变化明细抽屉：告诉管理员具体哪部法规、哪些条文译文或图谱发生了变化
+interface WpChangesPayload {
+  country_code: string
+  country_name_zh: string
+  version_no: number
+  compiled_at: string | null
+  outdated: boolean
+  summary: string
+  stamp_deltas: string[]
+  changed_documents: Array<{ id: string; title: string; business_topic: string | null; clause_count: number; updated_at: string | null }>
+  changed_translations: Array<{ document_id: string; title: string; business_topic: string | null; changed_count: number; sample_clauses: string[]; last_updated_at: string | null }>
+  version_changes: Array<{ id: string; document_id: string; title: string; kind: string; summary: string | null; detected_at: string | null }>
+  changed_edges_count: number
+  recommended_dims: string[]
+}
+const diffDrawer = reactive({
+  open: false,
+  loading: false,
+  confirming: false,
+  row: null as Row | null,
+  data: null as WpChangesPayload | null,
+})
+
+async function openDiffDrawer(r: Row) {
+  diffDrawer.open = true
+  diffDrawer.loading = true
+  diffDrawer.row = r
+  diffDrawer.data = null
+  try {
+    diffDrawer.data = await api.get<WpChangesPayload>(`/admin/knowledge/whitepapers/${r.country_code}/changes`)
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+    diffDrawer.open = false
+  } finally {
+    diffDrawer.loading = false
+  }
+}
+
+function startRecommendedSync() {
+  const r = diffDrawer.row
+  const dims = diffDrawer.data?.recommended_dims || ['D1']
+  diffDrawer.open = false
+  if (r) void openSyncDialog(r, dims)
+}
+
+async function confirmBriefingCurrent() {
+  const r = diffDrawer.row
+  if (!r || diffDrawer.confirming) return
+  try {
+    await ElMessageBox.confirm(
+      `确认《${r.country_name_zh}合规简报》当前结论已覆盖上述局部变动，无需重新生成简报并消除「法规库有变化」提示？`,
+      '确认现行简报仍有效',
+      { confirmButtonText: '确认已同步', cancelButtonText: '取消', type: 'info' },
+    )
+  } catch { return }
+  diffDrawer.confirming = true
+  try {
+    await api.post(`/admin/knowledge/whitepapers/${r.country_code}/confirm-current`, {})
+    ElMessage.success(`已确认《${r.country_name_zh}合规简报》与当前法规库保持同步`)
+    diffDrawer.open = false
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    diffDrawer.confirming = false
+  }
+}
+
+const dimLabelByCode = (code: string) => DIMENSIONS_META.find((d) => d.code === code)?.label || code
 
 // 核对时去掉的句子：每一句写了什么、为什么去掉、它引的是哪几条
 interface Dropped { dimension: string; title: string; text: string; why: string; cites: { document: string; clause: string; text: string }[] }
@@ -367,7 +443,22 @@ async function rollbackVersion(v: WpVersionItem) {
         <template #default="{ row }">
           <el-tag v-if="row.updating" type="warning" size="small">更新中…</el-tag>
           <el-tag v-else-if="!row.available" type="info" size="small">未生成</el-tag>
-          <el-tag v-else-if="row.outdated" type="warning" size="small">{{ row.new_documents ? `有 ${row.new_documents} 份新入库法规未纳入，可按章节更新` : '法规库有变化，可按章节更新' }}</el-tag>
+          <span v-else-if="row.outdated" class="wp-outdated-cell">
+            <el-tag
+              type="warning"
+              size="small"
+              class="wp-outdated-tag"
+              :data-testid="`wp-outdated-${row.country_code}`"
+              @click="openDiffDrawer(row)"
+            >{{ row.new_documents ? `有 ${row.new_documents} 份新入库法规未纳入，可按章节更新` : '法规库有变化，可按章节更新' }}</el-tag>
+            <el-button
+              size="small"
+              link
+              type="primary"
+              :data-testid="`wp-diff-btn-${row.country_code}`"
+              @click="openDiffDrawer(row)"
+            >查看变化明细</el-button>
+          </span>
           <el-tag v-else-if="row.outdated === null" type="info" size="small">正在核对有无新入库法规</el-tag>
           <span v-else class="wp-state-group">
             <span v-if="row.review_status === 'approved'" class="cy-status cy-status--done" :data-testid="`wp-approved-${row.country_code}`">已人工审核归档</span>
@@ -418,6 +509,75 @@ async function rollbackVersion(v: WpVersionItem) {
           </details>
         </article>
       </template>
+    </el-drawer>
+
+    <el-drawer
+      :model-value="diffDrawer.open"
+      size="min(680px, 94vw)"
+      :title="diffDrawer.row ? `${diffDrawer.row.country_name_zh}法规库变化明细` : '法规库变化明细'"
+      @close="diffDrawer.open = false"
+    >
+      <div v-loading="diffDrawer.loading" class="wp-diff-wrap" data-testid="wp-diff-drawer">
+        <template v-if="diffDrawer.data">
+          <div class="wp-diff-summary">
+            <p class="wp-diff-lead">{{ diffDrawer.data.summary }}</p>
+            <p class="wp-sub-note">当前简报版本：第 {{ diffDrawer.data.version_no }} 版 · 汇编时间：{{ when(diffDrawer.data.compiled_at) }}</p>
+            <ul v-if="diffDrawer.data.stamp_deltas.length" class="wp-diff-bullets">
+              <li v-for="(d, idx) in diffDrawer.data.stamp_deltas" :key="idx">{{ d }}</li>
+            </ul>
+          </div>
+
+          <section v-if="diffDrawer.data.changed_documents.length" class="wp-diff-sec">
+            <h4>新增或更新版本法规（{{ diffDrawer.data.changed_documents.length }} 部）</h4>
+            <div v-for="doc in diffDrawer.data.changed_documents" :key="doc.id" class="wp-diff-card">
+              <div class="wp-diff-card-head">
+                <strong>{{ doc.title }}</strong>
+                <el-button size="small" link type="primary" @click="diffDrawer.open = false; router.push({ path: '/documents', query: { country: diffDrawer.data!.country_code, doc: doc.id } })">查看法规与译文 →</el-button>
+              </div>
+              <div class="wp-sub-note">共 {{ doc.clause_count }} 条 · 更新于 {{ when(doc.updated_at) }}</div>
+            </div>
+          </section>
+
+          <section v-if="diffDrawer.data.changed_translations.length" class="wp-diff-sec">
+            <h4>补译或修订中文译文（涉及 {{ diffDrawer.data.changed_translations.length }} 部法规）</h4>
+            <div v-for="tr in diffDrawer.data.changed_translations" :key="tr.document_id" class="wp-diff-card">
+              <div class="wp-diff-card-head">
+                <strong>{{ tr.title }}</strong>
+                <el-button size="small" link type="primary" @click="diffDrawer.open = false; router.push({ path: '/translations', query: { country: diffDrawer.data!.country_code, doc: tr.document_id } })">核对译文 →</el-button>
+              </div>
+              <div class="wp-sub-note">
+                变动 {{ tr.changed_count }} 条（示例条号：{{ tr.sample_clauses.join('、') || '对应条款' }}）· 更新于 {{ when(tr.last_updated_at) }}
+              </div>
+            </div>
+          </section>
+
+          <section v-if="diffDrawer.data.version_changes.length" class="wp-diff-sec">
+            <h4>官方条文修订记录（{{ diffDrawer.data.version_changes.length }} 项）</h4>
+            <div v-for="vc in diffDrawer.data.version_changes" :key="vc.id" class="wp-diff-card">
+              <strong>{{ vc.title }}</strong>
+              <p class="wp-ver-note">{{ vc.summary || '官方条文存在修订变动' }} · {{ when(vc.detected_at) }}</p>
+            </div>
+          </section>
+
+          <section v-if="diffDrawer.data.changed_edges_count > 0" class="wp-diff-sec">
+            <h4>知识图谱关联规则变动</h4>
+            <p class="wp-sub-note">自上次简报汇编以来，共更新 {{ diffDrawer.data.changed_edges_count }} 条合规规则关联。</p>
+          </section>
+
+          <section class="wp-diff-sec">
+            <h4>建议关注或更新的简报章节</h4>
+            <div class="dim-tags">
+              <el-tag v-for="code in diffDrawer.data.recommended_dims" :key="code" size="small" effect="plain">{{ dimLabelByCode(code) }}</el-tag>
+            </div>
+          </section>
+
+          <div class="wp-diff-actions">
+            <el-button v-if="canSyncDims" type="primary" data-testid="wp-diff-sync-btn" @click="startRecommendedSync">按推荐章节更新简报</el-button>
+            <el-button v-if="isAdmin && diffDrawer.data.outdated" :loading="diffDrawer.confirming" data-testid="wp-diff-confirm-btn" @click="confirmBriefingCurrent">确认不影响简报（标记已同步）</el-button>
+            <el-button v-if="isAdmin && diffDrawer.row" plain @click="diffDrawer.open = false; update(diffDrawer.row!)">全篇重新生成</el-button>
+          </div>
+        </template>
+      </div>
     </el-drawer>
 
     <el-drawer
@@ -549,4 +709,15 @@ async function rollbackVersion(v: WpVersionItem) {
   background-color: #ecf5ff !important;
   transition: background-color 0.3s ease;
 }
+.wp-outdated-cell { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wp-outdated-tag { cursor: pointer; }
+.wp-diff-wrap { display: flex; flex-direction: column; gap: 16px; }
+.wp-diff-summary { padding: 14px 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; }
+.wp-diff-lead { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: #111827; line-height: 1.6; }
+.wp-diff-bullets { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: #334155; line-height: 1.7; }
+.wp-diff-sec h4 { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: #111827; }
+.wp-diff-card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; background: #fff; }
+.wp-diff-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.wp-diff-card-head strong { font-size: 13.5px; font-weight: 600; color: #1e293b; line-height: 1.5; }
+.wp-diff-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid #e2e8f0; }
 </style>

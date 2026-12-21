@@ -746,3 +746,282 @@ async def admin_rollback_whitepaper(
         after={"country_code": code, "from_version_no": version_no, "new_version_no": saved.version_no},
     )
     return _summary(code, saved)
+
+
+_TOPIC_TO_DIMS: dict[str, tuple[str, ...]] = {
+    "personal_data": ("D1", "D2", "D3", "D4"),
+    "cybersecurity": ("D1", "D5", "D6"),
+    "telecom": ("D1", "D7"),
+    "vehicle": ("D1", "D7"),
+    "cross_border": ("D3",),
+}
+
+
+def _parse_stamp_counts(stamp: str | None) -> dict[str, int | str]:
+    if not stamp or "|" not in stamp:
+        return {}
+    parts = stamp.split("|")
+    if len(parts) < 5:
+        return {}
+    out: dict[str, int | str] = {"docs_hash": parts[0], "vers_hash": parts[1]}
+    for key, raw in (("clauses", parts[2]), ("trans", parts[3]), ("edges", parts[4])):
+        if ":" in raw:
+            cnt_str, h = raw.split(":", 1)
+            out[f"{key}_count"] = int(cnt_str) if cnt_str.isdigit() else 0
+            out[f"{key}_hash"] = h
+    return out
+
+
+@admin_router.get("/{country_code}/changes")
+async def admin_whitepaper_changes(
+    country_code: str, admin: AdminDep, session: SessionDep
+) -> dict:
+    """详细列出该国简报自上次汇编以来法规库发生了哪些具体变化（新法规、修订、译文、图谱）及推荐更新章节。"""
+    from sqlalchemy import text as sa_text
+
+    code = _country(country_code)
+    row = await wp.latest(session, code)
+    if row is None:
+        raise HTTPException(404, "这个国家的简报还没有生成")
+
+    current = await known_hash(session, code)
+    outdated = bool(current) and current != row.source_hash
+    since = row.created_at
+    rep = row.report if isinstance(row.report, dict) else {}
+
+    saved_stamp = _parse_stamp_counts(rep.get("lib_stamp"))
+    live_stamp = _parse_stamp_counts(await country_lib_stamp(session, code))
+    stamp_deltas: list[str] = []
+    if saved_stamp and live_stamp:
+        if saved_stamp.get("docs_hash") != live_stamp.get("docs_hash"):
+            stamp_deltas.append("该国收录法规清单或相关度标记有调整")
+        if saved_stamp.get("vers_hash") != live_stamp.get("vers_hash"):
+            stamp_deltas.append("部分法规版本或现行状态有更新")
+        c_old, c_new = int(saved_stamp.get("clauses_count", 0)), int(live_stamp.get("clauses_count", 0))
+        if saved_stamp.get("clauses_hash") != live_stamp.get("clauses_hash"):
+            diff = c_new - c_old
+            stamp_deltas.append(
+                f"条款原文有更新（共 {c_new} 条，较简报汇编时 {'增加 ' + str(diff) if diff > 0 else ('减少 ' + str(-diff) if diff < 0 else '条数不变、文本修订')}）"
+            )
+        t_old, t_new = int(saved_stamp.get("trans_count", 0)), int(live_stamp.get("trans_count", 0))
+        if saved_stamp.get("trans_hash") != live_stamp.get("trans_hash"):
+            diff = t_new - t_old
+            stamp_deltas.append(
+                f"合格中文译文有更新（{t_old} → {t_new} 条{f'，新增 {diff} 条' if diff > 0 else ''}）"
+            )
+        e_old, e_new = int(saved_stamp.get("edges_count", 0)), int(live_stamp.get("edges_count", 0))
+        if saved_stamp.get("edges_hash") != live_stamp.get("edges_hash"):
+            diff = e_new - e_old
+            stamp_deltas.append(
+                f"知识图谱关联规则有更新（{e_old} → {e_new} 条{f'，净增 {diff} 条' if diff > 0 else ''}）"
+            )
+
+    doc_rows = (
+        await session.execute(
+            sa_text(
+                """
+                SELECT d.id::text AS id,
+                       coalesce(nullif(d.title_zh, ''), d.title) AS title,
+                       d.business_topic,
+                       max(coalesce(dv.parsed_at, dv.fetched_at)) AS updated_at,
+                       count(c.id) AS clause_count
+                FROM documents d
+                JOIN document_versions dv ON dv.document_id = d.id
+                LEFT JOIN clauses c ON c.version_id = dv.id
+                WHERE d.country_code = :c
+                  AND d.relevance IN ('relevant', 'related')
+                  AND (dv.fetched_at > :t OR dv.parsed_at > :t)
+                GROUP BY d.id, d.title_zh, d.title, d.business_topic
+                ORDER BY max(coalesce(dv.parsed_at, dv.fetched_at)) DESC
+                LIMIT 30
+                """
+            ),
+            {"c": code, "t": since},
+        )
+    ).mappings().all()
+
+    tr_rows = (
+        await session.execute(
+            sa_text(
+                """
+                SELECT d.id::text AS document_id,
+                       coalesce(nullif(d.title_zh, ''), d.title) AS title,
+                       d.business_topic,
+                       count(DISTINCT ct.clause_id) AS changed_count,
+                       array_agg(DISTINCT coalesce(nullif(c.clause_number, ''), '第' || c.ordinal::text || '段')) AS sample_clauses,
+                       max(ct.updated_at) AS last_updated_at
+                FROM clause_translations ct
+                JOIN clauses c ON c.id = ct.clause_id
+                JOIN document_versions dv ON dv.id = c.version_id
+                JOIN documents d ON d.id = dv.document_id
+                WHERE d.country_code = :c
+                  AND d.relevance IN ('relevant', 'related')
+                  AND ct.is_current = true
+                  AND ct.quality_check_passed = true
+                  AND (ct.updated_at > :t OR ct.reviewed_at > :t)
+                GROUP BY d.id, d.title_zh, d.title, d.business_topic
+                ORDER BY max(ct.updated_at) DESC
+                LIMIT 30
+                """
+            ),
+            {"c": code, "t": since},
+        )
+    ).mappings().all()
+
+    vc_rows = (
+        await session.execute(
+            sa_text(
+                """
+                SELECT vc.id::text AS id,
+                       d.id::text AS document_id,
+                       coalesce(nullif(d.title_zh, ''), d.title) AS title,
+                       vc.change_kind AS kind,
+                       vc.summary,
+                       vc.detected_at
+                FROM version_changes vc
+                JOIN documents d ON d.id = vc.document_id
+                WHERE d.country_code = :c AND vc.detected_at > :t
+                ORDER BY vc.detected_at DESC
+                LIMIT 20
+                """
+            ),
+            {"c": code, "t": since},
+        )
+    ).mappings().all()
+
+    edge_cnt = int(
+        (
+            await session.scalar(
+                sa_text(
+                    """
+                    SELECT count(*) FROM kg_edges
+                    WHERE country_code = :c
+                      AND review_status IN ('approved', 'pending_review')
+                      AND coalesce(reviewed_at, verified_at, created_at) > :t
+                    """
+                ),
+                {"c": code, "t": since},
+            )
+        )
+        or 0
+    )
+
+    rec_dims: set[str] = set()
+    for r in doc_rows:
+        for dim in _TOPIC_TO_DIMS.get(str(r["business_topic"] or ""), ("D1",)):
+            rec_dims.add(dim)
+    for r in tr_rows:
+        for dim in _TOPIC_TO_DIMS.get(str(r["business_topic"] or ""), ("D1",)):
+            rec_dims.add(dim)
+    if not rec_dims:
+        rec_dims.add("D1")
+    recommended_dims = sorted(rec_dims)[:7]
+
+    summary_parts: list[str] = []
+    if doc_rows:
+        summary_parts.append(f"新增或更新 {len(doc_rows)} 部官方法规")
+    total_tr_changed = sum(int(r["changed_count"] or 0) for r in tr_rows)
+    if total_tr_changed > 0:
+        summary_parts.append(f"补译或修订 {len(tr_rows)} 部法规中的 {total_tr_changed} 条译文")
+    if vc_rows:
+        summary_parts.append(f"检测到 {len(vc_rows)} 条官方条文修订")
+    if edge_cnt > 0:
+        summary_parts.append(f"更新 {edge_cnt} 条知识图谱关联规则")
+
+    if not outdated:
+        summary_text = f"{country_name_zh(code)}现行简报已与当前法规库保持一致，暂无未纳入的法规变动。"
+    elif summary_parts:
+        summary_text = f"自上次简报汇编以来，{country_name_zh(code)}法规库{'、'.join(summary_parts)}。"
+    elif stamp_deltas:
+        summary_text = f"自上次简报汇编以来，{country_name_zh(code)}法规库发生以下局部维护：{'；'.join(stamp_deltas)}。"
+    else:
+        summary_text = f"{country_name_zh(code)}法规库局部条文排序或检索索引与上次汇编时存在细微差异，如核对后不影响简报结论可直接确认保留现行版本。"
+
+    return {
+        "country_code": code,
+        "country_name_zh": country_name_zh(code),
+        "version_no": row.version_no,
+        "compiled_at": row.created_at.isoformat() if row.created_at else None,
+        "outdated": outdated,
+        "summary": summary_text,
+        "stamp_deltas": stamp_deltas,
+        "changed_documents": [
+            {
+                "id": r["id"],
+                "title": r["title"],
+                "business_topic": r["business_topic"],
+                "clause_count": int(r["clause_count"] or 0),
+                "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
+            }
+            for r in doc_rows
+        ],
+        "changed_translations": [
+            {
+                "document_id": r["document_id"],
+                "title": r["title"],
+                "business_topic": r["business_topic"],
+                "changed_count": int(r["changed_count"] or 0),
+                "sample_clauses": list(r["sample_clauses"] or [])[:8],
+                "last_updated_at": r["last_updated_at"].isoformat() if r["last_updated_at"] else None,
+            }
+            for r in tr_rows
+        ],
+        "version_changes": [
+            {
+                "id": r["id"],
+                "document_id": r["document_id"],
+                "title": r["title"],
+                "kind": r["kind"],
+                "summary": r["summary"],
+                "detected_at": r["detected_at"].isoformat() if r["detected_at"] else None,
+            }
+            for r in vc_rows
+        ],
+        "changed_edges_count": edge_cnt,
+        "recommended_dims": recommended_dims,
+    }
+
+
+@admin_router.post("/{country_code}/confirm-current")
+async def confirm_whitepaper_current(
+    country_code: str,
+    request: Request,
+    admin: PlatformAdminDep,
+    session: SessionDep,
+) -> dict:
+    """超级管理员核对变化明细后，确认细微译文/维护变动不影响现行简报结论，将其标记为已与法规库同步。"""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import text as sa_text
+
+    from app.audit.service import set_detail
+
+    code = _country(country_code)
+    if code in _running:
+        raise HTTPException(409, "当前国家简报正在后台更新中，请稍后操作")
+    await session.execute(
+        sa_text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+        {"k": f"whitepaper:{code}"},
+    )
+    cur = await wp.latest(session, code)
+    if cur is None:
+        raise HTTPException(404, "这个国家的简报还没有生成")
+
+    live_hash = await known_hash(session, code)
+    if not live_hash:
+        live_hash = wp.source_hash(await wp.gather(session, code))
+    live_stamp = await country_lib_stamp(session, code)
+    rep = dict(cur.report) if isinstance(cur.report, dict) else {}
+    rep["lib_stamp"] = live_stamp
+    rep["confirmed_current_at"] = datetime.now(UTC).isoformat()
+    cur.source_hash = live_hash
+    cur.report = rep
+    await session.commit()
+    _invalidate_wp_caches(code)
+    _hash_cache[code] = live_hash
+    set_detail(
+        request,
+        summary=f"确认{country_name_zh(code)}现行合规简报（第 {cur.version_no} 版）已覆盖当前法规库变动",
+        after={"country_code": code, "version_no": cur.version_no},
+    )
+    return {**_summary(code, cur), "outdated": False}

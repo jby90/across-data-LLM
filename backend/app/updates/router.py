@@ -520,6 +520,8 @@ def discovery_query():
         select(
             RegulatoryDiscovery.id,
             RegulatoryDiscovery.country_code,
+            RegulatoryDiscovery.site_id,
+            func.coalesce(Document.id, RegulatoryDiscovery.document_id).label("document_id"),
             func.coalesce(func.nullif(Document.title_zh, ""), Document.title, RegulatoryDiscovery.title).label("title"),
             RegulatoryDiscovery.source_url,
             RegulatoryDiscovery.discovered_at,
@@ -571,10 +573,42 @@ async def discoveries(
     offset: int = Query(0, ge=0, le=2147483647),
     limit: int = Query(50, ge=1, le=100),
     country: str | None = Query(None, min_length=1, max_length=8),
+    status: str | None = Query(None, max_length=20),
 ):
     query = discovery_query()
     if country:
         query = query.where(RegulatoryDiscovery.country_code == country.upper())
+    st = (status or "").strip().lower()
+    if st and st != "all":
+        sub = query.subquery()
+        now = now_utc()
+        if st == "pending":
+            cond = sub.c.history_unknown.is_(False) & sub.c.first_parsed_at.is_(None)
+        elif st == "completed":
+            cond = sub.c.history_unknown.is_(True) | sub.c.first_parsed_at.is_not(None)
+        elif st == "overdue":
+            cond = sub.c.history_unknown.is_(False) & (
+                func.coalesce(sub.c.first_parsed_at, now) > sub.c.discovered_at + timedelta(days=30)
+            )
+        else:
+            raise HTTPException(422, "状态筛选仅支持全部、待入库、已入库生效或入库超期")
+        filtered = select(sub).where(cond)
+        total = await session.scalar(select(func.count()).select_from(filtered.subquery()))
+        rows = (
+            (
+                await session.execute(
+                    filtered.order_by(sub.c.discovered_at.desc(), sub.c.id).offset(offset).limit(limit)
+                )
+            )
+            .mappings()
+            .all()
+        )
+        return {
+            "items": discovery_items(rows, now),
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+        }
     total = await session.scalar(select(func.count()).select_from(query.subquery()))
     rows = (
         (
@@ -592,6 +626,367 @@ async def discoveries(
         "total": total,
         "offset": offset,
         "limit": limit,
+    }
+
+
+class DismissDiscoveryIn(BaseModel):
+    reason: str = Field(
+        default="经管理员核实与汽车数据合规业务无关，不予入库",
+        min_length=1,
+        max_length=300,
+    )
+
+
+@admin_router.post("/discoveries/{discovery_id}/dismiss")
+async def dismiss_discovery(
+    discovery_id: uuid.UUID,
+    body: DismissDiscoveryIn,
+    request: Request,
+    _: AdminDep,
+    session: SessionDep,
+) -> dict:
+    """将待入库的非车企相关发现记录标记为忽略归档（保留记录且不进入现行有效法规库）。"""
+    from app.audit.service import set_detail
+    from app.sources.models import SourceSite
+
+    rd = await session.get(RegulatoryDiscovery, discovery_id)
+    if rd is None:
+        raise HTTPException(404, "未找到对应的法规发现记录")
+
+    reason = body.reason.strip()
+    doc = await session.get(Document, rd.document_id) if rd.document_id else None
+    if doc is None and rd.site_id is not None:
+        doc = await session.scalar(
+            select(Document).where(
+                Document.site_id == rd.site_id, Document.source_url == rd.source_url
+            )
+        )
+    if doc is None:
+        site_id = rd.site_id
+        lang = "en"
+        if site_id is not None:
+            site = await session.get(SourceSite, site_id)
+            if site is not None and site.language:
+                lang = site.language
+        else:
+            site = await session.scalar(
+                select(SourceSite).where(SourceSite.country_code == rd.country_code).limit(1)
+            )
+            if site is None:
+                raise HTTPException(409, "该记录缺少所属来源站点，暂无法自动归档")
+            site_id = site.id
+            lang = site.language or "en"
+        doc = Document(
+            site_id=site_id,
+            country_code=rd.country_code,
+            source_url=rd.source_url,
+            title=(rd.title or "未命名发现记录")[:500],
+            language=lang,
+            document_type="regulation",
+            relevance="irrelevant",
+            relevance_note=reason,
+            relevance_source="admin_dismiss",
+        )
+        session.add(doc)
+        await session.flush()
+    else:
+        doc.relevance = "irrelevant"
+        doc.relevance_note = reason
+        doc.relevance_source = "admin_dismiss"
+
+    rd.document_id = doc.id
+    await session.commit()
+    set_detail(
+        request,
+        summary=f"将待入库发现记录标记为非车企相关并忽略：{rd.title[:80]}",
+        after={"discovery_id": str(rd.id), "country_code": rd.country_code, "reason": reason},
+    )
+    return {"ok": True, "discovery_id": str(rd.id), "document_id": str(doc.id)}
+
+
+@admin_router.get("/inbox")
+async def admin_inbox(
+    principal: AdminDep,
+    session: SessionDep,
+) -> dict:
+    """管理端消息与待办中心：汇总全平台待处理事项与近期关键变动，支持一键直达对应页面处理。"""
+    from sqlalchemy import not_
+    from sqlalchemy import text as sa_text
+
+    from app.analysis.workflow_engine import country_name_zh, overseas_countries_map
+    from app.knowledge import whitepaper as wp
+    from app.knowledge.whitepaper_router import known_hash
+    from app.opinion.models import OpinionItem
+    from app.sources.attention import is_global_auto_window_active, site_attention_of
+    from app.sources.models import SourceSite
+
+    now = now_utc()
+    items: list[dict] = []
+
+    # 1. 待确认的官方条文修订
+    chg_rows = (
+        await session.execute(
+            select(VersionChange, Document)
+            .join(Document, Document.id == VersionChange.document_id)
+            .where(VersionChange.change_kind != "bytes_only")
+            .order_by(VersionChange.detected_at.desc())
+            .limit(10)
+        )
+    ).all()
+    for chg, doc in chg_rows:
+        cc = doc.country_code
+        items.append(
+            {
+                "id": f"chg:{chg.id}",
+                "group": "todo",
+                "category": "version_change",
+                "category_label": "条文修订待确认",
+                "severity": "high",
+                "country_code": cc,
+                "country_name_zh": country_name_zh(cc),
+                "title": f"{country_name_zh(cc)}《{doc.title_zh or doc.title}》检测到条文修订",
+                "detail": (chg.summary or "官方来源文本发生变化，请核对修订条款并同步更新受影响简报。"),
+                "timestamp": chg.detected_at.isoformat() if chg.detected_at else None,
+                "action_label": "查看修订并处理",
+                "action_path": "/updates",
+            }
+        )
+
+    # 2. 待入库的新发现法规
+    disc_sub = discovery_query().subquery()
+    pend_disc_rows = (
+        await session.execute(
+            select(disc_sub)
+            .where(disc_sub.c.history_unknown.is_(False), disc_sub.c.first_parsed_at.is_(None))
+            .order_by(disc_sub.c.discovered_at.desc())
+            .limit(15)
+        )
+    ).mappings().all()
+    for d in pend_disc_rows:
+        cc = d["country_code"]
+        overdue = d["discovered_at"] is not None and now > d["discovered_at"] + timedelta(days=30)
+        items.append(
+            {
+                "id": f"disc:{d['id']}",
+                "group": "todo",
+                "category": "intake_pending",
+                "category_label": "入库超期" if overdue else "待入库资料",
+                "severity": "high" if overdue else "medium",
+                "country_code": cc,
+                "country_name_zh": country_name_zh(cc),
+                "title": f"{country_name_zh(cc)}发现 1 份待入库文件：{str(d['title'] or '未命名文件')[:60]}",
+                "detail": "站点巡检已收录该官方链接，尚未完成条款入库；请前往打开官网核实，决定手工上传入库或标记为非车企相关忽略。",
+                "timestamp": d["discovered_at"].isoformat() if d["discovered_at"] else None,
+                "action_label": "去处理待入库",
+                "action_path": "/updates?status=pending",
+            }
+        )
+
+    # 3. 法规库有变化导致待更新的国家简报
+    outdated_wps: list[tuple[str, int, str | None]] = []
+    for cc in await overseas_countries_map(session):
+        row = await wp.latest(session, cc)
+        if row is None:
+            continue
+        cur_h = await known_hash(session, cc)
+        if cur_h is not None and cur_h != row.source_hash:
+            outdated_wps.append((cc, row.version_no, row.created_at.isoformat() if row.created_at else None))
+    for cc, ver_no, updated_at in outdated_wps[:20]:
+        items.append(
+            {
+                "id": f"wp:{cc}:{ver_no}",
+                "group": "todo",
+                "category": "whitepaper_outdated",
+                "category_label": "简报待更新",
+                "severity": "medium",
+                "country_code": cc,
+                "country_name_zh": country_name_zh(cc),
+                "title": f"{country_name_zh(cc)}法规库有变化，简报可按章节更新",
+                "detail": "该国法规库自上次简报汇编以来存在新增法规、译文修订或图谱更新，点击可查看具体变化明细并按受影响章节定向更新。",
+                "timestamp": updated_at,
+                "action_label": "查看变化明细",
+                "action_path": f"/whitepapers?country={cc}&diff=1",
+            }
+        )
+
+    # 4. 待处理译文与待人工复核知识图谱（复用国别总览单一事实源，避免口径不一致）
+    from app.knowledge.router import get_admin_knowledge_countries
+
+    kc_list = await get_admin_knowledge_countries(principal, session)
+    pend_tr_rows = [
+        (c["country_code"], int(c.get("pending_translations_count") or 0))
+        for c in kc_list
+        if int(c.get("pending_translations_count") or 0) > 0
+    ]
+    pend_tr_rows.sort(key=lambda x: -x[1])
+    for cc, cnt in pend_tr_rows[:10]:
+        items.append(
+            {
+                "id": f"tr:{cc}:{cnt}",
+                "group": "todo",
+                "category": "translation_pending",
+                "category_label": "待处理译文",
+                "severity": "medium",
+                "country_code": cc,
+                "country_name_zh": country_name_zh(cc),
+                "title": f"{country_name_zh(cc)}有 {cnt} 条译文待人工复核或补译",
+                "detail": "存在未通过译文质量核验的条款，建议前往翻译与术语工作台核对并补译。",
+                "timestamp": now.isoformat(),
+                "action_label": "去核对译文",
+                "action_path": f"/translations?country={cc}",
+            }
+        )
+
+    pend_kg_rows = [
+        (c["country_code"], int(c.get("pending_kg_count") or 0))
+        for c in kc_list
+        if int(c.get("pending_kg_count") or 0) > 0
+    ]
+    pend_kg_rows.sort(key=lambda x: -x[1])
+    for cc, cnt in pend_kg_rows[:10]:
+        items.append(
+            {
+                "id": f"kg:{cc}:{cnt}",
+                "group": "todo",
+                "category": "kg_pending",
+                "category_label": "图谱待复核",
+                "severity": "medium",
+                "country_code": cc,
+                "country_name_zh": country_name_zh(cc),
+                "title": f"{country_name_zh(cc)}知识图谱有 {cnt} 条规则待人工确认",
+                "detail": "系统抽取的合规规则中存在需人工复核确认的条文关联，确认后可提升评估引证准确度。",
+                "timestamp": now.isoformat(),
+                "action_label": "去复核图谱",
+                "action_path": f"/knowledge-graph?country={cc}",
+            }
+        )
+
+    # 5. 需人工处理的官方监测站点（自动直连失败或到期需 30 天人工核查）
+    single_file = and_(SourceSite.strategy == "DIRECT", SourceSite.enabled.is_(False))
+    enabled_sites = list(
+        (
+            await session.scalars(
+                select(SourceSite).where(not_(single_file), SourceSite.enabled.is_(True))
+            )
+        ).all()
+    )
+    auto_active = await is_global_auto_window_active(session, now)
+    attn_sites = [
+        (s, note)
+        for s in enabled_sites
+        if (note := site_attention_of(s, now, auto_window_active=auto_active)) is not None
+    ]
+    for s, note in attn_sites[:10]:
+        cc = s.country_code
+        items.append(
+            {
+                "id": f"site:{s.id}",
+                "group": "todo",
+                "category": "site_attention",
+                "category_label": "站点待核查",
+                "severity": "medium",
+                "country_code": cc,
+                "country_name_zh": country_name_zh(cc),
+                "title": f"{country_name_zh(cc)}官方站点「{s.publisher}」需处理",
+                "detail": str(note),
+                "timestamp": (s.last_run_at or s.created_at or now).isoformat(),
+                "action_label": "前往采集站点",
+                "action_path": f"/sites?country={cc}&attention=1",
+            }
+        )
+
+    # 6. 近期动态：近 14 天新收录入库的官方法规
+    recent_doc_rows = (
+        await session.execute(
+            sa_text(
+                """
+                SELECT d.id::text AS id,
+                       d.country_code,
+                       coalesce(nullif(d.title_zh, ''), d.title) AS title,
+                       max(coalesce(dv.parsed_at, dv.fetched_at)) AS ingested_at,
+                       count(c.id) AS clause_count
+                FROM documents d
+                JOIN document_versions dv ON dv.document_id = d.id
+                LEFT JOIN clauses c ON c.version_id = dv.id
+                WHERE d.relevance IN ('relevant', 'related')
+                  AND dv.state = 'parsed'
+                  AND dv.review_status <> 'rejected'
+                  AND coalesce(dv.parsed_at, dv.fetched_at) >= :since
+                GROUP BY d.id, d.country_code, d.title_zh, d.title
+                ORDER BY max(coalesce(dv.parsed_at, dv.fetched_at)) DESC
+                LIMIT 10
+                """
+            ),
+            {"since": now - timedelta(days=14)},
+        )
+    ).mappings().all()
+    for r in recent_doc_rows:
+        cc = r["country_code"]
+        items.append(
+            {
+                "id": f"newdoc:{r['id']}",
+                "group": "recent",
+                "category": "new_document",
+                "category_label": "新规入库",
+                "severity": "info",
+                "country_code": cc,
+                "country_name_zh": country_name_zh(cc),
+                "title": f"{country_name_zh(cc)}新收录《{r['title']}》",
+                "detail": f"已完成官方原文归档与条款解析（共 {int(r['clause_count'] or 0)} 条），可直接打开查阅原文与中文译文。",
+                "timestamp": r["ingested_at"].isoformat() if r["ingested_at"] else None,
+                "action_label": "查看法规与译文",
+                "action_path": f"/documents?country={cc}&doc={r['id']}",
+            }
+        )
+
+    # 7. 近期动态：高风险汽车合规舆情预警
+    high_opinions = list(
+        (
+            await session.scalars(
+                select(OpinionItem)
+                .where(OpinionItem.level == "high")
+                .order_by(OpinionItem.published_on.desc().nullslast(), OpinionItem.fetched_at.desc())
+                .limit(5)
+            )
+        ).all()
+    )
+    for op in high_opinions:
+        items.append(
+            {
+                "id": f"opinion:{op.id}",
+                "group": "recent",
+                "category": "high_risk_opinion",
+                "category_label": "高风险舆情",
+                "severity": "high",
+                "country_code": "CN",
+                "country_name_zh": "国内监管与行业",
+                "title": op.title,
+                "detail": f"来源：{op.publisher} · 已自动判定为高风险合规动态，建议关注对出海及车载数据业务的影响。",
+                "timestamp": (
+                    f"{op.published_on.isoformat()}T00:00:00+08:00"
+                    if op.published_on
+                    else (op.fetched_at.isoformat() if op.fetched_at else None)
+                ),
+                "action_label": "前往舆情监测",
+                "action_path": "/opinion",
+            }
+        )
+
+    todo_items = [x for x in items if x["group"] == "todo"]
+    recent_items = [x for x in items if x["group"] == "recent"]
+    return {
+        "generated_at": now.isoformat(),
+        "todo_count": len(todo_items),
+        "recent_count": len(recent_items),
+        "counts": {
+            "version_changes": len(chg_rows),
+            "intake_pending": len(pend_disc_rows),
+            "whitepapers_outdated": len(outdated_wps),
+            "translations_pending_countries": len(pend_tr_rows),
+            "kg_pending_countries": len(pend_kg_rows),
+            "sites_attention": len(attn_sites),
+        },
+        "items": items,
     }
 
 

@@ -448,6 +448,8 @@ export interface ClauseOut {
   language: string
   ocr_required: boolean
   needs_review: boolean
+  translated_text?: string | null
+  translation_passed?: boolean | null
 }
 
 export interface EventOut {

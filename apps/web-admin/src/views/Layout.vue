@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { userName } from '@cyshuhe/shared'
 import { ElMessage } from 'element-plus'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
+import AdminInboxDrawer from '../components/AdminInboxDrawer.vue'
 import AppIcon from '../components/AppIcon.vue'
 import { useAuth } from '../auth'
 
@@ -78,10 +79,28 @@ const navigation = computed(() =>
 const current = computed(() =>
   navigation.value.flatMap((group) => group.items).find((item) => isNavItemActive(item.path)),
 )
+const inboxOpen = ref(false)
+const inboxTodoCount = ref(0)
+const inboxRef = ref<InstanceType<typeof AdminInboxDrawer> | null>(null)
+let lastInboxFetchAt = 0
+
+function syncInboxQuietly(force = false) {
+  if (!canManage.value) return
+  const now = Date.now()
+  if (!force && now - lastInboxFetchAt < 30000) return
+  lastInboxFetchAt = now
+  void inboxRef.value?.refresh()
+}
+
+onMounted(() => {
+  syncInboxQuietly(true)
+})
+
 watch(
   () => route.path,
   () => {
     navOpen.value = false
+    syncInboxQuietly(false)
   },
   { immediate: true },
 )
@@ -227,6 +246,18 @@ async function savePassword() {
           ><strong>{{ current?.title || (isSuper ? '平台总览' : '工作概览') }}</strong>
         </div>
         <div class="topbar-account" v-if="auth.user">
+          <button
+            v-if="canManage"
+            type="button"
+            class="inbox-pill"
+            aria-label="消息与待办中心"
+            data-testid="admin-inbox-trigger"
+            @click="inboxOpen = true"
+          >
+            <AppIcon name="bell" class="inbox-pill__icon" />
+            <span>消息中心</span>
+            <span v-if="inboxTodoCount > 0" class="inbox-pill__badge" data-testid="admin-inbox-badge">{{ inboxTodoCount }}</span>
+          </button>
           <span v-if="userName(auth.user) !== roleBadge" class="account-role-badge" data-testid="topbar-role-badge">{{ roleBadge }}</span
           ><el-dropdown trigger="click"
             ><button type="button" class="account-pill" aria-label="账号操作" data-testid="account-menu-trigger"
@@ -250,6 +281,14 @@ async function savePassword() {
         ></RouterView>
       </main>
     </div>
+
+    <AdminInboxDrawer
+      v-if="canManage"
+      ref="inboxRef"
+      v-model="inboxOpen"
+      :user-key="auth.user?.id || auth.user?.email || 'admin'"
+      @update:badge="(n) => (inboxTodoCount = n)"
+    />
 
     <el-dialog v-model="accountDialog.open" title="账号设置" width="min(480px, 94vw)" destroy-on-close>
       <div v-loading="accountDialog.loading" class="acct-dialog" data-testid="account-settings-dialog">
@@ -315,4 +354,8 @@ async function savePassword() {
 .acct-inline { display: flex; gap: 8px; width: 100%; }
 .acct-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
 .account-role-badge { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; background: #eef4ff; color: #245bdb; border: 1px solid #d6e4ff; font-size: 13px; font-weight: 600; line-height: 1.4; }
+.inbox-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--cy-line, #d8e1eb); background: #ffffff; color: #20323f; font-size: 13px; font-weight: 400; cursor: pointer; line-height: 1.4; white-space: nowrap; }
+.inbox-pill:hover { border-color: #245bdb; color: #245bdb; }
+.inbox-pill__icon { width: 15px; height: 15px; }
+.inbox-pill__badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #dc2626; color: #ffffff; font-size: 13px; font-weight: 600; line-height: 1; }
 </style>
