@@ -675,19 +675,48 @@ def verify_translation(
         ):
             issues.append(f"疑似将年份误译为条号: {m_yr.group(0)}（原文并非第 {yr} 条）")
             break
-    if re.search(
+    _DATE_HARD_RE = (
         r"(?:18|19|20)\d\d\s*年\s*(?:0?0|1[3-9]|[2-9]\d|[1-9]\d{2,})\s*月"
         r"|(?<!\d)\d{1,2}\s*年\s*(?:19[5-9]\d|20[0-2]\d)\s*月"
-        r"|(?<!\d)(?:0?[0-9]|[1-9]\d)\s*月\s*(?:0?0|3[2-9]|[4-9]\d|[1-9]\d{2,})\s*日"
+        r"|(?<!\d)(?:0?[0-9]|[1-9]\d)\s*月\s*(?:0?0|[1-9]\d{2,})\s*日"
         r"|(?<!\d)(?:0?0|1[3-9]|[2-9]\d)\s*月\s*\d{1,4}\s*日"
         r"|(?<!\d)(?:18|19|20)\d\d\s*月"
-        r"|(?<!\d)(?:2|02)\s*月\s*(?:30|31)\s*日"
-        r"|(?<!\d)(?:4|04|6|06|9|09|11)\s*月\s*31\s*日"
         r"|(?:19|20)\d\d年(?:19|20)\d\d年"
         r"|((?:19|20)\d\d)[ \t]*年[ \t]+\1[ \t]*年"
-        r"|(?:18|19|20)\d\d年\d{1,2}月\d{1,2}日[ \t]*日",
-        trans_clean,
-    ):
+        r"|(?:18|19|20)\d\d年\d{1,2}月\d{1,2}日[ \t]*日"
+    )
+    _MONTH_WORDS = {
+        1: r"Jan(?:uary)?|janvier|enero|Januar|gennaio|janeiro",
+        2: r"Feb(?:ruary)?|f[eé]vrier|febrero|Februar|febbraio|fevereiro",
+        3: r"Mar(?:ch)?|mars|marzo|M[aä]rz|mar[cç]o",
+        4: r"Apr(?:il)?|avril|abril|aprile",
+        5: r"May|mai|mayo|maggio|maio",
+        6: r"Jun(?:e)?|juin|junio|Juni|giugno|junho",
+        7: r"Jul(?:y)?|juillet|julio|Juli|luglio|julho",
+        8: r"Aug(?:ust)?|ao[uû]t|agosto",
+        9: r"Sep(?:t(?:ember)?)?|septembre|septiembre|settembre|setembro",
+        10: r"Oct(?:ober)?|octobre|octubre|Oktober|ottobre|outubro",
+        11: r"Nov(?:ember)?|novembre|noviembre|novembro",
+        12: r"Dec(?:ember)?|d[eé]cembre|diciembre|Dezember|dicembre|dezembro",
+    }
+    _MONTH_MAX_DAY = {1: 31, 2: 29, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31}
+    _has_date_error = bool(re.search(_DATE_HARD_RE, trans_clean))
+    if not _has_date_error:
+        for _md in re.finditer(r"(?<!\d)(0?[1-9]|1[0-2])\s*月\s*([3-9]\d)\s*日", trans_clean):
+            _m_num = int(_md.group(1))
+            _d_num = int(_md.group(2))
+            if _d_num <= _MONTH_MAX_DAY[_m_num]:
+                continue
+            _d_str = _md.group(2)
+            _m_pat = _MONTH_WORDS.get(_m_num, "")
+            if not _m_pat or not re.search(
+                rf"(?:\b{_d_str}\s+(?:{_m_pat})\b|\b(?:{_m_pat})\s+{_d_str}\b)",
+                orig_clean,
+                re.IGNORECASE,
+            ):
+                _has_date_error = True
+                break
+    if _has_date_error:
         issues.append("译文存在年/月/日错位或无效月份，须按“YYYY年M月D日”规范重译")
     if _BIS_SOURCE_RE.search(orig_clean) and re.search(r"重复条|（重复）|\(重复\)", trans_clean):
         issues.append("条号后的 bis/مكرر 应规范译为“之二”，不得译为“重复”")

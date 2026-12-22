@@ -648,7 +648,7 @@ async def clear_user_org_llm(
         )
     )
     org.custom_llm_enabled = False
-    org.custom_llm_provider = None
+    org.custom_llm_provider = "deepseek"
     org.custom_llm_base_url = None
     org.custom_llm_model = None
     org.custom_llm_api_key_enc = None
